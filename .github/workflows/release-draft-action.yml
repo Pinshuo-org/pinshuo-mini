@@ -1,0 +1,45 @@
+# 用 HagiCode-org/hagi-release-drafter 起草下一个正式版的发布草稿。
+# 只起草,不发布:发布由 release-publish-scheduled.yml 在夜间完成(也可以在 GitHub 界面手动发布)。
+# 版本号和发布说明来自 main 上的 Conventional Commits(feat 升次版本,破坏性变更升主版本;0.x 阶段升次版本,其余升补丁)。
+# 提交标题里带 skip-release-notes 的提交不进发布说明,也不影响版本号。
+# 草稿的目标提交是最近一次起草时的 HEAD;发布草稿时 GitHub 在那个提交上创建标签。
+# 工作流只在 GitHub 上跑(github.server_url 判断),中转库(Gitea)不跑。
+name: release-draft
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 不从提交推导,直接用这个正式版本号 X.Y.Z(不带 v,不带后缀)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# 同一时刻只让一个起草任务写草稿,不取消正在跑的。
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: draft release
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      # 起草需要完整历史和全部标签,浅克隆会直接失败。
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: 起草发布草稿
+        uses: HagiCode-org/hagi-release-drafter@v0.6.0
+        with:
+          version: ${{ inputs.version }}
+          title-template: 'Pinshuo mini v{version}'

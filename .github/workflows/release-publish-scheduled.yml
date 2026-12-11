@@ -1,0 +1,99 @@
+# 夜间发布:每天太平洋时间 00:00(America/Los_Angeles,含夏令时)把最新的发布草稿发布出去,并启动 release.yml 构建这个标签。
+# 草稿由 release-draft-action.yml 起草;这里只把最新的一份(按创建时间)改成已发布,GitHub 随之在草稿的目标提交上创建标签。
+# 用默认的 GITHUB_TOKEN:它发布的发布和创建的标签不会触发别的工作流,所以显式 dispatch release.yml(需要 actions: write)。
+#
+# 发布前的门禁(这是本仓库在统一做法之上多加的一步):草稿的目标提交上 ci-pass 必须已经成功。
+# 没成功(失败,或者还在跑)就不发布,草稿留着,下一晚再看。CI 里有 60 分钟以上的任务,刚推送的提交过夜时可能还没跑完。
+#
+# 手动运行(workflow_dispatch)有两个输入,先确认再发布:
+#   dry_run=true       只检查:打印最新草稿的名字、目标提交、ci-pass 状态和发布说明,说明"这次会不会发布",什么都不改。
+#   ignore_ci_gate     跳过 ci-pass 门禁,强行发布(只在明知 CI 失败的原因与发布无关时用)。
+# 建议的手动流程:先 dry_run=true 看一遍,确认后再不带 dry_run 运行。夜间的定时触发没有这两个输入,始终带门禁。
+# 工作流只在 GitHub 上跑(github.server_url 判断),中转库(Gitea)不跑。
+name: release-publish-scheduled
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 只检查并打印,不发布、不启动构建
+        required: false
+        type: boolean
+        default: false
+      ignore_ci_gate:
+        description: 跳过 ci-pass 门禁强行发布
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish-scheduled
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish newest draft
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+      checks: read
+    steps:
+      - name: 发布最新的草稿
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          IGNORE_CI_GATE: ${{ inputs.ignore_ci_gate }}
+        run: |
+          set -euo pipefail
+          # 按创建时间取最新的草稿;未打标签的草稿也能用 API id 定位。
+          draft="$(gh api "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '[.[] | select(.draft)] | sort_by(.created_at) | reverse | .[0] // empty')"
+          if [ -z "$draft" ]; then
+            echo "No draft release to publish."
+            exit 0
+          fi
+          id="$(jq -r .id <<<"$draft")"
+          name="$(jq -r .name <<<"$draft")"
+          target="$(jq -r .target_commitish <<<"$draft")"
+          echo "Newest draft: ${name} (target ${target})"
+
+          sha="$(gh api "repos/${GH_REPO}/commits/${target}" --jq .sha)"
+          conclusion="$(gh api "repos/${GH_REPO}/commits/${sha}/check-runs?filter=latest&per_page=100" \
+            --jq '[.check_runs[] | select(.name == "ci-pass")] | sort_by(.started_at) | last | .conclusion // "missing"')"
+          echo "ci-pass on ${sha}: ${conclusion}"
+          gate=pass
+          if [ "$conclusion" != "success" ]; then
+            if [ "$IGNORE_CI_GATE" = true ]; then
+              echo "::warning::ci-pass on ${sha} is '${conclusion}', published anyway because ignore_ci_gate is set."
+            else
+              gate=blocked
+              echo "::warning::ci-pass on ${sha} is '${conclusion}', so the draft '${name}' is not published."
+            fi
+          fi
+
+          if [ "$DRY_RUN" = true ]; then
+            {
+              echo "### Dry run: nothing was changed"
+              echo "- draft: \`${name}\` (target \`${sha}\`)"
+              echo "- ci-pass: \`${conclusion}\`"
+              echo "- would publish: $([ "$gate" = pass ] && echo yes || echo 'no (blocked by ci-pass)')"
+              echo; echo "Release notes:"; echo; jq -r .body <<<"$draft"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "$gate" = pass ] || exit 0
+
+          tag="$(gh api -X PATCH "repos/${GH_REPO}/releases/${id}" -F draft=false --jq .tag_name)"
+          echo "Published release: ${tag}"
+          # GITHUB_TOKEN 创建的标签不触发 push 事件,所以显式 dispatch。
+          gh workflow run release.yml --ref "${GITHUB_REF_NAME}" -f tag="${tag}"
+          echo "Dispatched release.yml for ${tag}"

@@ -8,6 +8,7 @@
 #   installer  在 cross 的产物上用 makensis 构建 NSIS 安装器,放进 frontends/tsf/dist/
 #   all        默认:unit、cross、installer
 # 环境变量 PINSHUO_TEST_PREFIX(默认 pinshuo-mini-tsf):镜像、容器和缓存卷的名字前缀。
+# 环境变量 PINSHUO_MINI_VERSION:安装器的版本号(发布时取自标签);不设则取 Cargo.toml 里的版本。
 # 注意:这里只有"编得过"和"Linux 上的逻辑测试通过"。DLL 真正被 Windows 的 TSF 加载、管道安全设置、桌面端到端测试,
 # 只能在真实的 Windows 上跑(scripts/desktop-test.ps1),本脚本不做,也不能证明它们。
 # 退出码:全部通过 0;测试失败非零;构建或容器失败返回对应的非零码。
@@ -68,7 +69,7 @@ fi
 
 if [ "$MODE" = installer ] || [ "$MODE" = all ]; then
     echo "[installer] makensis"
-    timeout 600 podman run --rm --network=none --security-opt label=disable -v "$ROOT:/src:ro" -v "$FRONTEND/dist:/dist:rw" -w "$WORKDIR" "$IMAGE" \
+    timeout 600 podman run --rm --network=none --security-opt label=disable -e PINSHUO_MINI_VERSION="${PINSHUO_MINI_VERSION:-}" -v "$ROOT:/src:ro" -v "$FRONTEND/dist:/dist:rw" -w "$WORKDIR" "$IMAGE" \
         bash -c 'set -euo pipefail; scripts/build-installer.sh x86_64 --dist /dist/x86_64 --out /dist' </dev/null
     ls -l "$FRONTEND/dist"
 fi

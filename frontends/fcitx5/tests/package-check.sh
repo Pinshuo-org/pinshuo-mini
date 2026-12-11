@@ -2,6 +2,7 @@
 # RPM 包的构建和检查,在 tests/run-in-container.sh package 的容器里跑(源码在 /src,构建产物在卷 /work)。
 #
 #   package-check.sh build   Release、不带测试钩子、安装前缀 /usr,构建并 cpack -G RPM
+#                            环境变量 PINSHUO_MINI_VERSION(x.y.z)非空时作为包版本,否则用 CMakeLists.txt 里的占位版本
 #   package-check.sh check   检查包的内容和依赖,装进系统,用测试程序加载装好的文件,rpm -V,卸载,确认什么都没留下
 #
 # 检查项:
@@ -24,7 +25,7 @@ case $PHASE in
 build)
     # 带测试程序(假 Gateway、load-harness、pinyin-harness),不带 shell-harness 和测试钩子。
     cmake -S /src/frontends/fcitx5 -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-        -DPINSHUO_BUILD_TESTS=ON -DPINSHUO_TEST_HOOKS=OFF
+        -DPINSHUO_BUILD_TESTS=ON -DPINSHUO_TEST_HOOKS=OFF -DPINSHUO_RELEASE_VERSION="${PINSHUO_MINI_VERSION:-}"
     cmake --build "$BUILD" --parallel
     rm -f "$BUILD"/*.rpm
     (cd "$BUILD" && cpack -G RPM)
@@ -35,6 +36,9 @@ check)
     [ -n "$rpm_file" ] || { echo "FAIL no rpm in $BUILD (run the build phase first)"; exit 1; }
     echo "package: $rpm_file"
     rpm -qip "$rpm_file" | sed -n '1,12p'
+    if [ -n "${PINSHUO_MINI_VERSION:-}" ]; then
+        check "the package version is $PINSHUO_MINI_VERSION" '[ "$(rpm -qp --qf "%{VERSION}" "$rpm_file")" = "$PINSHUO_MINI_VERSION" ]'
+    fi
 
     # ---- 内容 ----
     listing=$(rpm -qlp "$rpm_file" | sort)

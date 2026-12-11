@@ -55,6 +55,22 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 
 分支保护只需要要求 `ci-pass`。不在 CI 里的:真实万象数据和真桌面里的打字(M7)、macOS(没有前端)。
 
+## 发布
+
+发布走"先起草,再发布"两步,工作流都只在 GitHub 上跑:
+
+| 工作流 | 触发 | 做什么 |
+| --- | --- | --- |
+| [`release-draft-action.yml`](.github/workflows/release-draft-action.yml) | 推送到 `main`、手动 | 用 `HagiCode-org/hagi-release-drafter` 按 Conventional Commits 起草下一个 `vX.Y.Z` 草稿,只起草不发布。手动运行可填 `version` 指定版本号 |
+| [`release-publish-scheduled.yml`](.github/workflows/release-publish-scheduled.yml) | 每天太平洋时间 00:00、手动 | 夜间发布:草稿目标提交上的 `ci-pass` 成功,才把最新草稿发布(GitHub 随之创建标签),并启动 `release.yml`;没成功就留着草稿。手动运行可选 `dry_run`(只检查、不发布)和 `ignore_ci_gate`(跳过门禁) |
+| [`release.yml`](.github/workflows/release.yml) | 夜间发布之后自动、手动(填 `tag`) | 构建 Windows 安装器和 fcitx5 的 RPM,连同 `SHA256SUMS` 挂到发布上并核对;不填 `tag` 只构建 |
+
+- 提交标题要写成 Conventional Commits(`feat(scope): …`、`fix(scope): …`):标题决定版本号和发布说明。标题里带 `skip-release-notes` 的提交不进说明、不升版本。
+- 版本号只取自标签;`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,不要为发布去改。
+- 发布里有 Windows 安装器(`pinshuo-mini-<版本>-windows-x86_64-setup.exe`)、fcitx5 的 RPM(`pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm`,Fedora 45 构建)和 `SHA256SUMS`,都**未签名**。IBus 和 Gateway 镜像还没有进发布。
+- 手动发布前先确认:运行 `release-publish-scheduled.yml` 并勾选 `dry_run`,在运行摘要里看草稿、目标提交的 `ci-pass` 和发布说明,没问题再不勾选重跑。
+- 推送到 `main` 之后,发布前检查 `gh release list -R Pinshuo-org/pinshuo-mini`:草稿名不对就用 `gh workflow run release-draft-action.yml -f version=X.Y.Z` 重新起草。
+
 ## 范围
 
 - **只做拼音**:不做语音,也不做语音相关的协议、特性和错误码。

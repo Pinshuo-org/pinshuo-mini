@@ -7,11 +7,14 @@
 #   pinyin   拼音输入的壳集成场景(tests/pinyin-harness.cpp):按键进核心、预编辑和候选窗画对、上屏、生命周期、Gateway 断开和重连;每个场景一个进程
 #   shell    壳回调表的直接测试(tests/shell-harness.cpp):定时器精度、回主线程、任务所有权;需要核心带 test-hooks 特性
 #   all      默认:rust + load + pinyin + shell
-#   package  构建 RPM,检查内容和依赖,装进干净的系统,用测试程序加载装好的文件,再卸载(tests/package-check.sh)
+#   package  构建 RPM,检查内容和依赖,装进干净的系统,用测试程序加载装好的文件,再卸载(tests/package-check.sh);
+#            检查通过后把 RPM 复制到 frontends/fcitx5/dist/(PINSHUO_FCITX5_DIST 可改目录)
 #
 # 环境变量:
 #   PINSHUO_FCITX5_IMAGE        镜像名(默认 pinshuo-mini-fcitx5-test)
 #   PINSHUO_FCITX5_PREFIX       镜像之外所有容器和卷的名字前缀(默认 pinshuo-mini-fcitx5)
+#   PINSHUO_MINI_VERSION        RPM 的版本 x.y.z(发布时取自标签);不设则用 CMakeLists.txt 里的占位版本
+#   PINSHUO_FCITX5_DIST         package 导出 RPM 的目录(默认 frontends/fcitx5/dist)
 # 两个阶段:先联网的一步 cargo fetch(依赖缓存在卷 <前缀>-cargo 里);之后构建和测试都 --network=none、CARGO_NET_OFFLINE=true、--locked
 # (测试只走 unix socket 和回环地址)。源码只读挂载到 /src,构建产物在卷 <前缀>-work 的 /work 里,不落到宿主。
 # 退出码:0 通过,1 有失败(load/pinyin/shell 跑完全部场景再汇总),2 用法错误。
@@ -44,7 +47,7 @@ run_in_container() {
     # timeout 只杀 podman 客户端,容器还在跑:出口都清掉自己这一个容器。
     trap "podman rm -f '$name' >/dev/null 2>&1 || true" RETURN
     timeout "$timeout_s" podman run --rm --name "$name" "${network[@]}" --security-opt label=disable \
-        -v "$ROOT:/src:ro" -v "$WORK_VOLUME:/work" -v "$CARGO_VOLUME:/work/cargo" -e CARGO_HOME=/work/cargo -e CARGO_NET_OFFLINE=$offline \
+        -v "$ROOT:/src:ro" -v "$WORK_VOLUME:/work" -v "$CARGO_VOLUME:/work/cargo" -e CARGO_HOME=/work/cargo -e CARGO_NET_OFFLINE=$offline -e PINSHUO_MINI_VERSION="${PINSHUO_MINI_VERSION:-}" \
         -w /src "$IMAGE" bash -c "$3" </dev/null
 }
 
@@ -92,6 +95,13 @@ run_package() {
     # 构建阶段:Release,不带测试钩子,装到 /usr 的布局;检查阶段:装包、跑测试程序。
     run_in_container pkg-build no '/src/frontends/fcitx5/tests/package-check.sh build'
     run_in_container pkg-check no '/src/frontends/fcitx5/tests/package-check.sh check'
+    # 检查通过的 RPM 从卷里取出来:源码是只读挂载,所以另开一个容器把 RPM 打成 tar 流到宿主。
+    local out=${PINSHUO_FCITX5_DIST:-$FRONTEND/dist}
+    echo "[export] RPM -> $out"
+    rm -rf "$out" && mkdir -p "$out"
+    timeout 300 podman run --rm --network=none --security-opt label=disable -v "$WORK_VOLUME:/work:ro" "$IMAGE" \
+        bash -c 'cd /work/build-pkg && tar c pinshuo-mini-fcitx5-*.rpm' </dev/null | tar x -C "$out"
+    ls -l "$out"
 }
 
 case ${1:-all} in

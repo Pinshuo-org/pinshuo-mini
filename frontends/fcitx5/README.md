@@ -103,7 +103,7 @@ CMake 里的 cargo 步骤带 `--locked`;不带 `PINSHUO_TEST_HOOKS` 时核心不
 
 - **没有在真实桌面会话里验证**:没有在 KDE 或 GNOME(Wayland、X11)里把它加进输入法列表,没有在真实应用里打字,没有看过 fcitx5 经典界面或 KDE 的候选窗的实际样子。测试里的 fcitx5 是进程内实例,输入框是记录型的假输入框。
 - 没有用真实的 Gateway 和万象词库(M4、M7)联调;测试用的是核心的假 Gateway(候选只有 `ni`、`hao` 等少数几个拼音)。
-- 只有 RPM;没有 DEB 包,也没有在别的发行版或别的 fcitx5 版本上构建。包没有签名(测试里 `rpm -i --nosignature`)。
+- 只有 RPM(发布时由 `.github/workflows/release.yml` 构建并挂到发布上,版本取自标签,经 `PINSHUO_MINI_VERSION` 传入;本地 `package` 通过后把 RPM 导出到 `frontends/fcitx5/dist/`);没有 DEB 包,也没有在别的发行版或别的 fcitx5 版本上构建。包没有签名(测试里 `rpm -i --nosignature`)。
 - fcitx5 的候选窗里高亮项由核心给出;假 Gateway 不处理上下方向键移动高亮,所以方向键移动高亮没有测过。
 - 核心当前的同步控制器不用定时器和投递器;壳的这两个回调由 shell-harness 单独测过,但没有被真实的拼音流程用过。
 - Gateway 地址写在环境变量里时,桌面会话是否把它传进 fcitx5 进程取决于桌面环境的启动方式,没有验证。

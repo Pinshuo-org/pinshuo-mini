@@ -86,7 +86,13 @@ install(FILES icons/pinshuo-mini.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons
 # 构建:cmake -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release ...,然后在构建目录里:cpack -G RPM
 set(CPACK_GENERATOR "RPM")
 set(CPACK_PACKAGE_NAME "pinshuo-mini-fcitx5")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+# 发行构建用 -DPINSHUO_RELEASE_VERSION=x.y.z 覆盖包版本(取自发布标签);不设则用上面 project() 里的占位版本。
+set(PINSHUO_RELEASE_VERSION "" CACHE STRING "Version of the RPM package; empty means the project version")
+if(PINSHUO_RELEASE_VERSION)
+    set(CPACK_PACKAGE_VERSION "${PINSHUO_RELEASE_VERSION}")
+else()
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+endif()
 set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Pinshuo mini pinyin input method for fcitx5")
 set(CPACK_PACKAGE_DESCRIPTION "Pinshuo mini pinyin input method for fcitx5. Talks to the Pinshuo mini Gateway; candidates are shown in fcitx5's own candidate window.")

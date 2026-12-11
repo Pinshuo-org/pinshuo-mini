@@ -1,0 +1,196 @@
+# 构建发布的安装包,挂到对应的 GitHub 发布上,再核对资产。
+#
+# 谁来启动它:
+#   release-publish-scheduled.yml 在夜间发布草稿之后 dispatch 它,带 tag。
+#   手动运行:填 tag(重跑失败的构建,或为已发布的标签补资产,--clobber 会替换同名资产);不填 tag 只构建,产物当作工作流产物保留 7 天,不动任何发布。
+#
+# 资产:
+#   pinshuo-mini-<版本>-windows-x86_64-setup.exe   Windows NSIS 安装器,在 Linux 容器里交叉编译,版本取自标签。目前没有代码签名。
+#   pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm        fcitx5 前端的 RPM(Fedora 45 容器里构建,并在干净系统里装、测、卸一遍),版本取自标签。没有签名。
+#   SHA256SUMS                                     所有安装包的校验和
+# 不在发布里:IBus、Gateway 镜像。
+#
+# 版本号:一律取自标签。Cargo.toml 和 CMake 里的 0.1.0 只是占位,不要为了发布去改。
+# 测试不在这里重跑:发布前由 release-publish-scheduled.yml 检查 ci-pass,这里只构建和核对。
+# 工作流只在 GitHub 上跑(github.server_url 判断),中转库(Gitea)不跑。
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已有发布对应的标签 vX.Y.Z;留空则只构建、不碰发布
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# 同一个标签排队,不互相覆盖资产。
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      ref: ${{ steps.meta.outputs.ref }}
+    steps:
+      - id: meta
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ]; then
+            echo "No tag: build only, no release is touched."
+            { echo "tag="; echo "version=0.0.0-dev"; echo "ref=${GITHUB_SHA}"; } >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Expected a stable tag vX.Y.Z, got '$TAG'"; exit 1; }
+          # 发布必须已经存在(草稿或已发布);这里不创建发布。
+          gh release view "$TAG" --json tagName,isDraft --jq '"release \(.tagName): draft=\(.isDraft)"' \
+            || { echo "::error::No release for $TAG. Run release-draft-action.yml first."; exit 1; }
+          { echo "tag=$TAG"; echo "version=${TAG#v}"; echo "ref=refs/tags/$TAG"; } >>"$GITHUB_OUTPUT"
+
+  windows-installer:
+    name: windows installer (x86_64)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+      # installer 模式:联网取依赖,交叉编译 DLL 和代理,再用 makensis 打包。版本经 PINSHUO_MINI_VERSION 传进容器。
+      - name: 构建安装器
+        env:
+          PINSHUO_MINI_VERSION: ${{ needs.prepare.outputs.version }}
+        run: frontends/tsf/tests/run-in-container.sh installer
+      - name: 整理资产
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          src=frontends/tsf/dist/pinshuo-mini-windows-x86_64-setup.exe
+          [ -f "$src" ] || { echo "::error::$src was not built"; exit 1; }
+          cp "$src" "assets/pinshuo-mini-${VERSION}-windows-x86_64-setup.exe"
+          ls -l assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-installer
+          path: assets/*
+          retention-days: 7
+          if-no-files-found: error
+
+  fcitx5-rpm:
+    name: fcitx5 rpm (Fedora 45)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+      # package 模式:构建 RPM,检查内容和依赖,装进干净系统后复测、卸载;通过后把 RPM 导出到 frontends/fcitx5/dist/。
+      - name: 构建、检查并导出 RPM
+        env:
+          PINSHUO_MINI_VERSION: ${{ needs.prepare.outputs.version }}
+        run: frontends/fcitx5/tests/run-in-container.sh package
+      - name: 整理资产
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          shopt -s nullglob
+          rpms=(frontends/fcitx5/dist/pinshuo-mini-fcitx5-*.rpm)
+          [ "${#rpms[@]}" = 1 ] || { echo "::error::Expected exactly one RPM, found ${#rpms[@]}"; exit 1; }
+          cp "${rpms[0]}" assets/
+          ls -l assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-fcitx5-rpm
+          path: assets/*
+          retention-days: 7
+          if-no-files-found: error
+
+  # 汇总两个构建的产物,生成校验和,挂到发布上。不带 tag 时只做汇总,产物留作工作流产物。
+  attach:
+    name: checksums and attach
+    needs: [prepare, windows-installer, fcitx5-rpm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: 生成校验和
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -- *.exe *.rpm >SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinshuo-mini-release-assets
+          path: release-assets/*
+          retention-days: ${{ env.TAG == '' && 7 || 30 }}
+          if-no-files-found: error
+      - name: 挂到发布上
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" release-assets/* --clobber
+
+  verify:
+    name: verify release assets
+    needs: [prepare, attach]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: 核对资产
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,url --jq '"\(.url) draft=\(.isDraft)"'
+          names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          echo "$names"
+          missing=0
+          for want in "pinshuo-mini-${VERSION}-windows-x86_64-setup.exe" SHA256SUMS; do
+            grep -qxF "$want" <<<"$names" || { echo "::error::Release $TAG is missing: $want"; missing=1; }
+          done
+          ver_re="${VERSION//./[.]}"
+          grep -qE "^pinshuo-mini-fcitx5-${ver_re}-[0-9]+[.]x86_64[.]rpm$" <<<"$names" \
+            || { echo "::error::Release $TAG is missing the fcitx5 RPM for ${VERSION}"; missing=1; }
+          [ "$missing" = 0 ]
+          # 校验和要和发布上的安装包对得上。
+          mkdir -p dl && gh release download "$TAG" --dir dl --pattern '*setup.exe' --pattern '*.rpm' --pattern SHA256SUMS --clobber
+          (cd dl && sha256sum -c SHA256SUMS)
