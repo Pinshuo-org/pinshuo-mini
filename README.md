@@ -23,9 +23,10 @@
 | M1 | 协议 crate([`crates/pinshuo-proto`](crates/pinshuo-proto)) | 完成 |
 | M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 完成(宿主机和 Fedora 45 容器里的真 `librime` 测试都通过) |
 | M3 | Gateway 核心([`gateway`](gateway)):配置、后端登记、能力发现、健康检查、超时降级、断线重连 | 完成(没有前端服务) |
-| M4 | Gateway 前端服务(`ClientService`:会话、拼音按键、翻页、选词、重置) | 未开始 |
-| M5 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 未开始 |
-| M6 | 用真实万象数据冒烟 | 未开始 |
+| M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 未开始 |
+| M5 | IBus 引擎(`frontends/ibus`):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 未开始 |
+| M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 未开始 |
+| M7 | 用真实万象数据,在 IBus 里端到端冒烟 | 未开始 |
 
 ## 构建和测试
 
@@ -38,7 +39,7 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 
 - **只做拼音**:不做语音,也不做语音相关的协议、特性和错误码。
 - **只接一个拼音后端**:不做多路融合、候选来源和慢路淘汰。Gateway 配置里登记的拼音后端只有万象一个。
-- **不做前端**:端到端验证用命令行客户端。
+- **前端只用 IBus**:做一个 IBus 引擎,候选用 IBus 自带的候选表(`IBusLookupTable`)显示。**不做独立的候选面板或界面辅助进程**,不做 fcitx5 和 Windows 前端。命令行客户端只用于测试和冒烟,不是产品前端。
 
 协议是完整版的子集,字段号和名字与完整版一致,见 [`protocol/README.md`](protocol/README.md)。代码从完整版复制后精简,不引用完整版仓库。
 
