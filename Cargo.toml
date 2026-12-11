@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/pinshuo-proto", "backends/wanxiang"]
-default-members = ["crates/pinshuo-proto", "backends/wanxiang"]
+members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway"]
+default-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,3 +23,6 @@ clap = { version = "4", features = ["derive"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tower = "0.5"
 tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "0.8"

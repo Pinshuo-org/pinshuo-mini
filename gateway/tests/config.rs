@@ -1,0 +1,201 @@
+//! Gateway 配置的解析和校验:`cargo test -p pinshuo-gateway --test config`。
+//! 每条无效配置都断言具体的错误,不只是"出错了"。
+
+use pinshuo_gateway::{
+    BackendAddress, ConfigError, GatewayConfig, ListenAddress, DEFAULT_CONNECT_TIMEOUT_MS,
+    DEFAULT_HEALTH_INTERVAL_MS, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_RETRY_INITIAL_MS,
+    DEFAULT_RETRY_MAX_MS,
+};
+
+const MINIMAL: &str = r#"
+[gateway]
+listen = "unix:/run/pinshuo/gateway.sock"
+
+[[backend]]
+id = "wanxiang"
+address = "unix:/run/pinshuo/wanxiang.sock"
+"#;
+
+fn invalid_field(text: &str) -> String {
+    match GatewayConfig::from_toml_str(text) {
+        Err(ConfigError::Invalid { field, .. }) => field,
+        other => panic!("应报配置项无效,实际 {other:?}"),
+    }
+}
+
+#[test]
+fn minimal_config_gets_documented_defaults() {
+    let config = GatewayConfig::from_toml_str(MINIMAL).expect("最小配置有效");
+    assert_eq!(
+        config.gateway.listen,
+        ListenAddress::Unix("/run/pinshuo/gateway.sock".into())
+    );
+    assert_eq!(config.backend.len(), 1);
+    let backend = &config.backend[0];
+    assert_eq!(backend.id, "wanxiang");
+    assert_eq!(
+        backend.address,
+        BackendAddress::Unix("/run/pinshuo/wanxiang.sock".into())
+    );
+    assert_eq!(backend.request_timeout_ms, DEFAULT_REQUEST_TIMEOUT_MS);
+    assert_eq!(backend.connect_timeout_ms, DEFAULT_CONNECT_TIMEOUT_MS);
+    assert_eq!(backend.health_interval_ms, DEFAULT_HEALTH_INTERVAL_MS);
+    assert_eq!(backend.retry_initial_ms, DEFAULT_RETRY_INITIAL_MS);
+    assert_eq!(backend.retry_max_ms, DEFAULT_RETRY_MAX_MS);
+}
+
+#[test]
+fn tcp_addresses_for_listen_and_backend() {
+    let config = GatewayConfig::from_toml_str(
+        r#"
+[gateway]
+listen = "tcp:127.0.0.1:7600"
+
+[[backend]]
+id = "wanxiang"
+address = "tcp:wanxiang:7601"
+request_timeout_ms = 250
+"#,
+    )
+    .expect("tcp 地址有效");
+    assert_eq!(
+        config.gateway.listen,
+        ListenAddress::Tcp("127.0.0.1:7600".parse().unwrap())
+    );
+    assert_eq!(
+        config.backend[0].address,
+        BackendAddress::Tcp {
+            host: "wanxiang".into(),
+            port: 7601
+        }
+    );
+    assert_eq!(config.backend[0].request_timeout_ms, 250);
+}
+
+#[test]
+fn missing_required_fields_are_errors() {
+    // 没有 [gateway]
+    assert!(matches!(
+        GatewayConfig::from_toml_str("[[backend]]\nid = \"a\"\naddress = \"unix:/a.sock\"\n"),
+        Err(ConfigError::Parse(_))
+    ));
+    // 后端缺 address
+    assert!(matches!(
+        GatewayConfig::from_toml_str(
+            "[gateway]\nlisten = \"unix:/g.sock\"\n[[backend]]\nid = \"a\"\n"
+        ),
+        Err(ConfigError::Parse(_))
+    ));
+}
+
+#[test]
+fn no_backend_is_an_error() {
+    assert!(matches!(
+        GatewayConfig::from_toml_str("[gateway]\nlisten = \"unix:/g.sock\"\n"),
+        Err(ConfigError::NoBackends)
+    ));
+}
+
+#[test]
+fn unknown_fields_are_rejected() {
+    // 防止拼错字段名后被静默忽略。
+    let typo = MINIMAL.replace("address", "adress");
+    assert!(matches!(
+        GatewayConfig::from_toml_str(&typo),
+        Err(ConfigError::Parse(_))
+    ));
+    let extra = format!("{MINIMAL}\n[gateway.extra]\nx = 1\n");
+    assert!(GatewayConfig::from_toml_str(&extra).is_err());
+}
+
+#[test]
+fn duplicate_backend_ids_are_rejected() {
+    let text = format!(
+        "{MINIMAL}\n[[backend]]\nid = \"wanxiang\"\naddress = \"unix:/other.sock\"\n"
+    );
+    match GatewayConfig::from_toml_str(&text) {
+        Err(ConfigError::DuplicateBackend(id)) => assert_eq!(id, "wanxiang"),
+        other => panic!("应报后端 id 重复,实际 {other:?}"),
+    }
+}
+
+#[test]
+fn backend_ids_are_restricted() {
+    for bad in ["", "has space", "中文", &"a".repeat(33)] {
+        let text = MINIMAL.replace("\"wanxiang\"", &format!("\"{bad}\""));
+        assert_eq!(invalid_field(&text), "backend[0].id", "id {bad:?}");
+    }
+    let ok = MINIMAL.replace("\"wanxiang\"", "\"wan-xiang_2\"");
+    assert!(GatewayConfig::from_toml_str(&ok).is_ok());
+}
+
+#[test]
+fn bad_addresses_are_rejected_with_the_reason() {
+    for bad in [
+        "unix:relative.sock",
+        "tcp:127.0.0.1",
+        "tcp::7601",
+        "tcp:host:0",
+        "http://x",
+        "wanxiang.sock",
+    ] {
+        let text = MINIMAL.replace("unix:/run/pinshuo/wanxiang.sock", bad);
+        assert!(
+            matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
+            "后端地址 {bad:?} 应被拒绝"
+        );
+    }
+    for bad in [
+        "unix:relative.sock",
+        "tcp:0.0.0.0:7600",
+        "tcp:192.168.1.2:7600",
+        "tcp:127.0.0.1:0",
+        "tcp:localhost:7600",
+    ] {
+        let text = MINIMAL.replace("unix:/run/pinshuo/gateway.sock", bad);
+        assert!(
+            matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
+            "监听地址 {bad:?} 应被拒绝"
+        );
+    }
+}
+
+#[test]
+fn durations_must_be_in_range() {
+    for (name, value) in [
+        ("request_timeout_ms", 0u64),
+        ("connect_timeout_ms", 0),
+        ("health_interval_ms", 3_600_001),
+        ("retry_initial_ms", 0),
+        ("retry_max_ms", 0),
+    ] {
+        let text = format!("{MINIMAL}{name} = {value}\n");
+        assert_eq!(invalid_field(&text), format!("backend[0].{name}"));
+    }
+}
+
+#[test]
+fn retry_initial_cannot_exceed_retry_max() {
+    let text = format!("{MINIMAL}retry_initial_ms = 900\nretry_max_ms = 800\n");
+    assert_eq!(invalid_field(&text), "backend[0].retry_initial_ms");
+}
+
+#[test]
+fn removed_full_edition_options_are_unknown_here() {
+    // mini 没有多路、语音、词表、自动登记:这些字段写了就报错,不静默忽略。
+    for line in [
+        "pinyin_engines = [\"wanxiang\"]",
+        "speech_engines = [\"a\"]",
+        "discover = \"/run/pinshuo\"",
+        "vocabulary_dir = \"off\"",
+    ] {
+        let text = MINIMAL.replace(
+            "[gateway]\n",
+            &format!("[gateway]\n{line}\n"),
+        );
+        assert!(
+            matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
+            "{line} 应被拒绝"
+        );
+    }
+}

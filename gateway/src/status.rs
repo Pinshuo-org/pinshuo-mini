@@ -1,0 +1,233 @@
+//! 对外的状态模型:能力、后端和快照。
+//!
+//! 能力状态按能力报告(mini 只有拼音一条)。取值与 `protocol/client/client.proto` 的
+//! `ServiceState` 一致:可用、降级、不可用;降级和不可用都带原因。
+//! [`CapabilityStatus::to_client_proto`] 把它转成前端协议的消息,前端服务用它回答 GetCapabilities。
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use pinshuo_proto::client as pb;
+
+/// 能力。与引擎协议和客户端协议的能力一一对应。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Capability {
+    /// 拼音输入。
+    Pinyin,
+}
+
+impl Capability {
+    /// 全部能力,固定顺序。
+    pub const ALL: [Capability; 1] = [Capability::Pinyin];
+
+    /// 把引擎声明里的核心能力转成 Gateway 的能力。
+    pub(crate) fn from_declared(value: pinshuo_proto::Capability) -> Self {
+        match value {
+            pinshuo_proto::Capability::Pinyin => Capability::Pinyin,
+        }
+    }
+
+    fn to_client(self) -> pb::Capability {
+        match self {
+            Capability::Pinyin => pb::Capability::Pinyin,
+        }
+    }
+}
+
+impl fmt::Display for Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Capability::Pinyin => "拼音",
+        })
+    }
+}
+
+/// 服务状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceState {
+    /// 可用。
+    Available,
+    /// 降级:仍可用,但变慢或部分受限,见原因。
+    Degraded,
+    /// 不可用:暂时不接收该能力的请求,见原因。
+    Unavailable,
+}
+
+impl ServiceState {
+    /// 前端可以发送该能力的请求(可用或降级)。
+    pub fn usable(self) -> bool {
+        matches!(self, ServiceState::Available | ServiceState::Degraded)
+    }
+
+    fn to_client(self) -> pb::ServiceState {
+        match self {
+            ServiceState::Available => pb::ServiceState::Available,
+            ServiceState::Degraded => pb::ServiceState::Degraded,
+            ServiceState::Unavailable => pb::ServiceState::Unavailable,
+        }
+    }
+}
+
+impl fmt::Display for ServiceState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ServiceState::Available => "可用",
+            ServiceState::Degraded => "降级",
+            ServiceState::Unavailable => "不可用",
+        })
+    }
+}
+
+/// 状态原因。
+///
+/// 对外协议只有有限的几种原因;这里多出的 `Timeout`、`Conflict`、`ProtocolMismatch`
+/// 在转成协议消息时归为 `OTHER`,具体说明放在 `detail` 里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusReason {
+    /// 可用时没有原因。
+    None,
+    /// 后端启动中,或尚未完成首次连接。
+    Starting,
+    /// 后端重启中。
+    Restarting,
+    /// 后端失败,需要修复或重启服务。
+    Failed,
+    /// 缺少依赖,`detail` 说明缺什么。
+    DependencyMissing,
+    /// 响应变慢。
+    SlowResponse,
+    /// Gateway 连不上后端,或连接中断。
+    Unreachable,
+    /// 请求超时:超过配置的超时仍未返回,按失败处理。
+    Timeout,
+    /// 没有后端登记声明该能力。
+    NotConfigured,
+    /// 两个以上后端声明了同一能力。
+    Conflict,
+    /// 后端的引擎协议版本与 Gateway 不兼容。
+    ProtocolMismatch,
+    /// 其他原因,见 `detail`。
+    Other,
+}
+
+impl StatusReason {
+    fn to_client(self) -> pb::StatusReason {
+        match self {
+            StatusReason::None => pb::StatusReason::None,
+            StatusReason::Starting => pb::StatusReason::Starting,
+            StatusReason::Restarting => pb::StatusReason::Restarting,
+            StatusReason::Failed => pb::StatusReason::Failed,
+            StatusReason::DependencyMissing => pb::StatusReason::DependencyMissing,
+            StatusReason::SlowResponse => pb::StatusReason::SlowResponse,
+            StatusReason::Unreachable => pb::StatusReason::Unreachable,
+            StatusReason::NotConfigured => pb::StatusReason::NotConfigured,
+            StatusReason::Timeout | StatusReason::Conflict | StatusReason::ProtocolMismatch => {
+                pb::StatusReason::Other
+            }
+            StatusReason::Other => pb::StatusReason::Other,
+        }
+    }
+}
+
+/// 一种能力的当前状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityStatus {
+    pub capability: Capability,
+    pub state: ServiceState,
+    pub reason: StatusReason,
+    /// 给人看的简短说明。不含识别文字或拼音内容。
+    pub detail: String,
+    /// 路由到的后端标识。没有可用路由(未登记、冲突、后端未连上)时为 `None`。
+    pub route: Option<String>,
+}
+
+impl CapabilityStatus {
+    /// 前端可以发送该能力的请求。
+    pub fn usable(&self) -> bool {
+        self.state.usable()
+    }
+
+    /// 转成客户端协议的 `CapabilityStatus` 消息。
+    pub fn to_client_proto(&self) -> pb::CapabilityStatus {
+        pb::CapabilityStatus {
+            capability: self.capability.to_client() as i32,
+            state: self.state.to_client() as i32,
+            reason: self.reason.to_client() as i32,
+            detail: self.detail.clone(),
+            usable: self.usable(),
+        }
+    }
+}
+
+/// 登记表里一个后端的当前情况。
+///
+/// 声明(`capabilities` 等)是最近一次成功发现的结果,后端断开后仍保留。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackendStatus {
+    pub id: String,
+    pub address: String,
+    /// 传输是否已连上且完成能力发现。
+    pub connected: bool,
+    pub engine_id: Option<String>,
+    pub protocol_version: Option<u32>,
+    pub protocol_minor: Option<u32>,
+    /// 后端自报的版本(自由格式),只用于显示和排查。
+    pub engine_version: Option<String>,
+    /// 后端声明的标签和注解,原样保留,没连上过时为空。Gateway 不认识的键也在里面。
+    pub labels: BTreeMap<String, String>,
+    pub annotations: BTreeMap<String, String>,
+    /// 后端声明的能力。
+    pub capabilities: Vec<Capability>,
+    pub state: ServiceState,
+    pub reason: StatusReason,
+    pub detail: String,
+}
+
+impl BackendStatus {
+    /// 转成客户端协议的 `BackendStatus` 消息(只用于展示)。
+    pub fn to_client_proto(&self) -> pb::BackendStatus {
+        pb::BackendStatus {
+            backend_id: self.id.clone(),
+            engine_id: self.engine_id.clone().unwrap_or_default(),
+            capabilities: self
+                .capabilities
+                .iter()
+                .map(|capability| capability.to_client() as i32)
+                .collect(),
+            connected: self.connected,
+            state: self.state.to_client() as i32,
+            reason: self.reason.to_client() as i32,
+            detail: self.detail.clone(),
+        }
+    }
+}
+
+/// 某一时刻的全部状态:每种能力一条、每个后端一条。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub capabilities: Vec<CapabilityStatus>,
+    pub backends: Vec<BackendStatus>,
+}
+
+impl Snapshot {
+    /// 转成客户端协议的 `GetCapabilitiesResponse`:全部能力和全部后端。
+    pub fn to_overview(&self) -> pb::GetCapabilitiesResponse {
+        pb::GetCapabilitiesResponse {
+            protocol_version: pinshuo_proto::CLIENT_PROTOCOL_VERSION,
+            capabilities: self.capabilities.iter().map(CapabilityStatus::to_client_proto).collect(),
+            backends: self.backends.iter().map(BackendStatus::to_client_proto).collect(),
+        }
+    }
+
+    /// 某种能力的状态。快照总是包含全部能力,所以只在没有该能力时返回 `None`。
+    pub fn capability(&self, capability: Capability) -> Option<&CapabilityStatus> {
+        self.capabilities
+            .iter()
+            .find(|status| status.capability == capability)
+    }
+
+    /// 某个后端的状态。
+    pub fn backend(&self, id: &str) -> Option<&BackendStatus> {
+        self.backends.iter().find(|backend| backend.id == id)
+    }
+}

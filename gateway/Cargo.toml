@@ -1,0 +1,32 @@
+[package]
+name = "pinshuo-gateway"
+description = "拼说mini Gateway:登记后端、发现能力、健康检查与降级(M4 起提供前端 gRPC 服务)。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pinshuo_gateway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pinshuo-gateway"
+path = "src/main.rs"
+
+[dependencies]
+pinshuo-proto = { path = "../crates/pinshuo-proto" }
+clap.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["signal", "sync"] }
+tonic.workspace = true
+toml.workspace = true
+tower = { workspace = true, features = ["util"] }
+
+[dev-dependencies]
+# 测试用的后端用万象后端自带的 MockIme,不需要 librime;运行时的 Gateway 不依赖它。
+pinshuo-backend-wanxiang = { path = "../backends/wanxiang" }
+tempfile.workspace = true
+tokio-stream.workspace = true
