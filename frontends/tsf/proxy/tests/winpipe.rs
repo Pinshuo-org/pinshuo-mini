@@ -1,7 +1,8 @@
 //! Windows 命名管道服务端(`winpipe`)的集成测试:真的管道、真的 `Server`、回环 TCP 上的假 Gateway(真 tonic)。
 //! 只在 Windows 上编译。Linux 上的行为测试(`behavior.rs`)走 TCP 回环,碰不到这里的安全设置和管道语义。
 //!
-//! **状态:只交叉编译通过(`cargo xwin test --no-run`),没有在真实 Windows 上运行过。**
+//! **状态:在 GitHub Actions 的 `windows-latest`(Windows Server,账户是内置 Administrator)上原生运行并通过;没有在个人桌面版 Windows 上跑过。**
+//! 第一次运行只有一项失败,是测试把 SDDL 对 RID 500 账户的缩写 `LA` 当成了错误,已修。
 //!
 //! 每个测试用唯一的管道名(`\\.\pipe\pinshuo-mini-tsf-test-<pid>-<纳秒>-<序号>`),不碰真实的
 //! `\\.\pipe\pinshuo-mini-tsf-<SID>`。唯一的例外是单实例互斥量:它的名字在 `SingleInstance::acquire` 里写死,

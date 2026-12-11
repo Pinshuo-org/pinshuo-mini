@@ -20,7 +20,7 @@ flowchart LR
             direction TB
             AIBUS["IBus 适配层<br/>frontends/ibus(M5,完成)"]
             AFCITX["fcitx5 适配层<br/>frontends/fcitx5(M5b,完成)"]
-            ATSF["TSF 适配层<br/>frontends/tsf(M5c,完成,未在真 Windows 验证)"]
+            ATSF["TSF 适配层<br/>frontends/tsf(M5c,完成,桌面端到端未通过)"]
             CORE["前端核心(框架无关)<br/>frontends/core<br/>PinyinController + gRPC 客户端"]
         end
         CLI["pinshuo-cli<br/>tools/pinshuo-cli<br/>(只用于测试和冒烟)"]
@@ -69,7 +69,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | IBus | Linux | `frontends/ibus` | `IBusLookupTable` | Unix socket | 完成(容器里端到端通过,真桌面未验证) |
 | fcitx5 | Linux | `frontends/fcitx5` | fcitx5 自带候选窗 | Unix socket | 完成(容器里的集成测试通过,真桌面未验证) |
-| TSF | Windows | `frontends/tsf` | DLL 自己画的 GDI 候选窗 | 回环 TCP(经代理进程) | 完成(只交叉编译和 Linux 测试,真 Windows 未验证) |
+| TSF | Windows | `frontends/tsf` | DLL 自己画的 GDI 候选窗 | 回环 TCP(经代理进程) | 完成,桌面端到端未通过(Linux 测试和 Windows runner 上的管道测试通过;runner 桌面里没有拦截按键,在查) |
 
 两个 socket 放在同一个宿主机目录里(`PINSHUO_RUN_DIR`,默认 `$XDG_RUNTIME_DIR/pinshuo-mini`),挂进两个容器。宿主机上的前端和命令行客户端经这个目录里的 `gateway.sock` 连 Gateway。不做端口映射。
 

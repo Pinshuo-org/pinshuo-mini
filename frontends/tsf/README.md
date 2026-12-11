@@ -1,6 +1,6 @@
 # Windows TSF 前端(`frontends/tsf`)
 
-拼说mini 的 Windows 文本服务(TSF)前端,只做拼音。**只交叉编译通过,未在真实 Windows 上验证。** 构建、Linux 上的逻辑测试、Windows 目标的编译和 NSIS 安装包都在容器里跑过;DLL 的注册、被应用加载、命名管道的安全设置、候选窗、桌面测试从来没有在真实的 Windows 上运行过。
+拼说mini 的 Windows 文本服务(TSF)前端,只做拼音。**在 GitHub Actions 的 `windows-latest` 上,命名管道测试(权限、低完整性标签、拒绝远程客户端、单实例、断开清理等)原生通过;桌面端到端测试没有通过,没有证明 DLL 能拦截按键。** 具体是:在 runner 的桌面会话里,DLL 能注册,`ActivateProfile` 返回成功,但随后敲的 `ni` 原样进了输入框,输入法没有接管按键,原因还在查。构建、Linux 上的逻辑测试、交叉编译和 NSIS 安装包在容器里跑过;候选窗、安装包的安装和卸载、个人桌面版 Windows 上的行为都没有验证。
 
 结构沿用完整版的 TSF 前端:DLL 要被加载进每一个应用,所以只做薄薄一层 COM,不带 gRPC;按键经命名管道交给一个每用户一个的代理进程,代理用 `frontends/core`(`pinshuo-frontend-core`)里的拼音控制器连 Gateway。这个目录是**独立的 Cargo 工作区**(有自己的 `Cargo.toml` 和 `Cargo.lock`),通过路径依赖用根工作区的 `frontends/core` 和 `crates/pinshuo-proto`。
 
