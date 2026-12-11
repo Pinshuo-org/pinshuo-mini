@@ -27,7 +27,7 @@
 | M5 | 前端核心([`frontends/core`](frontends/core/README.md),框架无关)和 IBus 引擎([`frontends/ibus`](frontends/ibus/README.md),纯 Rust):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 完成(范围只到核心和 IBus:核心 45 个测试通过,对着进程内假 Gateway,未对接真 Gateway;IBus 在 Fedora 45 容器里 15 个单元测试和 35 项端到端检查全部通过,真 ibus-daemon 拉起引擎进程;未在真桌面会话或真应用里验证打字;fcitx5 和 TSF 未做) |
 | M5b | fcitx5 引擎(`frontends/fcitx5`):用 fcitx5 自带的候选窗 | 未开始 |
 | M5c | Windows TSF 前端(`frontends/tsf`):用 Windows 输入法自带的候选窗 | 未开始 |
-| M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 未开始 |
+| M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
 | M7 | 用真实万象数据,在各平台前端里端到端冒烟 | 未开始 |
 
 ## 构建和测试

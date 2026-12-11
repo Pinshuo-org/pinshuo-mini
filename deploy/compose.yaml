@@ -1,0 +1,94 @@
+# 拼说mini 容器编排(rootless podman compose):万象拼音后端 + Gateway。
+#
+# 启动、停止和冒烟见 deploy/README.md。这里只说明挂载和默认值:
+#
+# - 共享 socket 目录 PINSHUO_RUN_DIR 挂到两个容器的 /run/pinshuo。后端在 /run/pinshuo/wanxiang.sock 提供引擎服务,
+#   Gateway 在 /run/pinshuo/gateway.sock 提供前端服务,宿主机的命令行客户端连接的就是它。不做端口映射。
+#   默认目录是 $XDG_RUNTIME_DIR/pinshuo-mini,和完整版拼说的 $XDG_RUNTIME_DIR/pinshuo 分开,两者可以同时运行。
+# - 万象数据目录 PINSHUO_WANXIANG_DIR 只读挂到后端的 /var/lib/pinshuo/wanxiang-data,作为共享数据
+#   (方案文件、词典、lua 脚本、语法模型)。
+# - librime 的部署产物 build/ 和用户词库写在具名卷 wanxiang-user(挂到 /var/lib/pinshuo/wanxiang),
+#   和数据目录分开。这样数据目录可以只读,也不会和正在使用的 Rime 目录互相写坏。
+# - Gateway 配置 PINSHUO_GATEWAY_CONFIG(默认 ./gateway.example.toml)只读挂到 /etc/pinshuo/gateway.toml。
+#
+# 项目名固定为 pinshuo-mini,容器名、镜像名也带 mini,和完整版的 pinshuo-gateway、pinshuo-backend-wanxiang 不冲突。
+# 资源上限和日志大小与完整版一致:失败重启,内存上限 memswap 与之相等,日志 k8s-file 驱动、单文件 10 MB。
+
+name: pinshuo-mini
+
+x-runtime: &runtime
+  restart: on-failure
+  logging:
+    driver: k8s-file
+    options:
+      max-size: 10mb
+
+services:
+  wanxiang:
+    image: ${PINSHUO_WANXIANG_IMAGE:-pinshuo-mini-backend-wanxiang:local}
+    build:
+      context: ..
+      dockerfile: backends/wanxiang/Containerfile
+    container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
+    <<: *runtime
+    mem_limit: 512m
+    memswap_limit: 512m
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
+    # 不删的话重启时后端会报"监听路径已存在,不会覆盖"并退出。这是后端的缺陷(待 M2 修),这里是部署侧的规避。
+    # 只适用于一个后端独占一个 PINSHUO_RUN_DIR 的部署。
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/wanxiang.sock && exec /usr/local/bin/pinshuo-backend-wanxiang "$$@"
+      - pinshuo-backend-wanxiang
+    command:
+      - --listen
+      - unix:/run/pinshuo/wanxiang.sock
+      - --engine-id
+      - wanxiang
+      - --schema
+      - ${PINSHUO_WANXIANG_SCHEMA:-wanxiang}
+      - --user-data-dir
+      - /var/lib/pinshuo/wanxiang
+      - --shared-data-dir
+      - /var/lib/pinshuo/wanxiang-data
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+      - ${PINSHUO_WANXIANG_DIR:-${HOME}/.local/share/pinshuo-mini/wanxiang}:/var/lib/pinshuo/wanxiang-data:ro
+      - wanxiang-user:/var/lib/pinshuo/wanxiang
+
+  gateway:
+    image: ${PINSHUO_GATEWAY_IMAGE:-pinshuo-mini-gateway:local}
+    build:
+      context: ..
+      dockerfile: gateway/Containerfile
+    container_name: ${PINSHUO_GATEWAY_CONTAINER:-pinshuo-mini-gateway}
+    <<: *runtime
+    depends_on:
+      - wanxiang
+    mem_limit: 256m
+    memswap_limit: 256m
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    # 同后端:正常停止后 Gateway 也不删 gateway.sock,启动前先删,规避同一个缺陷。
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/gateway.sock && exec /usr/local/bin/pinshuo-gateway "$$@"
+      - pinshuo-gateway
+    command:
+      - --config
+      - /etc/pinshuo/gateway.toml
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+      - ${PINSHUO_GATEWAY_CONFIG:-./gateway.example.toml}:/etc/pinshuo/gateway.toml:ro
+
+volumes:
+  wanxiang-user:

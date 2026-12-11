@@ -1,0 +1,35 @@
+# 拼说mini Gateway 配置示例(容器编排用)。
+#
+# compose.yaml 默认挂载这份文件。要改配置时复制一份(例如 deploy/gateway.toml),
+# 再用环境变量 PINSHUO_GATEWAY_CONFIG 指给 compose。
+#
+# 这里列出每一个配置项,值就是默认值。解析规则在 gateway/src/config.rs:
+# 未知字段报错;地址格式不对报错;调节项缺省时用同样的默认值。
+#
+# 地址写法:
+#   unix:/绝对路径      Unix socket。容器之间通过挂载的同一个目录共享它(compose.yaml 的 PINSHUO_RUN_DIR)
+#   tcp:主机:端口      TCP。后端可以写容器服务名,例如 tcp:wanxiang:7002;前端监听只允许回环地址
+
+[gateway]
+# 前端监听地址(ClientService,供命令行客户端和未来的输入法前端连接)。
+# 只允许 unix:/绝对路径,或 tcp:127.0.0.1:端口(回环地址,端口不为 0)。
+# 容器内是 /run/pinshuo/gateway.sock,宿主机经 PINSHUO_RUN_DIR 挂载的目录访问它。
+listen = "unix:/run/pinshuo/gateway.sock"
+
+# 拼音后端登记项。mini 只接一个拼音后端:万象(backends/wanxiang)。
+[[backend]]
+# 后端标识,在配置内唯一。1 到 32 个字母、数字、短横线或下划线。
+id = "wanxiang"
+# 后端地址:unix:/绝对路径,或 tcp:主机:端口(IPv6 写成 tcp:[地址]:端口)。
+# 与万象容器的 --listen 对应:容器内是 /run/pinshuo/wanxiang.sock。
+address = "unix:/run/pinshuo/wanxiang.sock"
+# 单次请求超时,毫秒。取值 1 到 3600000。
+request_timeout_ms = 500
+# 建立连接超时,毫秒。
+connect_timeout_ms = 1000
+# 健康检查间隔,毫秒。后端断开后,能力状态的变化最迟在这个间隔内被发现。
+health_interval_ms = 1000
+# 断线重连首次等待,毫秒。之后每次翻倍,直到 retry_max_ms。
+retry_initial_ms = 200
+# 断线重连等待上限,毫秒。不能小于 retry_initial_ms。
+retry_max_ms = 5000

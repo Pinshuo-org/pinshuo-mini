@@ -1,0 +1,122 @@
+# 部署(`deploy/`)
+
+拼说mini 的容器编排:万象拼音后端和 Gateway 两个容器,通过同一个目录里的 Unix socket 通信。
+前端(输入法框架)和命令行客户端都从宿主机连 Gateway 的 socket。
+
+| 文件 | 作用 |
+| --- | --- |
+| [`compose.yaml`](compose.yaml) | 两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
+| [`gateway.example.toml`](gateway.example.toml) | Gateway 配置示例,每个配置项都列出并写了注释。compose 默认挂载它 |
+| [`smoke.sh`](smoke.sh) | 冒烟:起两个容器,用 `pinshuo-cli` 走完一条完整路径,再验证后端停止和恢复 |
+
+Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象后端的镜像在 [`backends/wanxiang/Containerfile`](../backends/wanxiang/Containerfile)。两者都以仓库根为构建上下文。
+
+## 前置条件
+
+- rootless podman,用户是 uid 1000(`compose.yaml` 里的 `keep-id:uid=1000,gid=1000` 依赖它)。
+- `podman compose` 需要用户态 podman socket。本仓库不替你启用它:
+
+  ```bash
+  systemctl --user enable --now podman.socket
+  ```
+
+  不想启用就换成别的编排方式;compose 文件本身不依赖它(`podman compose config` 不需要 socket)。
+- 万象数据(见下文)。没有的话冒烟会用后端自带的测试方案,但不能用于日常输入。
+
+## 和完整版拼说的区别
+
+完整版(`repos/pinshuo`)在同一台机器上可能正在运行。mini 与它分开的地方:
+
+| 项 | 完整版 | mini |
+| --- | --- | --- |
+| 共享 socket 目录 | `$XDG_RUNTIME_DIR/pinshuo` | `$XDG_RUNTIME_DIR/pinshuo-mini` |
+| 万象数据目录 | `~/.local/share/pinshuo/wanxiang` | `~/.local/share/pinshuo-mini/wanxiang` |
+| 容器名 | `pinshuo-gateway`、`pinshuo-wanxiang` | `pinshuo-mini-gateway`、`pinshuo-mini-wanxiang` |
+| 镜像名 | `pinshuo-gateway:local`、`pinshuo-backend-wanxiang:local` | `pinshuo-mini-gateway:local`、`pinshuo-mini-backend-wanxiang:local` |
+
+mini 不会写到完整版的 socket 或镜像标签上。自己设 `PINSHUO_RUN_DIR` 指向完整版目录是错误的,别这样做。
+
+## 准备万象数据
+
+万象方案数据(方案文件、词典、`lua/`、语法模型)是一份只读的共享数据,挂到后端的 `/var/lib/pinshuo/wanxiang-data`。
+librime 的部署产物 `build/` 和用户词库写在具名卷 `wanxiang-user`(挂到 `/var/lib/pinshuo/wanxiang`)里,不写进数据目录。
+
+- 数据目录默认是 `~/.local/share/pinshuo-mini/wanxiang`,用 `PINSHUO_WANXIANG_DIR` 覆盖。里面要有 `wanxiang.schema.yaml`。
+- 建议从一份现成的万象目录复制一份专用拷贝,不要直接指向正在使用的 Rime 目录:
+
+  ```bash
+  mkdir -p ~/.local/share/pinshuo-mini/wanxiang
+  cp -a ~/.local/share/fcitx5/rime/. ~/.local/share/pinshuo-mini/wanxiang/
+  ```
+- 个人的 `*.custom.yaml` 补丁要放进用户目录(卷),而不是只读的数据目录。这件事还没有用真实万象数据验证,归 M7。
+
+## 起和停
+
+```bash
+cd repos/pinshuo-mini
+podman compose -f deploy/compose.yaml up -d             # 启动(本机没有镜像时才构建)
+podman compose -f deploy/compose.yaml up -d --build     # 强制重新构建镜像再启动(改了代码后用)
+podman compose -f deploy/compose.yaml ps                # 状态
+podman logs -f pinshuo-mini-gateway                     # 日志(k8s-file 驱动,单文件 10 MB)
+podman compose -f deploy/compose.yaml down              # 停止并删除容器,保留卷(用户词库)
+```
+
+- 两个服务的 `stop_signal` 都是 `SIGINT`,`down` 会让它们优雅退出。
+- 两个服务的启动命令先删掉上次留下的 socket 文件(`wanxiang.sock`、`gateway.sock`),再启动进程。原因:正常停止(退出码 0)后,后端和 Gateway 都不删自己的 socket 文件,
+  不删的话下次启动会报"监听路径已存在,不会覆盖"并退出。后端的这个行为是缺陷,待 M2 修;这里的删除是部署侧的规避。
+  前提是一个后端独占一个 `PINSHUO_RUN_DIR`,不要让两套部署共用同一个目录。
+- `down -v` 会删掉 `wanxiang-user` 卷,即用户词库和部署产物。只在要从头开始时使用。
+- 环境变量(都有默认值,见 `compose.yaml` 开头的注释):
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PINSHUO_RUN_DIR` | `/run/user/1000/pinshuo-mini` | 共享 socket 目录,两个容器挂到 `/run/pinshuo` |
+| `PINSHUO_WANXIANG_DIR` | `~/.local/share/pinshuo-mini/wanxiang` | 万象数据目录(只读) |
+| `PINSHUO_WANXIANG_SCHEMA` | `wanxiang` | 方案标识;冒烟的测试方案用 `mini` |
+| `PINSHUO_GATEWAY_CONFIG` | `./gateway.example.toml`(即 `deploy/gateway.example.toml`) | Gateway 配置(只读) |
+
+要改 Gateway 配置,复制 `gateway.example.toml` 后用 `PINSHUO_GATEWAY_CONFIG` 指向复制的文件。
+
+## socket 在哪
+
+- Gateway 前端服务:`$PINSHUO_RUN_DIR/gateway.sock`,默认是 `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`。前端和命令行客户端都连它。
+- 后端引擎服务:`$PINSHUO_RUN_DIR/wanxiang.sock`。只有 Gateway 应该连它。
+- 两个 socket 都是 Unix socket,不做端口映射。
+
+## 用 pinshuo-cli 冒烟
+
+命令行客户端只用于测试和冒烟,不是产品前端。先构建:
+
+```bash
+cd repos/pinshuo-mini
+cargo build --locked -p pinshuo-cli
+export PINSHUO_GATEWAY_ADDR="unix:$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock"
+target/debug/pinshuo-cli status          # 能力和后端状态,拼音可用时退出码 0
+target/debug/pinshuo-cli type ni         # 逐键输入,每步打印预编辑和候选页
+target/debug/pinshuo-cli pick ni --index 0   # 选第一个候选上屏
+target/debug/pinshuo-cli session ni --index 0   # 输入 → 翻页 → 选词 → 重置
+target/debug/pinshuo-cli session --interactive  # 从标准输入逐行读 type/next/prev/pick/reset/quit
+```
+
+输出是 `键=值` 行,字段固定。退出码:0 成功;1 连接或请求失败;2 参数无效(未发请求);3 拼音能力不可用。
+`--address` 写在子命令前面的全局参数里;不写时读 `PINSHUO_GATEWAY_ADDR`。
+
+完整的自动冒烟:
+
+```bash
+deploy/smoke.sh                          # 测试方案(backends/wanxiang/tests/data,真 librime)
+deploy/smoke.sh ~/.local/share/pinshuo-mini/wanxiang   # 真实万象数据
+```
+
+它会起两个容器,依次验证:状态可用 → 输入 `ni` 有候选 → 选词上屏 → 停掉后端后状态和输入都是退出码 3 → 重新启动后端后恢复可用。
+测试方案下 `ni` 的第一个候选应为 `你`,上屏也是 `你`。任何一步不通过就以退出码 1 结束,并打印两个容器的最近日志。
+冒烟结束时会关掉两个容器;测试方案的卷会删掉,真实数据的卷保留。
+冒烟默认不重建镜像(本机已有 `pinshuo-mini-*` 镜像时直接用);改了代码后用 `PINSHUO_SMOKE_BUILD=1 deploy/smoke.sh` 强制重建。
+
+冒烟时如果已经有 `pinshuo-mini-*` 的容器在运行,脚本会拒绝启动,避免动到正在用的那一套。
+
+## 常见问题
+
+- `podman compose` 报连接错误:没有启用 `podman.socket`,见前置条件。
+- Gateway 一直报拼音不可用:后端没起来或数据没挂对。看 `podman logs pinshuo-mini-wanxiang`;没有 `wanxiang.schema.yaml` 时后端会报找不到方案。
+- 启动时报 socket 已存在:compose 启动时会先删掉旧 socket,正常不会出现。如果出现,说明不是通过 compose 启动的(例如手动 `podman run` 且没有删除旧文件),先 `down`,再删除 `$PINSHUO_RUN_DIR/*.sock`。
