@@ -1,0 +1,39 @@
+[package]
+name = "pinshuo-mini-tsf-proxy"
+description = "拼说mini TSF 的代理进程:命名管道服务端加拼音控制器(前端核心),经 gRPC 连 Gateway。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pinshuo_mini_tsf_proxy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pinshuo-mini-proxy"
+path = "src/main.rs"
+
+[dependencies]
+pinshuo-mini-tsf-ipc = { path = "../ipc" }
+# 前端核心:Gateway 地址、连接、客户端、拼音控制器。核心自己依赖 pinshuo-proto(协议生成代码)。
+pinshuo-frontend-core = { path = "../../core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+# 测试用的假 Gateway(只在回环 TCP 上)和它需要的 pinshuo-proto。
+pinshuo-mini-tsf-desktop-test = { path = "../desktop-test" }

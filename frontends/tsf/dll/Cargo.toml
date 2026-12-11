@@ -1,0 +1,33 @@
+[package]
+name = "pinshuo-mini-tsf-dll"
+description = "拼说mini 的 TSF 文本服务 DLL(薄,只依赖系统库),经命名管道连代理进程。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pinshuo_mini_tsf"
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(windows)'.dependencies]
+# DLL 的 Windows 模块才用到线协议;Linux 上只编译纯逻辑(keys、text),不需要它。
+pinshuo-mini-tsf-ipc = { path = "../ipc" }
+windows-core = "0.101"
+windows = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_TextServices",
+  "Win32_UI_WindowsAndMessaging",
+] }
