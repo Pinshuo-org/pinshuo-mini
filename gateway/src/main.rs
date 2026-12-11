@@ -47,6 +47,12 @@ async fn main() -> ExitCode {
             }
         };
 
+    if let pinshuo_gateway::ListenAddress::Tcp(addr) = &config.gateway.listen {
+        if !addr.ip().is_loopback() {
+            // 前端协议没有鉴权:这里只提醒,端口要不要暴露由部署决定(compose.tcp.yaml 只映射到宿主的 127.0.0.1)。
+            eprintln!("注意:前端监听 {addr},不是回环地址;确认容器端口只映射到宿主的 127.0.0.1");
+        }
+    }
     // 先绑定前端地址:失败时后端还没有被连接。
     let listener = match FrontendListener::bind(&config.gateway.listen).await {
         Ok(listener) => listener,

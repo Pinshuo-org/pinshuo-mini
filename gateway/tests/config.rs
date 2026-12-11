@@ -199,3 +199,50 @@ fn removed_full_edition_options_are_unknown_here() {
         );
     }
 }
+
+// ---- 容器里监听非回环地址(allow_non_loopback)----
+
+const CONTAINER_TCP: &str = r#"
+[gateway]
+listen = "tcp:0.0.0.0:7001"
+allow_non_loopback = true
+
+[[backend]]
+id = "wanxiang"
+address = "unix:/run/pinshuo/wanxiang.sock"
+"#;
+
+#[test]
+fn non_loopback_listen_needs_the_explicit_switch() {
+    let config = GatewayConfig::from_toml_str(CONTAINER_TCP).expect("打开开关后 0.0.0.0 有效");
+    assert_eq!(
+        config.gateway.listen,
+        ListenAddress::Tcp("0.0.0.0:7001".parse().unwrap())
+    );
+    assert!(config.gateway.allow_non_loopback);
+
+    // 没有开关:同一个地址被拒绝,错误里说明怎么办。
+    let without = CONTAINER_TCP.replace("allow_non_loopback = true\n", "");
+    let err = GatewayConfig::from_toml_str(&without).unwrap_err().to_string();
+    assert!(err.contains("allow_non_loopback") && err.contains("127.0.0.1"), "{err}");
+    // 显式写 false 与不写一样。
+    let off = CONTAINER_TCP.replace("= true", "= false");
+    assert!(GatewayConfig::from_toml_str(&off).is_err());
+}
+
+#[test]
+fn the_switch_does_not_relax_the_other_rules() {
+    // 开关只放开 IP,端口不能为 0,地址格式照旧检查,unix 地址不受影响。
+    for bad in ["tcp:0.0.0.0:0", "tcp:localhost:7001", "0.0.0.0:7001", "unix:relative.sock"] {
+        let text = CONTAINER_TCP.replace("tcp:0.0.0.0:7001", bad);
+        assert!(GatewayConfig::from_toml_str(&text).is_err(), "{bad:?} 应被拒绝");
+    }
+    let unix = CONTAINER_TCP.replace("tcp:0.0.0.0:7001", "unix:/run/pinshuo/gateway.sock");
+    assert!(GatewayConfig::from_toml_str(&unix).is_ok());
+}
+
+#[test]
+fn the_switch_defaults_to_off() {
+    let config = GatewayConfig::from_toml_str(MINIMAL).expect("有效");
+    assert!(!config.gateway.allow_non_loopback);
+}

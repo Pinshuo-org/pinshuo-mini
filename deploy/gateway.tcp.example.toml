@@ -1,0 +1,20 @@
+# 拼说mini Gateway 配置示例,TCP 版(compose.tcp.yaml 默认挂载它)。
+#
+# 和 gateway.example.toml 的区别只有 [gateway] 表:前端监听 tcp,在容器里监听所有网卡,由 compose.tcp.yaml 把
+# 容器的 7001 端口映射到宿主的 127.0.0.1。后端和各项调节值与 gateway.example.toml 相同,说明见那个文件。
+
+[gateway]
+# 容器里监听 0.0.0.0:7001。前端协议没有鉴权,所以默认不允许非回环地址,必须同时打开 allow_non_loopback。
+# 打开它的前提:容器的端口只映射到宿主的 127.0.0.1(compose.tcp.yaml 是这样写的),不要把它映射到别的地址。
+listen = "tcp:0.0.0.0:7001"
+allow_non_loopback = true
+
+[[backend]]
+id = "wanxiang"
+# 后端和 Gateway 在两个容器里共享具名卷 run,里面的 wanxiang.sock 与 gateway.example.toml 一致。
+address = "unix:/run/pinshuo/wanxiang.sock"
+request_timeout_ms = 500
+connect_timeout_ms = 1000
+health_interval_ms = 1000
+retry_initial_ms = 200
+retry_max_ms = 5000

@@ -4,11 +4,14 @@
 //!    没有就 `$HOME/.config/pinshuo-mini/frontend.toml`),只认一个键 `gateway`,未知的键报错。
 //!
 //! 写法与 Gateway 的 `gateway.listen` 一致:Windows 上用 `tcp:127.0.0.1:端口`。
-//! 没有默认值:Windows 上没有像 `$XDG_RUNTIME_DIR` 那样天然的位置,Gateway 的端口由部署决定。
-//! 都没有或写错时明确报错,不用别的地址凑合(与 IBus 前端的"写了但无效的值一律报错"一致)。
+//! 两个来源都没有时用默认值 `tcp:127.0.0.1:7001`,即 `deploy/compose.tcp.yaml` 映射到宿主回环的端口。
+//! 写了但无效的值一律报错,不退回默认值凑合(与 IBus 前端一致)。
 
 use pinshuo_frontend_core::{GatewayAddress, GATEWAY_ADDR_ENV};
 use serde::Deserialize;
+
+/// 没有环境变量也没有配置文件时的地址:`deploy/compose.tcp.yaml` 把 Gateway 映射到宿主的这个回环端口。
+pub const DEFAULT_GATEWAY: &str = "tcp:127.0.0.1:7001";
 
 /// 配置文件相对于配置目录的路径。
 pub const CONFIG_FILE: &str = "pinshuo-mini/frontend.toml";
@@ -39,7 +42,7 @@ pub fn resolve(env: Option<&str>, config_text: Option<&str>) -> Result<GatewayAd
             return GatewayAddress::parse(&value).map_err(|e| format!("{CONFIG_FILE} 的 gateway: {e}"));
         }
     }
-    Err(format!("没有 Gateway 地址:设置环境变量 {GATEWAY_ADDR_ENV},或在配置文件 {CONFIG_FILE} 里写 gateway = \"tcp:127.0.0.1:端口\""))
+    GatewayAddress::parse(DEFAULT_GATEWAY).map_err(|e| format!("默认地址 {DEFAULT_GATEWAY} 无效: {e}"))
 }
 
 /// 读环境变量和配置文件,解析最终地址。
@@ -72,11 +75,12 @@ mod tests {
     }
 
     #[test]
-    fn without_any_source_it_says_what_to_set() {
-        let message = resolve(None, None).unwrap_err();
-        assert!(message.contains("PINSHUO_MINI_GATEWAY") && message.contains("frontend.toml"), "{message}");
-        // 文件在但没有 gateway 键,同样是没有地址
-        assert!(resolve(None, Some("")).is_err());
+    fn without_any_source_it_uses_the_deployment_default() {
+        assert_eq!(resolve(None, None).unwrap(), tcp(7001));
+        // 文件在但没有 gateway 键,同样用默认值
+        assert_eq!(resolve(None, Some("")).unwrap(), tcp(7001));
+        // 默认值就是 compose.tcp.yaml 映射的端口
+        assert_eq!(DEFAULT_GATEWAY, "tcp:127.0.0.1:7001");
     }
 
     #[test]
@@ -108,8 +112,8 @@ mod tests {
         let env: HashMap<String, String> = [(key.to_string(), dir_s), (GATEWAY_ADDR_ENV.to_string(), "tcp:127.0.0.1:7002".to_string())].into();
         let get = move |k: &str| env.get(k).cloned();
         assert_eq!(resolve_from_environment(&get).unwrap(), tcp(7002));
-        // 没有任何来源
-        assert!(resolve_from_environment(&|_| None).is_err());
+        // 没有任何来源:默认地址
+        assert_eq!(resolve_from_environment(&|_| None).unwrap(), tcp(7001));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

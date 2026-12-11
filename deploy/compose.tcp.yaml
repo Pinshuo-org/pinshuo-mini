@@ -1,0 +1,96 @@
+# 拼说mini 容器编排,TCP 版(rootless podman compose):万象拼音后端 + Gateway,Gateway 经宿主的回环 TCP 端口提供服务。
+#
+# 什么时候用:前端不能经 Unix socket 连 Gateway 时,主要是 Windows(TSF 前端只能连 `tcp:127.0.0.1:端口`)。
+# Windows 上的 podman 在一个 Linux 虚拟机里跑,宿主的目录(`PINSHUO_RUN_DIR`)挂不进去,也没有 Unix socket 可共享,
+# 所以这个文件和 compose.yaml 有三处不同,其余完全一样(镜像、资源上限、挂载、命令):
+#
+# 1. 两个容器共享的 /run/pinshuo 是具名卷 `run`,不是宿主目录。后端和 Gateway 之间仍然走里面的 wanxiang.sock。
+# 2. Gateway 配置默认 gateway.tcp.example.toml:前端监听 `tcp:0.0.0.0:7001`(容器内),并打开 `allow_non_loopback`。
+# 3. Gateway 的 7001 端口映射到宿主的 `127.0.0.1:${PINSHUO_GATEWAY_PORT:-7001}`。**只映射到 127.0.0.1,不要改成 0.0.0.0 或去掉地址**:
+#    前端协议没有鉴权,谁能连上这个端口,谁就能读到输入的拼音和上屏文字。
+#
+# 前端连 `tcp:127.0.0.1:7001`(TSF 代理的默认地址)。它和 compose.yaml 用同一个项目名,两个只能起一个。
+# 不要同时改一个文件而忘了另一个:共有部分变了,两边一起改。
+#
+name: pinshuo-mini
+
+x-runtime: &runtime
+  restart: on-failure
+  logging:
+    driver: k8s-file
+    options:
+      max-size: 10mb
+
+services:
+  wanxiang:
+    image: ${PINSHUO_WANXIANG_IMAGE:-pinshuo-mini-backend-wanxiang:local}
+    build:
+      context: ..
+      dockerfile: backends/wanxiang/Containerfile
+    container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
+    <<: *runtime
+    mem_limit: 512m
+    memswap_limit: 512m
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
+    # 不删的话重启时后端会报"监听路径已存在,不会覆盖"并退出。这是后端的缺陷(待 M2 修),这里是部署侧的规避。
+    # 只适用于一个后端独占一个 PINSHUO_RUN_DIR 的部署。
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/wanxiang.sock && exec /usr/local/bin/pinshuo-backend-wanxiang "$$@"
+      - pinshuo-backend-wanxiang
+    command:
+      - --listen
+      - unix:/run/pinshuo/wanxiang.sock
+      - --engine-id
+      - wanxiang
+      - --schema
+      - ${PINSHUO_WANXIANG_SCHEMA:-wanxiang}
+      - --user-data-dir
+      - /var/lib/pinshuo/wanxiang
+      - --shared-data-dir
+      - /var/lib/pinshuo/wanxiang-data
+    volumes:
+      - run:/run/pinshuo
+      - ${PINSHUO_WANXIANG_DIR:-${HOME}/.local/share/pinshuo-mini/wanxiang}:/var/lib/pinshuo/wanxiang-data:ro
+      - wanxiang-user:/var/lib/pinshuo/wanxiang
+
+  gateway:
+    image: ${PINSHUO_GATEWAY_IMAGE:-pinshuo-mini-gateway:local}
+    build:
+      context: ..
+      dockerfile: gateway/Containerfile
+    container_name: ${PINSHUO_GATEWAY_CONTAINER:-pinshuo-mini-gateway}
+    <<: *runtime
+    depends_on:
+      - wanxiang
+    mem_limit: 256m
+    memswap_limit: 256m
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,
+    # 留下的文件会让下次启动失败,所以这里先删。
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/gateway.sock && exec /usr/local/bin/pinshuo-gateway "$$@"
+      - pinshuo-gateway
+    command:
+      - --config
+      - /etc/pinshuo/gateway.toml
+    ports:
+      - "127.0.0.1:${PINSHUO_GATEWAY_PORT:-7001}:7001"
+    volumes:
+      - run:/run/pinshuo
+      - ${PINSHUO_GATEWAY_CONFIG:-./gateway.tcp.example.toml}:/etc/pinshuo/gateway.toml:ro
+
+volumes:
+  run:
+  wanxiang-user:

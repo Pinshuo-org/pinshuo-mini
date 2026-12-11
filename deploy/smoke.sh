@@ -6,6 +6,9 @@
 #   deploy/smoke.sh                  没有万象数据时,用后端自带的测试方案 backends/wanxiang/tests/data
 #                                    (mini.schema.yaml,真 librime 引擎,只有几个字的词典)
 #   deploy/smoke.sh <万象数据目录>    用真实万象数据(只读挂载,并校验拼音的候选非空)
+#   PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh   用 compose.tcp.yaml:Gateway 在容器里监听 0.0.0.0,端口只映射到宿主的
+#                                    127.0.0.1(Windows 前端连 Gateway 的方式);客户端连 tcp:127.0.0.1:端口,
+#                                    并多检查一步"端口没有暴露到回环以外"。端口用 PINSHUO_GATEWAY_PORT(默认 7001)
 #
 # 验证顺序:
 #   1. 状态可用            status 退出码 0,拼音 usable=true
@@ -24,7 +27,13 @@ set -euo pipefail
 
 DEPLOY_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_DIR=$(cd -- "$DEPLOY_DIR/.." && pwd)
-COMPOSE_FILE="$DEPLOY_DIR/compose.yaml"
+TRANSPORT=${PINSHUO_SMOKE_TRANSPORT:-unix}
+case "$TRANSPORT" in
+  unix) COMPOSE_FILE="$DEPLOY_DIR/compose.yaml" ;;
+  tcp) COMPOSE_FILE="$DEPLOY_DIR/compose.tcp.yaml" ;;
+  *) echo "PINSHUO_SMOKE_TRANSPORT 只能是 unix 或 tcp,收到:$TRANSPORT" >&2; exit 2 ;;
+esac
+GATEWAY_PORT=${PINSHUO_GATEWAY_PORT:-7001}
 BACKEND_CONTAINER=pinshuo-mini-wanxiang
 GATEWAY_CONTAINER=pinshuo-mini-gateway
 PROJECT=pinshuo-mini
@@ -86,12 +95,21 @@ else
   mkdir -p "$RUN_DIR"
   TMP_RUN_DIR=0
 fi
-ADDRESS="unix:$RUN_DIR/gateway.sock"
+if [ "$TRANSPORT" = tcp ]; then
+  ADDRESS="tcp:127.0.0.1:$GATEWAY_PORT"
+else
+  ADDRESS="unix:$RUN_DIR/gateway.sock"
+fi
 
 export PINSHUO_RUN_DIR=$RUN_DIR
 export PINSHUO_WANXIANG_DIR=$WANXIANG_DATA
 export PINSHUO_WANXIANG_SCHEMA=$SCHEMA
-export PINSHUO_GATEWAY_CONFIG="$DEPLOY_DIR/gateway.example.toml"
+export PINSHUO_GATEWAY_PORT=$GATEWAY_PORT
+if [ "$TRANSPORT" = tcp ]; then
+  export PINSHUO_GATEWAY_CONFIG="$DEPLOY_DIR/gateway.tcp.example.toml"
+else
+  export PINSHUO_GATEWAY_CONFIG="$DEPLOY_DIR/gateway.example.toml"
+fi
 
 compose() {
   podman compose -f "$COMPOSE_FILE" "$@"
@@ -112,6 +130,8 @@ cleanup() {
     # 测试方案的用户目录(卷)不留着,下次冒烟从干净状态开始。真实数据的卷保留,它记着用户词库。
     podman volume rm -f "${PROJECT}_wanxiang-user" >/dev/null 2>&1 || true
   fi
+  # TCP 版的两个容器共享的具名卷,里面只有 socket,不留着。
+  [ "$TRANSPORT" = tcp ] && podman volume rm -f "${PROJECT}_run" >/dev/null 2>&1 || true
   [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"
   [ "$TMP_RUN_DIR" -eq 1 ] && rm -rf "$RUN_DIR"
   exit "$status"
@@ -155,6 +175,15 @@ if [ "${PINSHUO_SMOKE_BUILD:-0}" = "1" ]; then
   compose up -d --build >&2
 else
   compose up -d >&2
+fi
+
+if [ "$TRANSPORT" = tcp ]; then
+  echo "== 0. 端口只映射到宿主的 127.0.0.1"
+  # 前端协议没有鉴权:映射到别的地址(0.0.0.0 或局域网地址)就等于把输入内容暴露出去。
+  mapping=$(podman port "$GATEWAY_CONTAINER" 7001/tcp 2>&1) || fail "查不到 Gateway 的端口映射:$mapping"
+  echo "$mapping"
+  [ "$(printf '%s\n' "$mapping" | grep -c .)" -eq 1 ] && printf '%s\n' "$mapping" | grep -qx "127.0.0.1:$GATEWAY_PORT" \
+    || fail "Gateway 的端口应只映射到 127.0.0.1:$GATEWAY_PORT,实际:$mapping"
 fi
 
 echo "== 1. 状态可用"

@@ -4,7 +4,7 @@
 //! 这里用前端核心的拼音控制器连 Gateway。每个用户一个代理(单实例)。
 //!
 //! Gateway 地址:环境变量 PINSHUO_MINI_GATEWAY,没有就读 %APPDATA%\pinshuo-mini\frontend.toml 的 gateway 键(见 `addr`)。
-//! 都没有或写错时明确报错退出,不用默认地址凑合。
+//! 都没有时用默认地址 tcp:127.0.0.1:7001;写了但无效的值报错退出,不退回默认地址凑合。
 //!
 //! 参数:`--pipe <名字>` 或环境变量 PINSHUO_MINI_TSF_PIPE 指定管道名(测试用,不占单实例互斥量)。
 

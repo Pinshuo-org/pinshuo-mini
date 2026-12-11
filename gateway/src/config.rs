@@ -41,11 +41,34 @@ pub struct GatewayConfig {
 
 /// `[gateway]` 表。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawGatewaySection")]
 pub struct GatewaySection {
     /// 前端监听地址:Gateway 在这里提供 ClientService。
-    #[serde(deserialize_with = "de_listen_address")]
     pub listen: ListenAddress,
+    /// 允许 `tcp:` 监听地址不是回环地址(例如容器里的 `tcp:0.0.0.0:7001`)。默认 false:前端协议没有鉴权,
+    /// 只能监听回环或 Unix socket。打开它的前提是容器的端口只映射到宿主的 `127.0.0.1`(`deploy/compose.tcp.yaml`)。
+    pub allow_non_loopback: bool,
+}
+
+/// `[gateway]` 表的原始形式:地址要结合 `allow_non_loopback` 一起校验,所以先取字符串。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGatewaySection {
+    listen: String,
+    #[serde(default)]
+    allow_non_loopback: bool,
+}
+
+impl TryFrom<RawGatewaySection> for GatewaySection {
+    type Error = String;
+
+    fn try_from(raw: RawGatewaySection) -> Result<Self, Self::Error> {
+        let listen = ListenAddress::parse(&raw.listen, raw.allow_non_loopback)?;
+        Ok(GatewaySection {
+            listen,
+            allow_non_loopback: raw.allow_non_loopback,
+        })
+    }
 }
 
 /// 一个 `[[backend]]` 登记项。
@@ -70,14 +93,6 @@ pub struct BackendConfig {
 }
 
 /// 地址字段的反序列化:先取字符串,再用同一套解析规则校验。错误信息原样进入配置错误。
-fn de_listen_address<'de, D>(deserializer: D) -> Result<ListenAddress, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let text = String::deserialize(deserializer)?;
-    ListenAddress::try_from(text).map_err(serde::de::Error::custom)
-}
-
 fn de_backend_address<'de, D>(deserializer: D) -> Result<BackendAddress, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -128,7 +143,8 @@ impl BackendConfig {
     }
 }
 
-/// 前端监听地址。只接受 `unix:/绝对路径` 和 `tcp:127.0.0.1:端口`(回环地址,端口不为 0)。
+/// 前端监听地址。默认只接受 `unix:/绝对路径` 和 `tcp:127.0.0.1:端口`(回环地址,端口不为 0);
+/// `allow_non_loopback = true` 时 tcp 的 IP 不限。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListenAddress {
     Unix(PathBuf),
@@ -142,19 +158,23 @@ pub enum BackendAddress {
     Tcp { host: String, port: u16 },
 }
 
-impl TryFrom<String> for ListenAddress {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
+impl ListenAddress {
+    /// 解析前端监听地址。`allow_non_loopback` 为 false 时只接受回环地址的 tcp(默认);为 true 时任何 IP 都行,
+    /// 包括 `0.0.0.0`,端口仍不能为 0。
+    pub fn parse(text: &str, allow_non_loopback: bool) -> Result<Self, String> {
         if let Some(path) = text.strip_prefix("unix:") {
-            return Ok(ListenAddress::Unix(absolute_unix_path(path, &text)?));
+            return Ok(ListenAddress::Unix(absolute_unix_path(path, text)?));
         }
         if let Some(sock) = text.strip_prefix("tcp:") {
             let addr: SocketAddr = sock.parse().map_err(|_| {
                 format!("监听地址无效,tcp 需要写成 tcp:127.0.0.1:端口,收到: {text}")
             })?;
-            if !addr.ip().is_loopback() {
-                return Err(format!("监听地址只允许回环地址,收到 {}: {text}", addr.ip()));
+            if !addr.ip().is_loopback() && !allow_non_loopback {
+                return Err(format!(
+                    "监听地址只允许回环地址,收到 {}: {text}。容器里要监听 0.0.0.0 时,在 [gateway] 里设 allow_non_loopback = true,\
+                     并且只把端口映射到宿主的 127.0.0.1(见 deploy/compose.tcp.yaml)",
+                    addr.ip()
+                ));
             }
             if addr.port() == 0 {
                 return Err(format!("监听端口不能为 0: {text}"));
@@ -164,6 +184,15 @@ impl TryFrom<String> for ListenAddress {
         Err(format!(
             "监听地址无效,只接受 unix:/绝对路径 或 tcp:127.0.0.1:端口,收到: {text}"
         ))
+    }
+}
+
+impl TryFrom<String> for ListenAddress {
+    type Error = String;
+
+    /// 默认规则:只接受回环地址。
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        ListenAddress::parse(&text, false)
     }
 }
 
