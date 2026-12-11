@@ -1,0 +1,45 @@
+# 拼说mini Gateway 容器(gateway)。登记后端、发现能力、健康检查与降级,并提供前端 gRPC 服务(ClientService)。
+#
+# 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
+#   podman build -f gateway/Containerfile -t pinshuo-mini-gateway:local .
+#
+# 镜像里只有二进制和示例配置(/etc/pinshuo/gateway.toml)。运行时由 deploy/compose.yaml 挂载真正用的配置,
+# 以及和万象后端共享的 /run/pinshuo 目录(前端经 gateway.sock 连接,不对外暴露 TCP 端口)。
+# 基础镜像和 backends/wanxiang/Containerfile 一致(Fedora 45),用同一套 Rust 工具链。
+
+ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
+
+# ---- 构建阶段:Fedora 自带的 Rust 和 gcc(gcc 只当链接器用,没有 C 代码)----
+FROM ${BASE_IMAGE} AS build
+# protoc 由 protoc-bin-vendored 提供,不需要安装系统 protoc。
+# zchunk=False:镜像站的 zchunk 元数据偶尔读不出来(Checksum error ... Unable to read zchunk lead),关掉后改用完整元数据。
+RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install rust cargo gcc \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+
+WORKDIR /src
+COPY . .
+# 用缓存挂载保留 cargo 注册表和 target/:源码改动后只重编改动的部分。缓存不进镜像,所以二进制要 install 出来。
+RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    cargo build --release --locked -p pinshuo-gateway \
+    && install -D -m 0755 target/release/pinshuo-gateway /out/pinshuo-gateway
+
+# ---- 运行阶段:最小运行时 + 非 root 用户 ----
+FROM ${BASE_IMAGE}
+RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --shell /usr/sbin/nologin pinshuo \
+    && install -d -o pinshuo -g pinshuo -m 0700 /run/pinshuo \
+    && install -d -m 0755 /etc/pinshuo
+
+COPY --from=build /out/pinshuo-gateway /usr/local/bin/pinshuo-gateway
+COPY deploy/gateway.example.toml /etc/pinshuo/gateway.toml
+
+USER pinshuo
+WORKDIR /home/pinshuo
+
+# 用 SIGINT 停止(与 Ctrl-C 一致)。M4 起 Gateway 监听前端 socket,届时 SIGINT 会删除它的 socket 文件,
+# 下次启动就不会报 socket 已存在。M3 的 Gateway 还不监听,这一条要到 M4 才生效。
+STOPSIGNAL SIGINT
+
+ENTRYPOINT ["/usr/local/bin/pinshuo-gateway"]
+CMD ["--config", "/etc/pinshuo/gateway.toml"]
