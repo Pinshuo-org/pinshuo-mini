@@ -1,6 +1,6 @@
 [package]
 name = "pinshuo-gateway"
-description = "拼说mini Gateway:登记后端、发现能力、健康检查与降级(M4 起提供前端 gRPC 服务)。"
+description = "拼说mini Gateway:登记后端、发现能力、健康检查与降级,并提供前端 gRPC 服务(ClientService)。"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,6 +21,7 @@ hyper-util.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["signal", "sync"] }
+tokio-stream.workspace = true
 tonic.workspace = true
 toml.workspace = true
 tower = { workspace = true, features = ["util"] }
@@ -29,4 +30,3 @@ tower = { workspace = true, features = ["util"] }
 # 测试用的后端用万象后端自带的 MockIme,不需要 librime;运行时的 Gateway 不依赖它。
 pinshuo-backend-wanxiang = { path = "../backends/wanxiang" }
 tempfile.workspace = true
-tokio-stream.workspace = true

@@ -8,8 +8,6 @@
 //!   mini 只接一个拼音后端,不做多路融合。
 //! - 没有后端声明它:若有协议版本不兼容的后端声明了它,原因是协议不兼容;若还有后端未确认能力,
 //!   原因取那个后端的连接情况;否则为未登记。
-// 连接标识(Link)、读深声明等由 M4 的前端会话使用,M3 先不报未使用。
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -36,8 +34,6 @@ pub(crate) struct Declaration {
     pub labels: BTreeMap<String, String>,
     pub annotations: BTreeMap<String, String>,
     pub capabilities: BTreeSet<Capability>,
-    /// 后端声明接受读深(PinyinCandidates)。
-    pub supports_candidate_depth: bool,
 }
 
 impl Declaration {

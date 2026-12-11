@@ -1,6 +1,4 @@
 //! Gateway 句柄:启动后台任务、查询和订阅状态、取得某能力的后端句柄。
-// 连接标识(Link)、读深声明等由 M4 的前端会话使用,M3 先不报未使用。
-#![allow(dead_code)]
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,7 +34,7 @@ pub struct Gateway {
 ///   后端即使没有重连、只是报告过不可用,代数也会变,组合不会在恢复后的后端上继续。
 ///
 /// 连接断开、重连、后端不可用或能力不可用时,它与之前取得的 `Link` 不再相同。
-/// 会话用它判断自己的拼音组合是否还属于当前连接(前端服务做好后用)。
+/// 前端会话(`frontend::pinyin`)用它判断自己的拼音组合是否还属于当前连接。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Link {
     index: usize,
@@ -261,80 +259,6 @@ impl Gateway {
             index,
             generation: slot.generation,
             epoch: self.inner.epoch_now(index),
-        })
-    }
-
-    /// 某个后端当前的拼音连接。没有这个后端、没有连接或它没有声明拼音时返回 `None`。只读登记表。
-    pub(crate) fn pinyin_link_of(&self, id: &str) -> Option<Link> {
-        self.link_of_capability(id, Capability::Pinyin)
-    }
-
-    fn link_of_capability(&self, id: &str, capability: Capability) -> Option<Link> {
-        let slots = self.inner.lock();
-        let index = slots.iter().position(|slot| slot.id == id)?;
-        let slot = &slots[index];
-        slot.client.as_ref()?;
-        slot.declares_usable(capability).then(|| Link {
-            index,
-            generation: slot.generation,
-            epoch: self.inner.epoch_now(index),
-        })
-    }
-
-    /// 某个后端是否声明了读深(PinyinCandidates,决策 0018)。
-    pub(crate) fn pinyin_depth_declared_by(&self, id: &str) -> bool {
-        let slots = self.inner.lock();
-        slots
-            .iter()
-            .find(|slot| slot.id == id)
-            .filter(|slot| slot.client.is_some())
-            .and_then(|slot| slot.declaration.as_ref())
-            .is_some_and(|declaration| declaration.supports_candidate_depth)
-    }
-
-    /// 取得指定后端的拼音句柄。后端没有连接、没有声明拼音或健康检查报告不可用时返回错误。
-    pub(crate) fn pinyin_backend(&self, id: &str) -> Result<BackendHandle, GatewayError> {
-        self.backend_by_id(id, Capability::Pinyin)
-    }
-
-    fn backend_by_id(
-        &self,
-        id: &str,
-        capability: Capability,
-    ) -> Result<BackendHandle, GatewayError> {
-        let slots = self.inner.lock();
-        let unavailable = |reason: StatusReason, detail: String| GatewayError::Unavailable {
-            capability,
-            reason,
-            detail,
-        };
-        let index = slots.iter().position(|slot| slot.id == id).ok_or_else(|| {
-            unavailable(StatusReason::NotConfigured, format!("没有登记后端 {id}"))
-        })?;
-        let slot = &slots[index];
-        let client = match (&slot.client, slot.declares_usable(capability)) {
-            (Some(client), true) => client.clone(),
-            (None, _) => return Err(unavailable(slot.down.reason, slot.down.detail.clone())),
-            (Some(_), false) => {
-                return Err(unavailable(
-                    StatusReason::NotConfigured,
-                    format!("后端 {id} 没有声明{capability}能力"),
-                ))
-            }
-        };
-        if let Some(observed) = &slot.health {
-            if observed.state == ServiceState::Unavailable {
-                return Err(unavailable(observed.reason, observed.detail.clone()));
-            }
-        }
-        Ok(BackendHandle {
-            index,
-            generation: slot.generation,
-            epoch: self.inner.epoch_now(index),
-            id: id.to_string(),
-            client,
-            timeout: self.inner.configs[index].request_timeout(),
-            inner: self.inner.clone(),
         })
     }
 

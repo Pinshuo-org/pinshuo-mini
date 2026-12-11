@@ -43,7 +43,7 @@ pub struct GatewayConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatewaySection {
-    /// 前端监听地址。M3 只登记和校验,不监听;M4 起使用。
+    /// 前端监听地址:Gateway 在这里提供 ClientService。
     #[serde(deserialize_with = "de_listen_address")]
     pub listen: ListenAddress,
 }

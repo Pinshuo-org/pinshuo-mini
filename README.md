@@ -23,7 +23,7 @@
 | M1 | 协议 crate([`crates/pinshuo-proto`](crates/pinshuo-proto)) | 完成 |
 | M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 完成(宿主机和 Fedora 45 容器里的真 `librime` 测试都通过) |
 | M3 | Gateway 核心([`gateway`](gateway)):配置、后端登记、能力发现、健康检查、超时降级、断线重连 | 完成(没有前端服务) |
-| M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 未开始 |
+| M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 完成(`gateway/tests/frontend.rs` 22 个集成测试:经真 gRPC 客户端,回环 TCP 和 unix socket 各有覆盖,后端为 MockIme,未用真 librime;`cargo test --offline --locked` 全工作区通过) |
 | M5 | IBus 引擎(`frontends/ibus`):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 未开始 |
 | M5b | fcitx5 引擎(`frontends/fcitx5`):用 fcitx5 自带的候选窗 | 未开始 |
 | M5c | Windows TSF 前端(`frontends/tsf`):用 Windows 输入法自带的候选窗 | 未开始 |

@@ -1,6 +1,8 @@
 //! 拼说mini Gateway 核心(库)。
 //!
-//! M3 做后端登记、能力发现、健康检查、超时与降级;M4 在其上加前端 gRPC 服务(拼音会话)。
+//! 拼说mini Gateway 核心(库)。
+//!
+//! M3 做后端登记、能力发现、健康检查、超时与降级;M4 在其上加前端 gRPC 服务(ClientService,拼音会话)。
 //! mini 只有拼音,只接一个后端,不做多路融合。
 //!
 //! 主要入口:
@@ -8,12 +10,14 @@
 //! - [`Gateway::start`]:登记后端、启动后台任务,并返回句柄。
 //! - [`Gateway::snapshot`] 与 [`Gateway::subscribe`]:查询能力状态和路由,订阅变化。
 //! - [`Gateway::backend_for`]:取得某能力对应后端的客户端句柄;[`BackendHandle::call`] 带超时调用。
+//! - [`FrontendListener`] 与 [`FrontendServer`]:按配置的监听地址提供前端 gRPC 服务。
 //!
 //! 日志与错误信息只包含状态、地址、能力名和错误码,不包含拼音内容。
 
 mod backend;
 mod config;
 mod error;
+mod frontend;
 mod gateway;
 mod route;
 mod status;
@@ -24,6 +28,7 @@ pub use config::{
     DEFAULT_RETRY_INITIAL_MS, DEFAULT_RETRY_MAX_MS,
 };
 pub use error::{CallError, GatewayError};
+pub use frontend::{FrontendError, FrontendListener, FrontendServer};
 pub use gateway::{BackendHandle, Gateway};
 pub use status::{
     BackendStatus, Capability, CapabilityStatus, ServiceState, Snapshot, StatusReason,

@@ -14,7 +14,7 @@ use pinshuo_proto::engine::{
     GetCapabilitiesRequest, GetCapabilitiesResponse, GetHealthRequest, GetHealthResponse,
     HealthReason, HealthState,
 };
-use pinshuo_proto::{feature, Level, ENGINE_PROTOCOL_MAJOR};
+use pinshuo_proto::{Level, ENGINE_PROTOCOL_MAJOR};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::{oneshot, Notify};
 use tonic::transport::{Channel, Endpoint, Uri};
@@ -262,7 +262,6 @@ fn declaration_from(response: GetCapabilitiesResponse) -> Result<Declaration, Fa
         labels: response.labels.clone().into_iter().collect(),
         annotations: response.annotations.clone().into_iter().collect(),
         capabilities,
-        supports_candidate_depth: response.feature_enabled(feature::CANDIDATE_DEPTH),
         engine_id: response.engine_id,
     })
 }

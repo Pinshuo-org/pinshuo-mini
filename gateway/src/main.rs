@@ -1,21 +1,25 @@
-//! Gateway 命令行入口。加载配置、登记后端、运行后台任务,直到收到 Ctrl-C。
+//! Gateway 命令行入口。加载配置、绑定前端监听、登记后端、提供前端服务,直到收到 Ctrl-C;
+//! 然后释放全部会话、删除 socket 文件。
 //!
-//! M3 只做后端登记、能力发现和健康检查;前端监听(ClientService)在 M4 加入,配置里的 `gateway.listen` 暂时只校验。
+//! 启动顺序:配置 → 注册 Ctrl-C → 绑定前端地址 → 启动 Gateway(连接后端) → 服务。
+//! 绑定在接触后端之前完成:地址被占用、socket 路径已存在、父目录缺失都在那一步报告,后端不会被连接。
 //! 输出只包含能力状态的变化、地址和错误码,不含拼音内容。
 //!
-//! 退出码:0 正常退出(Ctrl-C);1 启动失败(后端声明冲突、信号注册失败);2 命令行或配置无效,未启动。
+//! 退出码:0 正常退出(Ctrl-C,会话已释放);1 启动失败(监听地址被占用、socket 路径已存在、父目录缺失、
+//! 后端声明冲突、信号注册失败),或关闭时出错;2 命令行或配置无效,未启动。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
-use pinshuo_gateway::{Gateway, GatewayConfig, Snapshot};
+use pinshuo_gateway::{FrontendListener, Gateway, GatewayConfig, Snapshot};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "pinshuo-gateway",
     version,
-    about = "拼说mini Gateway:登记后端、发现能力、健康检查与降级"
+    about = "拼说mini Gateway:登记后端、发现能力、健康检查与降级,并提供前端服务"
 )]
 struct Cli {
     /// 配置文件路径(TOML)。示例见 deploy/gateway.example.toml
@@ -43,18 +47,41 @@ async fn main() -> ExitCode {
             }
         };
 
-    let gateway = match Gateway::start(config).await {
-        Ok(gateway) => gateway,
+    // 先绑定前端地址:失败时后端还没有被连接。
+    let listener = match FrontendListener::bind(&config.gateway.listen).await {
+        Ok(listener) => listener,
         Err(err) => {
             eprintln!("启动失败:{err}");
             return ExitCode::FAILURE;
         }
     };
-    eprintln!("Gateway 已启动,登记 {} 个后端", gateway.config().backend.len());
+    let socket_path = listener.socket_path().map(Path::to_path_buf);
+
+    let gateway = match Gateway::start(config).await {
+        Ok(gateway) => Arc::new(gateway),
+        Err(err) => {
+            eprintln!("启动失败:{err}");
+            // 绑定时创建的 socket 文件由本进程删除,不留给下次启动。
+            remove_socket_file(socket_path.as_deref());
+            return ExitCode::FAILURE;
+        }
+    };
+    eprintln!(
+        "Gateway 已启动,登记 {} 个后端",
+        gateway.config().backend.len()
+    );
 
     let mut updates = gateway.subscribe();
     let mut current = gateway.snapshot();
     report_changes(None, &current);
+
+    let server = listener.serve(gateway.clone());
+    match (server.local_addr(), server.socket_path()) {
+        (Some(addr), _) => eprintln!("前端服务已监听 tcp:{addr}"),
+        (None, Some(path)) => eprintln!("前端服务已监听 unix:{}", path.display()),
+        (None, None) => eprintln!("前端服务已监听"),
+    }
+
     loop {
         tokio::select! {
             _ = interrupt.recv() => break,
@@ -67,8 +94,19 @@ async fn main() -> ExitCode {
             }
         }
     }
-    eprintln!("收到退出信号,停止服务");
+    eprintln!("收到退出信号,释放会话并停止服务");
+    if let Err(err) = server.shutdown().await {
+        eprintln!("关闭时出错:{err}");
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
+}
+
+/// 删除本进程创建的 socket 文件。文件已不存在时忽略。
+fn remove_socket_file(path: Option<&Path>) {
+    if let Some(path) = path {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// 输出发生变化的能力状态。
