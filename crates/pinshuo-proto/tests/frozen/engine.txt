@@ -1,0 +1,116 @@
+# 冻结的协议清单,由测试 tests/protocol_contract.rs 比对。只能增加,不能删改;改了 .proto 之后用 PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract 重新生成,并检查 git diff 里没有删除的行。
+package pinshuo.engine.v1
+service EngineService
+rpc GetCapabilities GetCapabilitiesRequest GetCapabilitiesResponse unary
+rpc GetHealth GetHealthRequest GetHealthResponse unary
+rpc PinyinKey PinyinKeyRequest PinyinKeyResponse unary
+rpc PinyinSelect PinyinSelectRequest PinyinSelectResponse unary
+rpc PinyinReset PinyinResetRequest PinyinResetResponse unary
+rpc PinyinCandidates PinyinCandidatesRequest PinyinCandidatesResponse unary
+message ProtocolVersion
+field ProtocolVersion.major 1 single uint32
+field ProtocolVersion.minor 2 single uint32
+message GetCapabilitiesRequest
+message GetCapabilitiesResponse
+field GetCapabilitiesResponse.protocol 1 single ProtocolVersion
+field GetCapabilitiesResponse.engine_id 2 single string
+field GetCapabilitiesResponse.engine_version 3 single string
+field GetCapabilitiesResponse.labels 4 repeated LabelsEntry
+field GetCapabilitiesResponse.annotations 5 repeated AnnotationsEntry
+message GetHealthRequest
+message GetHealthResponse
+field GetHealthResponse.state 1 single HealthState
+field GetHealthResponse.reason 2 single HealthReason
+field GetHealthResponse.detail 3 single string
+reserved GetHealthResponse 4
+reserved_name GetHealthResponse resources
+message Modifiers
+field Modifiers.shift 1 single bool
+field Modifiers.control 2 single bool
+field Modifiers.alt 3 single bool
+field Modifiers.meta 4 single bool
+message KeyEvent
+field KeyEvent.virtual_key 1 single uint32
+field KeyEvent.modifiers 2 single Modifiers
+message CandidateList
+field CandidateList.snapshot 1 single uint64
+field CandidateList.texts 2 repeated string
+field CandidateList.page_size 3 single uint32
+field CandidateList.consumed_lens 4 repeated uint32
+message PinyinResult
+field PinyinResult.code 1 single PinyinCode
+field PinyinResult.commit_text 2 single string
+field PinyinResult.preedit 3 single string
+field PinyinResult.cursor 4 single uint32
+field PinyinResult.candidates 5 single CandidateList
+message PinyinKeyRequest
+field PinyinKeyRequest.session_id 1 single string
+field PinyinKeyRequest.key 2 single KeyEvent
+field PinyinKeyRequest.candidate_page_size 3 single uint32
+message PinyinKeyResponse
+field PinyinKeyResponse.result 1 single PinyinResult oneof=outcome
+field PinyinKeyResponse.error 2 single EngineError oneof=outcome
+message PinyinSelectRequest
+field PinyinSelectRequest.session_id 1 single string
+field PinyinSelectRequest.snapshot 2 single uint64
+field PinyinSelectRequest.index 3 single uint32
+field PinyinSelectRequest.select_key 4 single SelectKey
+message PinyinSelectResponse
+field PinyinSelectResponse.result 1 single PinyinResult oneof=outcome
+field PinyinSelectResponse.error 2 single EngineError oneof=outcome
+message PinyinResetRequest
+field PinyinResetRequest.session_id 1 single string
+message PinyinResetResponse
+field PinyinResetResponse.result 1 single Empty oneof=outcome
+field PinyinResetResponse.error 2 single EngineError oneof=outcome
+message PinyinCandidatesRequest
+field PinyinCandidatesRequest.session_id 1 single string
+field PinyinCandidatesRequest.snapshot 2 single uint64
+field PinyinCandidatesRequest.pages 3 single uint32
+message PinyinCandidatesResponse
+field PinyinCandidatesResponse.candidates 1 single CandidateList oneof=outcome
+field PinyinCandidatesResponse.error 2 single EngineError oneof=outcome
+message EngineError
+field EngineError.code 1 single ErrorCode
+field EngineError.message 2 single string
+enum HealthState
+value HealthState.HEALTH_STATE_UNSPECIFIED 0
+value HealthState.HEALTH_STATE_READY 1
+value HealthState.HEALTH_STATE_DEGRADED 2
+value HealthState.HEALTH_STATE_UNAVAILABLE 3
+enum HealthReason
+value HealthReason.HEALTH_REASON_UNSPECIFIED 0
+value HealthReason.HEALTH_REASON_NONE 1
+value HealthReason.HEALTH_REASON_STARTING 2
+value HealthReason.HEALTH_REASON_RESTARTING 3
+value HealthReason.HEALTH_REASON_FAILED 4
+value HealthReason.HEALTH_REASON_DEPENDENCY_MISSING 5
+value HealthReason.HEALTH_REASON_SLOW_RESPONSE 6
+value HealthReason.HEALTH_REASON_OTHER 7
+enum PinyinCode
+value PinyinCode.PINYIN_CODE_UNSPECIFIED 0
+value PinyinCode.PINYIN_CODE_UNHANDLED 1
+value PinyinCode.PINYIN_CODE_COMPOSING 2
+value PinyinCode.PINYIN_CODE_CANCELLED 3
+value PinyinCode.PINYIN_CODE_COMMITTED 4
+enum SelectKey
+value SelectKey.SELECT_KEY_UNSPECIFIED 0
+value SelectKey.SELECT_KEY_SPACE 1
+value SelectKey.SELECT_KEY_DIGIT 2
+enum ErrorCode
+value ErrorCode.ERROR_CODE_UNSPECIFIED 0
+value ErrorCode.ERROR_CODE_INVALID_REQUEST 1
+value ErrorCode.ERROR_CODE_INVALID_KEY 2
+value ErrorCode.ERROR_CODE_INVALID_CANDIDATE 3
+value ErrorCode.ERROR_CODE_STALE_SNAPSHOT 4
+value ErrorCode.ERROR_CODE_ENGINE_UNAVAILABLE 7
+reserved_value ErrorCode 5
+reserved_value ErrorCode 6
+reserved_value ErrorCode 8
+reserved_value ErrorCode 9
+reserved_value ErrorCode 10
+reserved_value_name ErrorCode ERROR_CODE_UNKNOWN_SESSION
+reserved_value_name ErrorCode ERROR_CODE_FINAL_NOT_READY
+reserved_value_name ErrorCode ERROR_CODE_ENGINE_HELD_BY_PINYIN
+reserved_value_name ErrorCode ERROR_CODE_ENGINE_HELD_BY_SPEECH
+reserved_value_name ErrorCode ERROR_CODE_SESSION_SPEECH_IN_PROGRESS

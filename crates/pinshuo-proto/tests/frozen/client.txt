@@ -1,0 +1,155 @@
+# 冻结的协议清单,由测试 tests/protocol_contract.rs 比对。只能增加,不能删改;改了 .proto 之后用 PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract 重新生成,并检查 git diff 里没有删除的行。
+package pinshuo.client.v1
+service ClientService
+rpc OpenSession OpenSessionRequest OpenSessionResponse unary
+rpc CloseSession CloseSessionRequest CloseSessionResponse unary
+rpc GetCapabilities GetCapabilitiesRequest GetCapabilitiesResponse unary
+rpc PinyinKey PinyinKeyRequest PinyinKeyResponse unary
+rpc PinyinPage PinyinPageRequest PinyinPageResponse unary
+rpc PinyinSelect PinyinSelectRequest PinyinSelectResponse unary
+rpc PinyinReset PinyinResetRequest PinyinResetResponse unary
+message ClientError
+field ClientError.code 1 single ClientErrorCode
+field ClientError.message 2 single string
+message CapabilityStatus
+field CapabilityStatus.capability 1 single Capability
+field CapabilityStatus.state 2 single ServiceState
+field CapabilityStatus.reason 3 single StatusReason
+field CapabilityStatus.detail 4 single string
+field CapabilityStatus.usable 5 single bool
+message BackendStatus
+field BackendStatus.backend_id 1 single string
+field BackendStatus.engine_id 2 single string
+field BackendStatus.capabilities 3 repeated Capability
+field BackendStatus.connected 4 single bool
+field BackendStatus.state 5 single ServiceState
+field BackendStatus.reason 6 single StatusReason
+field BackendStatus.detail 7 single string
+reserved BackendStatus 8
+reserved BackendStatus 9
+reserved BackendStatus 10
+reserved_name BackendStatus hosting
+reserved_name BackendStatus location
+reserved_name BackendStatus resources
+message GetCapabilitiesRequest
+message GetCapabilitiesResponse
+field GetCapabilitiesResponse.protocol_version 1 single uint32
+field GetCapabilitiesResponse.capabilities 2 repeated CapabilityStatus
+field GetCapabilitiesResponse.backends 3 repeated BackendStatus
+message OpenSessionRequest
+field OpenSessionRequest.frontend_id 1 single string
+message OpenSessionResult
+field OpenSessionResult.session_id 1 single string
+field OpenSessionResult.protocol_version 2 single uint32
+message OpenSessionResponse
+field OpenSessionResponse.result 1 single OpenSessionResult oneof=outcome
+field OpenSessionResponse.error 2 single ClientError oneof=outcome
+message CloseSessionRequest
+field CloseSessionRequest.session_id 1 single string
+message CloseSessionResponse
+field CloseSessionResponse.result 1 single Empty oneof=outcome
+field CloseSessionResponse.error 2 single ClientError oneof=outcome
+message Modifiers
+field Modifiers.shift 1 single bool
+field Modifiers.control 2 single bool
+field Modifiers.alt 3 single bool
+field Modifiers.meta 4 single bool
+message KeyEvent
+field KeyEvent.virtual_key 1 single uint32
+field KeyEvent.modifiers 2 single Modifiers
+message CandidatePage
+field CandidatePage.snapshot 1 single uint64
+field CandidatePage.page_index 2 single uint32
+field CandidatePage.page_count 3 single uint32
+field CandidatePage.page_size 4 single uint32
+field CandidatePage.total 5 single uint32
+field CandidatePage.texts 6 repeated string
+field CandidatePage.highlight_in_page 7 single uint32
+reserved CandidatePage 8
+reserved CandidatePage 9
+reserved CandidatePage 10
+reserved_name CandidatePage sources
+reserved_name CandidatePage lanes
+reserved_name CandidatePage preferred
+message PinyinResult
+field PinyinResult.code 1 single PinyinOutcome
+field PinyinResult.commit_text 2 single string
+field PinyinResult.preedit 3 single string
+field PinyinResult.cursor 4 single uint32
+field PinyinResult.page 5 single CandidatePage
+field PinyinResult.composition_lost 6 single bool
+message PinyinKeyRequest
+field PinyinKeyRequest.session_id 1 single string
+field PinyinKeyRequest.key 2 single KeyEvent
+reserved PinyinKeyRequest 3
+reserved PinyinKeyRequest 4
+reserved_name PinyinKeyRequest context
+reserved_name PinyinKeyRequest pinyin_engines
+message PinyinKeyResponse
+field PinyinKeyResponse.result 1 single PinyinResult oneof=outcome
+field PinyinKeyResponse.error 2 single ClientError oneof=outcome
+message PinyinPageRequest
+field PinyinPageRequest.session_id 1 single string
+field PinyinPageRequest.direction 2 single PageDirection
+message PinyinPageResponse
+field PinyinPageResponse.page 1 single CandidatePage oneof=outcome
+field PinyinPageResponse.error 2 single ClientError oneof=outcome
+message PinyinSelectRequest
+field PinyinSelectRequest.session_id 1 single string
+field PinyinSelectRequest.index_in_page 2 single uint32
+field PinyinSelectRequest.snapshot 3 single uint64
+message PinyinSelectResponse
+field PinyinSelectResponse.result 1 single PinyinResult oneof=outcome
+field PinyinSelectResponse.error 2 single ClientError oneof=outcome
+message PinyinResetRequest
+field PinyinResetRequest.session_id 1 single string
+message PinyinResetResponse
+field PinyinResetResponse.result 1 single Empty oneof=outcome
+field PinyinResetResponse.error 2 single ClientError oneof=outcome
+enum ClientErrorCode
+value ClientErrorCode.CLIENT_ERROR_CODE_UNSPECIFIED 0
+value ClientErrorCode.CLIENT_ERROR_CODE_INVALID_REQUEST 1
+value ClientErrorCode.CLIENT_ERROR_CODE_UNKNOWN_SESSION 2
+value ClientErrorCode.CLIENT_ERROR_CODE_CAPABILITY_UNAVAILABLE 3
+value ClientErrorCode.CLIENT_ERROR_CODE_STALE_CANDIDATES 8
+value ClientErrorCode.CLIENT_ERROR_CODE_INVALID_CANDIDATE 9
+value ClientErrorCode.CLIENT_ERROR_CODE_INTERNAL 10
+reserved_value ClientErrorCode 4
+reserved_value ClientErrorCode 5
+reserved_value ClientErrorCode 6
+reserved_value ClientErrorCode 7
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_PINYIN_COMPOSING
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_SPEECH_IN_PROGRESS
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_ENGINE_BUSY
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_NOT_IN_SPEECH
+enum Capability
+value Capability.CAPABILITY_UNSPECIFIED 0
+value Capability.CAPABILITY_PINYIN 1
+reserved_value Capability 2
+reserved_value_name Capability CAPABILITY_SPEECH
+enum ServiceState
+value ServiceState.SERVICE_STATE_UNSPECIFIED 0
+value ServiceState.SERVICE_STATE_AVAILABLE 1
+value ServiceState.SERVICE_STATE_DEGRADED 2
+value ServiceState.SERVICE_STATE_UNAVAILABLE 3
+enum StatusReason
+value StatusReason.STATUS_REASON_UNSPECIFIED 0
+value StatusReason.STATUS_REASON_NONE 1
+value StatusReason.STATUS_REASON_STARTING 2
+value StatusReason.STATUS_REASON_RESTARTING 3
+value StatusReason.STATUS_REASON_FAILED 4
+value StatusReason.STATUS_REASON_DEPENDENCY_MISSING 5
+value StatusReason.STATUS_REASON_SLOW_RESPONSE 6
+value StatusReason.STATUS_REASON_UNREACHABLE 7
+value StatusReason.STATUS_REASON_NOT_CONFIGURED 8
+value StatusReason.STATUS_REASON_OTHER 9
+enum PinyinOutcome
+value PinyinOutcome.PINYIN_OUTCOME_UNSPECIFIED 0
+value PinyinOutcome.PINYIN_OUTCOME_UNHANDLED 1
+value PinyinOutcome.PINYIN_OUTCOME_COMPOSING 2
+value PinyinOutcome.PINYIN_OUTCOME_CANCELLED 3
+value PinyinOutcome.PINYIN_OUTCOME_COMMITTED 4
+enum PageDirection
+value PageDirection.PAGE_DIRECTION_UNSPECIFIED 0
+value PageDirection.PAGE_DIRECTION_PREVIOUS 1
+value PageDirection.PAGE_DIRECTION_NEXT 2
