@@ -1,0 +1,37 @@
+[package]
+name = "pinshuo-ibus"
+description = "拼说mini 的 IBus 前端:引擎进程 ibus-engine-pinshuo-mini(纯 Rust,glib-rs 子类化 IBusEngine + 手写的 libibus FFI),用 pinshuo-frontend-core。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# tests/ 下的 e2e 脚本和假 Gateway 不让 cargo 当成集成测试(它们由 run-in-container.sh 调用)。
+autotests = false
+
+[lib]
+name = "pinshuo_ibus"
+path = "src/lib.rs"
+
+# 引擎进程。ibus-daemon 按组件文件的 <exec> 拉起它(--ibus)。
+[[bin]]
+name = "ibus-engine-pinshuo-mini"
+path = "src/main.rs"
+
+# e2e 用的假 Gateway:直接取核心的测试共用件(tests/common),不另写一份。
+[[example]]
+name = "ibus-fake-gateway"
+path = "tests/fake-gateway/main.rs"
+
+[dependencies]
+pinshuo-frontend-core = { path = "../core" }
+# GObject 子类化(IBusEngine)和 GLib 主循环、定时器、回主线程。libibus 的函数和结构体在 src/ffi.rs 里手写。
+glib = "0.22"
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+pinshuo-proto = { path = "../../crates/pinshuo-proto" }
+tonic.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+tokio-stream.workspace = true
+tempfile.workspace = true

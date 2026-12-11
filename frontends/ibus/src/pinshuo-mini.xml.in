@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  拼说mini 的 IBus 组件文件。安装到 ibus 的组件目录(/usr/share/ibus/component/,或 ~/.local/share/ibus/component/)。
+  @PINSHUO_ENGINE_EXEC@ 换成引擎可执行文件的绝对路径,安装脚本或 run-in-container.sh 替换它。
+  引擎名(identifier)是 pinshuo-mini;输入法列表里显示的名字是 longname,即"拼说mini"。
+-->
+<component>
+  <name>org.pinshuo.IBus.Mini</name>
+  <description>拼说mini 拼音输入</description>
+  <exec>@PINSHUO_ENGINE_EXEC@ --ibus</exec>
+  <version>0.1</version>
+  <author>pinshuo</author>
+  <license>Apache-2.0</license>
+  <homepage></homepage>
+  <textdomain>pinshuo-mini</textdomain>
+  <engines>
+    <engine>
+      <name>pinshuo-mini</name>
+      <language>zh</language>
+      <license>Apache-2.0</license>
+      <author>pinshuo</author>
+      <icon>@PINSHUO_ICON@</icon>
+      <layout>default</layout>
+      <longname>拼说mini</longname>
+      <description>拼音输入(候选由 IBus 候选表显示)</description>
+      <rank>0</rank>
+    </engine>
+  </engines>
+</component>

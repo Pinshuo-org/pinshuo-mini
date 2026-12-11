@@ -1,0 +1,22 @@
+# 构建和测试镜像:IBus 前端(frontends/ibus)。宿主只需要 podman;Rust 工具链和 ibus-devel 只在镜像里。
+# 引擎是纯 Rust(glib-rs 子类化 + 手写的 libibus FFI),gcc 只当链接器用。
+# ibus-daemon 在容器里临时起,不碰宿主的桌面会话。
+FROM registry.fedoraproject.org/fedora:45
+
+# updates 源的 metalink 在这台机器上连不上镜像,只用 release 源(ibus 1.5.x、rust、glib2 都在 release 里)。
+RUN dnf -y --setopt=retries=10 --disablerepo=fedora-cisco-openh264 --disablerepo=updates install --setopt=install_weak_deps=False \
+        ibus \
+        ibus-devel \
+        ibus-libs \
+        glib2-devel \
+        dbus-daemon \
+        dbus-tools \
+        rust \
+        cargo \
+        gcc \
+        pkgconf-pkg-config \
+        python3-gobject \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+
+WORKDIR /src

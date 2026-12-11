@@ -24,7 +24,7 @@
 | M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 完成(宿主机和 Fedora 45 容器里的真 `librime` 测试都通过) |
 | M3 | Gateway 核心([`gateway`](gateway)):配置、后端登记、能力发现、健康检查、超时降级、断线重连 | 完成(没有前端服务) |
 | M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 完成(`gateway/tests/frontend.rs` 22 个集成测试:经真 gRPC 客户端,回环 TCP 和 unix socket 各有覆盖,后端为 MockIme,未用真 librime;`cargo test --offline --locked` 全工作区通过) |
-| M5 | IBus 引擎(`frontends/ibus`):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 未开始 |
+| M5 | 前端核心([`frontends/core`](frontends/core/README.md),框架无关)和 IBus 引擎([`frontends/ibus`](frontends/ibus/README.md),纯 Rust):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 完成(范围只到核心和 IBus:核心 45 个测试通过,对着进程内假 Gateway,未对接真 Gateway;IBus 在 Fedora 45 容器里 15 个单元测试和 35 项端到端检查全部通过,真 ibus-daemon 拉起引擎进程;未在真桌面会话或真应用里验证打字;fcitx5 和 TSF 未做) |
 | M5b | fcitx5 引擎(`frontends/fcitx5`):用 fcitx5 自带的候选窗 | 未开始 |
 | M5c | Windows TSF 前端(`frontends/tsf`):用 Windows 输入法自带的候选窗 | 未开始 |
 | M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 未开始 |

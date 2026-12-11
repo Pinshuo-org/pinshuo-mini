@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core"]
+members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/ibus"]
 default-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core"]
 
 [workspace.package]
