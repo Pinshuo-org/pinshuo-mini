@@ -38,12 +38,13 @@ build_image() {
 
 # run_in_container <名字后缀> <联网? yes|no> <命令>
 run_in_container() {
-    local name=$PREFIX-$1-$$ network=(--network=none) timeout_s=900
-    [ "$2" = yes ] && network=(--network=host)
+    local name=$PREFIX-$1-$$ network=(--network=none) offline=true timeout_s=900
+    # 联网的一步(cargo fetch)不能带 CARGO_NET_OFFLINE=true,否则空缓存(例如 CI 的干净环境)下载不了依赖。
+    [ "$2" = yes ] && network=(--network=host) && offline=false
     # timeout 只杀 podman 客户端,容器还在跑:出口都清掉自己这一个容器。
     trap "podman rm -f '$name' >/dev/null 2>&1 || true" RETURN
     timeout "$timeout_s" podman run --rm --name "$name" "${network[@]}" --security-opt label=disable \
-        -v "$ROOT:/src:ro" -v "$WORK_VOLUME:/work" -v "$CARGO_VOLUME:/work/cargo" -e CARGO_HOME=/work/cargo -e CARGO_NET_OFFLINE=true \
+        -v "$ROOT:/src:ro" -v "$WORK_VOLUME:/work" -v "$CARGO_VOLUME:/work/cargo" -e CARGO_HOME=/work/cargo -e CARGO_NET_OFFLINE=$offline \
         -w /src "$IMAGE" bash -c "$3" </dev/null
 }
 
