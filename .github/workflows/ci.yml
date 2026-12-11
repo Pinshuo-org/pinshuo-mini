@@ -14,8 +14,7 @@
 #
 # 门禁:ci-pass 依赖所有必须通过的任务,分支保护只需要要求它。
 # 允许失败的任务(continue-on-error):
-#   compose-smoke  依赖 runner 上的 podman compose 和 podman.socket
-#   tsf-desktop    依赖 runner 有可用的交互桌面;两个任务都还没有在 Actions 上稳定跑过,稳定后去掉 continue-on-error 并加进 ci-pass
+#   tsf-desktop    runner 有可用桌面,DLL 也能注册和激活,但激活后没有拦截按键(第一次运行的结果),原因还在查;查清并通过后去掉 continue-on-error 并加进 ci-pass
 # 不测的部分:真实万象数据(M7)、真桌面里的 IBus/fcitx5 打字、Windows 上 Gateway 的容器网络(见 frontends/tsf/README.md)。
 # 工作流只在 GitHub 上跑(github.server_url 判断),中转库不跑。
 name: ci
@@ -171,17 +170,53 @@ jobs:
         with:
           name: pinshuo-mini-tsf-x86_64-native
           path: frontends/tsf/dist
-      - name: 注册 DLL
-        run: ./scripts/register.ps1 -Dir ./dist
-      - name: 桌面端到端测试
+      - name: 环境信息(排查用)
         run: |
-          ./scripts/desktop-test.ps1 -Dir ./dist -Out "$env:RUNNER_TEMP/desktop"
+          Get-WinSystemLocale | Format-List
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+          Get-WinDefaultInputMethodOverride
+      - name: 注册 DLL
+        run: |
+          ./scripts/register.ps1 -Dir ./dist
+          reg query "HKLM\SOFTWARE\Microsoft\CTF\TIP\{ACA3475B-A4E4-400A-B75D-E3ED2ED36363}" /s
+      # 第一遍:runner 的默认语言环境。代理日志写到文件,用来区分"DLL 没被加载"和"加载了但没拦截按键"。
+      - name: 桌面端到端测试(默认语言环境)
+        id: desktop-default
+        continue-on-error: true
+        env:
+          PINSHUO_MINI_PROXY_LOG: ${{ runner.temp }}/desktop/proxy-default.log
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/desktop" | Out-Null
+          ./scripts/desktop-test.ps1 -Dir ./dist -Out "$env:RUNNER_TEMP/desktop/default"
+          Get-Content "$env:RUNNER_TEMP/desktop/default/result.txt"
+          if (Test-Path $env:PINSHUO_MINI_PROXY_LOG) { "--- proxy log ---"; Get-Content $env:PINSHUO_MINI_PROXY_LOG } else { "proxy log: none (the proxy was never started)" }
           # desktop-test.ps1 不把测试程序的退出码传出来,在结果文件里找。
-          Get-Content "$env:RUNNER_TEMP/desktop/result.txt"
-          if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/default/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed" }
+      # 第二遍:配置文件登记的是 zh-CN,runner 默认没有这个语言,先加进用户的语言列表再测。
+      - name: 桌面端到端测试(加入 zh-CN 语言)
+        id: desktop-zh
+        if: steps.desktop-default.outcome == 'failure'
+        continue-on-error: true
+        env:
+          PINSHUO_MINI_PROXY_LOG: ${{ runner.temp }}/desktop/proxy-zh.log
+        run: |
+          $list = New-WinUserLanguageList zh-CN
+          $list.Add((Get-WinUserLanguageList)[0])
+          Set-WinUserLanguageList $list -Force
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+          Start-Sleep -Seconds 5
+          ./scripts/desktop-test.ps1 -Dir ./dist -Out "$env:RUNNER_TEMP/desktop/zh"
+          Get-Content "$env:RUNNER_TEMP/desktop/zh/result.txt"
+          if (Test-Path $env:PINSHUO_MINI_PROXY_LOG) { "--- proxy log ---"; Get-Content $env:PINSHUO_MINI_PROXY_LOG } else { "proxy log: none (the proxy was never started)" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/zh/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed" }
       - name: 卸载
         if: always()
         run: ./scripts/register.ps1 -Dir ./dist -Unregister
+      - name: 结果
+        if: steps.desktop-default.outcome == 'failure' && steps.desktop-zh.outcome != 'success'
+        run: |
+          Write-Error "desktop end-to-end test failed in both language setups"
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -192,8 +227,6 @@ jobs:
 
   compose-smoke:
     name: compose smoke (gateway + wanxiang containers)
-    # 依赖 podman compose 和用户态 podman.socket,runner 上没有验证过,所以不阻塞合并(见文件开头)。
-    continue-on-error: true
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -214,7 +247,7 @@ jobs:
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows]
+    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, compose-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: 检查必须通过的任务
