@@ -438,7 +438,9 @@ fn pipe_dacl_allows_only_current_user_and_app_containers() {
     check(!aces.is_empty(), &format!("the DACL has ACEs (a NULL or empty DACL is wrong): {sddl}"));
 
     let user = current_user_sid();
-    let is_user = |s: &str| s == user;
+    // SDDL 把内置账户缩写:RID 500 的本地管理员写成 "LA",RID 501 的来宾写成 "LG"(GitHub 的 Windows runner 就以 RID 500 运行)。
+    // ACE 本身是对的,只是字符串不是完整 SID,所以按缩写也认。
+    let is_user = |s: &str| s == user || (s == "LA" && user.ends_with("-500")) || (s == "LG" && user.ends_with("-501"));
     let is_ac = |s: &str| s == "AC" || s == "S-1-15-2-1";
     let allows: Vec<&Ace> = aces.iter().filter(|a| a.kind == "A").collect();
 
