@@ -62,9 +62,10 @@ podman compose -f deploy/compose.yaml down              # 停止并删除容器,
 ```
 
 - 两个服务的 `stop_signal` 都是 `SIGINT`,`down` 会让它们优雅退出。
-- 两个服务的启动命令先删掉上次留下的 socket 文件(`wanxiang.sock`、`gateway.sock`),再启动进程。原因:正常停止(退出码 0)后,后端和 Gateway 都不删自己的 socket 文件,
-  不删的话下次启动会报"监听路径已存在,不会覆盖"并退出。后端的这个行为是缺陷,待 M2 修;这里的删除是部署侧的规避。
-  前提是一个后端独占一个 `PINSHUO_RUN_DIR`,不要让两套部署共用同一个目录。
+- 两个服务的启动命令先删掉上次留下的 socket 文件(`wanxiang.sock`、`gateway.sock`),再启动进程。原因:
+  - 后端正常停止(退出码 0)后不删自己的 `wanxiang.sock`(已观察到两次),下次启动会报"监听路径已存在,不会覆盖"并退出。这是后端的缺陷,待 M2 修;这里的删除是部署侧的规避。
+  - Gateway 正常停止时会删 `gateway.sock`(已观察到);崩溃或被强杀时不会,所以启动前也删。
+  - 前提是一个后端独占一个 `PINSHUO_RUN_DIR`,不要让两套部署共用同一个目录。
 - `down -v` 会删掉 `wanxiang-user` 卷,即用户词库和部署产物。只在要从头开始时使用。
 - 环境变量(都有默认值,见 `compose.yaml` 开头的注释):
 

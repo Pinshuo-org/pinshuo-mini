@@ -77,7 +77,8 @@ services:
     userns_mode: "keep-id:uid=1000,gid=1000"
     security_opt:
       - label=disable
-    # 同后端:正常停止后 Gateway 也不删 gateway.sock,启动前先删,规避同一个缺陷。
+    # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,
+    # 留下的文件会让下次启动失败,所以这里先删。
     entrypoint:
       - /bin/sh
       - -c
