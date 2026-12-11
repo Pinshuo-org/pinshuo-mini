@@ -11,6 +11,15 @@ ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
 
 # ---- 构建阶段:Fedora 自带的 Rust 和 gcc(gcc 只当链接器用,没有 C 代码)----
 FROM ${BASE_IMAGE} AS build
+# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
+# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+ARG FEDORA_CACHE=auto
+RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
+      mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
+        'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/releases/$releasever/Everything/$basearch/os/ https://dl.fedoraproject.org/pub/fedora/linux/releases/$releasever/Everything/$basearch/os/' '' \
+        '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
+        > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
+    fi
 # protoc 由 protoc-bin-vendored 提供,不需要安装系统 protoc。
 # zchunk=False:镜像站的 zchunk 元数据偶尔读不出来(Checksum error ... Unable to read zchunk lead),关掉后改用完整元数据。
 RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install rust cargo gcc \
