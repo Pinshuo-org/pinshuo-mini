@@ -69,7 +69,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | IBus | Linux | `frontends/ibus` | `IBusLookupTable` | Unix socket | 完成(容器里端到端通过,真桌面未验证) |
 | fcitx5 | Linux | `frontends/fcitx5` | fcitx5 自带候选窗 | Unix socket | 完成(容器里的集成测试通过,真桌面未验证) |
-| TSF | Windows | `frontends/tsf` | DLL 自己画的 GDI 候选窗 | 回环 TCP(经代理进程) | 完成(Linux 测试、Windows runner 上的管道测试和桌面端到端通过过;要求语言列表里有 zh-CN;个人桌面版 Windows 未验证) |
+| TSF | Windows | `frontends/tsf` | DLL 自己画的 GDI 候选窗 | 回环 TCP(经代理进程) | 完成(Linux 测试、Windows runner 上的管道测试和桌面端到端通过;要求语言列表里有 zh-CN;个人桌面版 Windows 未验证) |
 
 两个 socket 放在同一个宿主机目录里(`PINSHUO_RUN_DIR`,默认 `$XDG_RUNTIME_DIR/pinshuo-mini`),挂进两个容器。宿主机上的前端和命令行客户端经这个目录里的 `gateway.sock` 连 Gateway。不做端口映射。
 

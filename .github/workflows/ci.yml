@@ -12,9 +12,8 @@
 #            tsf-desktop  在 windows-latest 的桌面会话里注册 DLL,跑端到端桌面测试(见下面的说明)
 #   macOS    没有前端,不测。
 #
-# 门禁:ci-pass 依赖所有必须通过的任务,分支保护只需要要求它。
-# 允许失败的任务(continue-on-error):
-#   tsf-desktop    在 runner 上加入 zh-CN 语言后通过过一次;再连续通过一次就去掉 continue-on-error 并加进 ci-pass
+# 门禁:ci-pass 依赖所有任务,分支保护只需要要求它。
+# 没有允许失败的任务。tsf-desktop 依赖 runner 的桌面会话,曾偶发失败的话就在这里写明并临时放宽。
 # 不测的部分:真实万象数据(M7)、真桌面里的 IBus/fcitx5 打字、Windows 上 Gateway 的容器网络(见 frontends/tsf/README.md)。
 # 工作流只在 GitHub 上跑(github.server_url 判断),中转库不跑。
 name: ci
@@ -154,8 +153,7 @@ jobs:
 
   tsf-desktop:
     name: tsf (desktop end-to-end)
-    # 注册真的 COM 类并在桌面会话里敲键:runner 没有可用桌面时会失败,所以不阻塞合并(见文件开头)。
-    continue-on-error: true
+    # 注册真的 COM 类并在 runner 的桌面会话里敲键;需要先把 zh-CN 加进语言列表(见下面的步骤)。
     needs: tsf-windows
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
@@ -232,7 +230,7 @@ jobs:
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, compose-smoke]
+    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, compose-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: 检查必须通过的任务
