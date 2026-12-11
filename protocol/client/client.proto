@@ -1,0 +1,269 @@
+// 客户端协议 v1(拼说mini 子集):前端与 Gateway 之间的契约。
+//
+// 本文件是完整版 Pinshuo `protocol/client/client.proto` 的子集(见 protocol/README.md)。
+// 包名、字段号和枚举值与完整版一致。去掉的东西:语音(Speech*、SessionEvents、多引擎语音)、
+// WatchStatus、流式分段输入(PinyinResolve*)、PinyinEvents、输入上下文、多拼音后端的来源信息、
+// 后端资源占用与托管方式。它们的字段号和枚举值用 reserved 留着,不复用。
+//
+// 设计要点
+// - 会话:前端用 OpenSession 打开一个输入会话,用 CloseSession 关闭。会话 ID 由 Gateway 分配,前端只原样回传。
+// - 拼音:PinyinKey 按键,PinyinPage 翻页,PinyinSelect 选词,PinyinReset 清空。
+//   候选每页的大小由 Gateway 决定,在 CandidatePage.page_size 里回显;前端按它分页显示。
+//   选词用页内下标 index_in_page(从 0 开始)。候选状态由 Gateway 保存,前端不接触引擎快照。
+// - 状态:GetCapabilities 给出拼音能力的当前快照。后端不可用时,按键返回 CAPABILITY_UNAVAILABLE,
+//   会话仍然有效,前端应把按键原样交还给应用,输入不中断。拼音组合随之丢弃:前端在下一次按键或选词结果里
+//   收到 composition_lost 后清空预编辑(mini 没有 PinyinEvents,不会主动推送)。
+// - 业务错误放在响应的 error 分支里(ClientError)。gRPC 状态码只用于传输和协议层面的失败。
+//
+// 演进规则(protobuf)
+// - 不复用字段号。删除字段时用 reserved 保留它的号和名字。
+// - 新增字段一律可选(proto3 的默认语义),调用方不得依赖某个新字段一定存在。
+// - 每个 enum 的 0 值都是 *_UNSPECIFIED,表示未设置;Gateway 不得返回它。
+// - 不兼容的改动新建 v2 包(pinshuo.client.v2),不在 v1 里改。
+//
+// 隐私约定
+// - 拼音输入内容不得写入日志。日志只记录数量、状态码、错误码、能力名和会话标识。
+//   本文件中的 commit_text、preedit、texts 字段都属于这类内容。detail 说明不得包含输入内容。
+
+syntax = "proto3";
+
+package pinshuo.client.v1;
+
+import "google/protobuf/empty.proto";
+
+service ClientService {
+  // 会话:打开一个输入会话并返回会话 ID 和协议版本;关闭会话,释放它占用的组合状态。
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+
+  // 能力与状态:拼音能力的当前可用性快照。
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+
+  // 拼音:按键、翻页、选词、重置。第一次按键即开始组合。
+  rpc PinyinKey(PinyinKeyRequest) returns (PinyinKeyResponse);
+  rpc PinyinPage(PinyinPageRequest) returns (PinyinPageResponse);
+  rpc PinyinSelect(PinyinSelectRequest) returns (PinyinSelectResponse);
+  rpc PinyinReset(PinyinResetRequest) returns (PinyinResetResponse);
+
+  // 完整版里 rpc 的位置:WatchStatus、PinyinResolve、PinyinResolveCancel、SpeechPress、SpeechRelease、
+  // SpeechCancel、SpeechChoose、SessionEvents、PinyinEvents。mini 不实现。
+}
+
+// ---------------------------------------------------------------------------
+// 通用
+// ---------------------------------------------------------------------------
+
+enum ClientErrorCode {
+  // 4、5、6、7 是完整版里语音相关的错误码,mini 不用,号和名字保留,不复用。
+  reserved 4, 5, 6, 7;
+  reserved "CLIENT_ERROR_CODE_PINYIN_COMPOSING", "CLIENT_ERROR_CODE_SPEECH_IN_PROGRESS",
+           "CLIENT_ERROR_CODE_ENGINE_BUSY", "CLIENT_ERROR_CODE_NOT_IN_SPEECH";
+  CLIENT_ERROR_CODE_UNSPECIFIED = 0;
+  CLIENT_ERROR_CODE_INVALID_REQUEST = 1;        // 字段缺失、取值越界或 session_id 为空
+  CLIENT_ERROR_CODE_UNKNOWN_SESSION = 2;        // 会话不存在或已关闭
+  CLIENT_ERROR_CODE_CAPABILITY_UNAVAILABLE = 3; // 所需能力不可用(后端降级或不可用)。前端应把按键交还应用
+  CLIENT_ERROR_CODE_STALE_CANDIDATES = 8;       // 候选快照已过期(组合已变化)
+  CLIENT_ERROR_CODE_INVALID_CANDIDATE = 9;      // index_in_page 超出当前页
+  CLIENT_ERROR_CODE_INTERNAL = 10;              // Gateway 内部错误,message 给出简短说明
+}
+
+message ClientError {
+  ClientErrorCode code = 1;
+  string message = 2; // 给人看的简短说明,不含拼音内容
+}
+
+// ---------------------------------------------------------------------------
+// 能力与状态
+// ---------------------------------------------------------------------------
+
+enum Capability {
+  reserved 2; // CAPABILITY_SPEECH,mini 不用
+  reserved "CAPABILITY_SPEECH";
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_PINYIN = 1; // 拼音输入
+}
+
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_AVAILABLE = 1;   // 可用
+  SERVICE_STATE_DEGRADED = 2;    // 降级:仍可用,但变慢或部分受限,见 reason
+  SERVICE_STATE_UNAVAILABLE = 3; // 不可用:暂时不接收该能力的请求,见 reason
+}
+
+enum StatusReason {
+  STATUS_REASON_UNSPECIFIED = 0;
+  STATUS_REASON_NONE = 1;               // 可用时使用
+  STATUS_REASON_STARTING = 2;           // 后端启动中
+  STATUS_REASON_RESTARTING = 3;         // 后端重启中
+  STATUS_REASON_FAILED = 4;             // 后端失败,需要修复或重启服务
+  STATUS_REASON_DEPENDENCY_MISSING = 5; // 缺少依赖,detail 说明缺什么
+  STATUS_REASON_SLOW_RESPONSE = 6;      // 响应变慢
+  STATUS_REASON_UNREACHABLE = 7;        // Gateway 连不上后端
+  STATUS_REASON_NOT_CONFIGURED = 8;     // Gateway 没有登记该能力的后端
+  STATUS_REASON_OTHER = 9;              // 其他原因,见 detail
+}
+
+message CapabilityStatus {
+  Capability capability = 1;
+  ServiceState state = 2;
+  StatusReason reason = 3;
+  string detail = 4; // 给人看的简短说明,不含输入内容
+  bool usable = 5;   // 为真:前端可以发送该能力的请求(AVAILABLE 或 DEGRADED)。由 state 推出,便于前端直接判断
+}
+
+// 一个后端(引擎)在 Gateway 登记表里的当前情况。只用于展示,前端不据此路由。
+message BackendStatus {
+  reserved 8, 9, 10; // hosting、location、resources,mini 不带
+  reserved "hosting", "location", "resources";
+  string backend_id = 1;                // Gateway 配置里的后端标识,例如 "wanxiang"
+  string engine_id = 2;                 // 后端自报的引擎标识;还没连上过时为空
+  repeated Capability capabilities = 3; // 后端声明的能力(最近一次成功发现的结果,断开后仍保留)
+  bool connected = 4;                   // 传输已连上并完成能力发现
+  ServiceState state = 5;               // 后端自己的状态;没连上时是 UNAVAILABLE
+  StatusReason reason = 6;
+  string detail = 7;                    // 给人看的简短说明,不含输入内容
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  uint32 protocol_version = 1;                 // 客户端协议版本,v1 为 1
+  repeated CapabilityStatus capabilities = 2;  // 每种能力一条
+  repeated BackendStatus backends = 3;         // 每个登记的后端一条
+}
+
+// ---------------------------------------------------------------------------
+// 会话
+// ---------------------------------------------------------------------------
+
+message OpenSessionRequest {
+  string frontend_id = 1; // 前端标识,例如 "cli",只用于日志和状态展示
+}
+
+message OpenSessionResult {
+  string session_id = 1;       // Gateway 分配的不透明会话 ID
+  uint32 protocol_version = 2; // 客户端协议版本,前端据此判断兼容性
+}
+
+message OpenSessionResponse {
+  oneof outcome {
+    OpenSessionResult result = 1;
+    ClientError error = 2;
+  }
+}
+
+message CloseSessionRequest {
+  string session_id = 1;
+}
+
+message CloseSessionResponse {
+  oneof outcome {
+    google.protobuf.Empty result = 1;
+    ClientError error = 2;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 拼音
+// ---------------------------------------------------------------------------
+
+enum PinyinOutcome {
+  PINYIN_OUTCOME_UNSPECIFIED = 0;
+  PINYIN_OUTCOME_UNHANDLED = 1; // 未处理:按键应原样交还应用
+  PINYIN_OUTCOME_COMPOSING = 2; // 组词中:预编辑和候选已更新
+  PINYIN_OUTCOME_CANCELLED = 3; // 取消:组合已清空,不上屏
+  PINYIN_OUTCOME_COMMITTED = 4; // 已上屏:commit_text 是要上屏的文字
+}
+
+enum PageDirection {
+  PAGE_DIRECTION_UNSPECIFIED = 0;
+  PAGE_DIRECTION_PREVIOUS = 1; // 上一页(PgUp)
+  PAGE_DIRECTION_NEXT = 2;     // 下一页(PgDn)
+}
+
+message Modifiers {
+  bool shift = 1;
+  bool control = 2;
+  bool alt = 3;
+  bool meta = 4; // Windows 键 / Meta
+}
+
+message KeyEvent {
+  // Windows 虚拟键码,取值 1 到 254。字母 A 到 Z 为 0x41 到 0x5A,空格 0x20,数字 0x30 到 0x39。
+  uint32 virtual_key = 1;
+  Modifiers modifiers = 2;
+}
+
+message CandidatePage {
+  reserved 8, 9, 10; // sources、lanes、preferred:多拼音后端的来源信息,mini 不带
+  reserved "sources", "lanes", "preferred";
+  uint64 snapshot = 1;       // 候选快照号。组合变化时更新;选词时可回传以校验
+  uint32 page_index = 2;     // 当前页,从 0 开始
+  uint32 page_count = 3;     // 总页数
+  uint32 page_size = 4;      // 每页候选数,由 Gateway 决定并回显(默认 5)
+  uint32 total = 5;          // 候选总数
+  repeated string texts = 6; // 当前页的候选文字,长度不超过 page_size
+  // 高亮项在当前页内的下标,从 0 开始。前端据此画出高亮;空格上屏的就是它。页为空时为 0。
+  uint32 highlight_in_page = 7;
+}
+
+message PinyinResult {
+  PinyinOutcome code = 1;
+  string commit_text = 2; // 仅 COMMITTED 时有效:要上屏的文字
+  string preedit = 3;     // 预编辑:尚未上屏的拼音字母。部分选词后即为剩余拼音
+  uint32 cursor = 4;      // 预编辑中的光标位置,由 Gateway 给出,前端原样使用
+  CandidatePage page = 5; // 仍有候选时带上
+  // 组合已丢失:Gateway 在上一次拼音结果之后丢弃了该会话的组合(拼音后端断开、重连或不可用)。
+  // 为真时前端应先清空预编辑,再应用本次结果。只在丢失后的第一个按键或选词结果里出现一次。
+  bool composition_lost = 6;
+}
+
+message PinyinKeyRequest {
+  reserved 3, 4; // context(输入上下文)、pinyin_engines(多拼音后端的偏好),mini 不带
+  reserved "context", "pinyin_engines";
+  string session_id = 1;
+  KeyEvent key = 2;
+}
+
+message PinyinKeyResponse {
+  oneof outcome {
+    PinyinResult result = 1;
+    ClientError error = 2;
+  }
+}
+
+message PinyinPageRequest {
+  string session_id = 1;
+  PageDirection direction = 2;
+}
+
+message PinyinPageResponse {
+  oneof outcome {
+    CandidatePage page = 1;
+    ClientError error = 2;
+  }
+}
+
+message PinyinSelectRequest {
+  string session_id = 1;
+  uint32 index_in_page = 2; // 当前页内的下标,从 0 开始。空格选中高亮项,数字 1 到 9 对应 0 到 8
+  uint64 snapshot = 3;      // 可选。非 0 时必须与当前快照一致,否则返回 STALE_CANDIDATES;0 表示不校验
+}
+
+message PinyinSelectResponse {
+  oneof outcome {
+    PinyinResult result = 1;
+    ClientError error = 2;
+  }
+}
+
+message PinyinResetRequest {
+  string session_id = 1; // 清空预编辑和候选,让当前快照失效
+}
+
+message PinyinResetResponse {
+  oneof outcome {
+    google.protobuf.Empty result = 1;
+    ClientError error = 2;
+  }
+}

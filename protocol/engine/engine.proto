@@ -1,0 +1,242 @@
+// 引擎协议 v1(拼说mini 子集):Gateway 与拼音后端之间的契约。
+//
+// 本文件是完整版 Pinshuo `protocol/engine/engine.proto` 的子集(见 protocol/README.md)。
+// 包名、字段号和枚举值与完整版一致,所以 mini 的后端可以接到完整版 Gateway,反过来也一样。
+// 去掉的东西:语音会话(Speech*)、词表(SetVocabulary)、资源占用(ResourceUsage)、拼音与语音互斥的错误码。
+// 它们的字段号和枚举值用 reserved 留着,不复用。
+//
+// 设计要点
+// - 能力以声明为准:后端用 GetCapabilities 说明自己的协议版本、标签和注解。拼音能力和读深都是注解里的特性
+//   (feature.pinshuo.dev/<名字>,值是特性的修订号)。Gateway 只按声明路由。键、值的写法见 protocol/engine/features.md。
+// - 版本分两层:ProtocolVersion.major 变就是不兼容,Gateway 只接受自己的 major;minor 只做记录。
+// - 业务错误(快照过期、引擎不可用等)放在响应的 error 分支里返回。gRPC 状态码只用于传输和协议层面的失败。
+// - 会话由调用方(Gateway)分配的不透明 session_id 标识。拼音候选快照只对发起它的 session_id 有效。
+//
+// 演进规则(protobuf)
+// - 不复用字段号。删除字段时用 reserved 保留它的号和名字。
+// - 新增字段一律可选(proto3 的默认语义),调用方不得依赖某个新字段一定存在。
+// - 新的能力优先做成注解里的特性,不新增 GetCapabilitiesResponse 字段;未知的键一律忽略,不报错。
+// - 带特性的可选 rpc:声明了特性,后端必须实现;没声明,后端返回 gRPC UNIMPLEMENTED,Gateway 不会调用。
+// - 每个 enum 的 0 值都是 *_UNSPECIFIED,表示未设置;后端不得返回它。
+//
+// 隐私约定
+// - 拼音输入内容不得写入日志。日志只记录数量、状态码、错误码和会话标识。
+//   本文件中的 commit_text、preedit、texts 字段都属于这类内容。
+
+syntax = "proto3";
+
+package pinshuo.engine.v1;
+
+import "google/protobuf/empty.proto";
+
+service EngineService {
+  // 能力声明:后端说明自己的引擎协议版本、标识、标签和注解(特性在注解里)。
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+
+  // 健康检查与状态:就绪、降级或不可用,并给出原因。
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
+
+  // 拼音会话:按键、选词、重置。第一次按键即开始组合。
+  rpc PinyinKey(PinyinKeyRequest) returns (PinyinKeyResponse);
+  rpc PinyinSelect(PinyinSelectRequest) returns (PinyinSelectResponse);
+  rpc PinyinReset(PinyinResetRequest) returns (PinyinResetResponse);
+  // 读深:只读,取当前候选快照更深的几页。只有声明了特性 feature.pinshuo.dev/candidate-depth 的
+  // 后端才需要实现;其余后端返回 gRPC UNIMPLEMENTED,Gateway 不会调用。
+  rpc PinyinCandidates(PinyinCandidatesRequest) returns (PinyinCandidatesResponse);
+
+  // 完整版里 rpc 的位置:SpeechPress、SpeechRelease、SpeechPoll、SpeechAck、SpeechCancel、SpeechLevel、SetVocabulary。
+  // mini 不实现;后端收到一律返回 gRPC UNIMPLEMENTED。
+}
+
+// ---------------------------------------------------------------------------
+// 能力声明
+// ---------------------------------------------------------------------------
+
+// 协议版本。major 不同就是不兼容的协议:Gateway 不路由给 major 不同的后端。
+// minor 在增加特性或可选字段时加一,只用于记录和排查,不参与兼容判断。
+message ProtocolVersion {
+  uint32 major = 1; // v1 为 1
+  uint32 minor = 2; // 与完整版一致
+}
+
+message GetCapabilitiesRequest {}
+
+// 声明的写法照搬 Kubernetes 的标签(labels)和注解(annotations):
+// - 键是 `[前缀/]名字`。前缀是小写域名;名字由小写字母、数字、`-`、`.` 组成,首尾是字母或数字,最长 63 个字符。
+//   键必须带前缀;没有前缀的键无效。`pinshuo.dev` 和 `*.pinshuo.dev` 归项目保留,后端自己的扩展用自己的域名做前缀。
+// - 值是字符串,最长 256 字节。两张表合计不超过 16 KiB。
+// - 标签(labels):身份和分类,短而稳定,例如 pinshuo.dev/kind。
+// - 注解(annotations):特性和参数,例如 feature.pinshuo.dev/candidate-depth: "1"。
+//   特性的值是修订号(正整数)。修订号不同就是不兼容的用法,Gateway 只使用自己认识的修订号;
+//   不认识的修订号和不认识的键都忽略,当作没有声明。
+// 声明在后端一次进程生命里保持不变;要改变就重启后端,Gateway 重连后重新读取。
+message GetCapabilitiesResponse {
+  ProtocolVersion protocol = 1;
+  string engine_id = 2;             // 引擎标识,用于配置和日志,例如 "wanxiang"
+  string engine_version = 3;        // 后端自己的版本(自由格式),只用于显示和排查
+  map<string, string> labels = 4;
+  map<string, string> annotations = 5;
+}
+
+// ---------------------------------------------------------------------------
+// 健康检查与状态
+// ---------------------------------------------------------------------------
+
+enum HealthState {
+  HEALTH_STATE_UNSPECIFIED = 0;
+  HEALTH_STATE_READY = 1;       // 就绪:可以接收会话
+  HEALTH_STATE_DEGRADED = 2;    // 降级:仍可用,但响应变慢或部分功能受限,见 reason
+  HEALTH_STATE_UNAVAILABLE = 3; // 不可用:暂不接收会话,见 reason
+}
+
+enum HealthReason {
+  HEALTH_REASON_UNSPECIFIED = 0;
+  HEALTH_REASON_NONE = 1;               // 就绪时使用
+  HEALTH_REASON_STARTING = 2;           // 引擎启动中
+  HEALTH_REASON_RESTARTING = 3;         // 引擎重启中
+  HEALTH_REASON_FAILED = 4;             // 引擎失败,需要修复或重启服务
+  HEALTH_REASON_DEPENDENCY_MISSING = 5; // 缺少依赖(运行时或安装文件),detail 说明缺什么
+  HEALTH_REASON_SLOW_RESPONSE = 6;      // 响应变慢
+  HEALTH_REASON_OTHER = 7;              // 其他原因,见 detail
+}
+
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  reserved 4; // resources(ResourceUsage),mini 不带
+  reserved "resources";
+  HealthState state = 1;
+  HealthReason reason = 2;
+  string detail = 3; // 给人看的简短说明,不含输入内容
+}
+
+// ---------------------------------------------------------------------------
+// 拼音会话
+// ---------------------------------------------------------------------------
+
+enum PinyinCode {
+  PINYIN_CODE_UNSPECIFIED = 0;
+  PINYIN_CODE_UNHANDLED = 1; // 未处理:按键应原样交还前端
+  PINYIN_CODE_COMPOSING = 2; // 组词中:预编辑和候选已更新
+  PINYIN_CODE_CANCELLED = 3; // 取消:组合已清空,不提交文本
+  PINYIN_CODE_COMMITTED = 4; // 已提交:commit_text 是要上屏的文本
+}
+
+enum SelectKey {
+  SELECT_KEY_UNSPECIFIED = 0;
+  SELECT_KEY_SPACE = 1; // 空格:选中首选
+  SELECT_KEY_DIGIT = 2; // 数字键:选中当前页内的候选
+}
+
+message Modifiers {
+  bool shift = 1;
+  bool control = 2;
+  bool alt = 3;
+  bool meta = 4; // Windows 键 / Meta
+}
+
+message KeyEvent {
+  // Windows 虚拟键码,取值 1 到 254。字母 A 到 Z 为 0x41 到 0x5A,空格 0x20,数字 0x30 到 0x39。
+  uint32 virtual_key = 1;
+  Modifiers modifiers = 2;
+}
+
+message CandidateList {
+  uint64 snapshot = 1;        // 快照号。选词时回传;只对发起它的 session_id 有效
+  repeated string texts = 2;  // 引擎表中的全部候选。PinyinSelectRequest.index 是这里的下标,从 0 开始
+  uint32 page_size = 3;       // 生效的页大小,默认 5。前端按它分页显示
+  // 可选。与 texts 一一对应:选中该候选时从当前 PinyinResult.preedit 开头消耗的字符数
+  // (预编辑是 ASCII 时就是字节数;预编辑里用撇号分音节时,算到被消耗的最后一个音节之后的撇号为止)。
+  // 空列表表示每个候选都消耗整段预编辑。某一项为 0 同样表示整段。
+  // 长度不为 0 时必须等于 texts 的长度,否则 Gateway 按"没有提供"处理。
+  repeated uint32 consumed_lens = 4;
+}
+
+message PinyinResult {
+  PinyinCode code = 1;
+  string commit_text = 2;       // 仅 COMMITTED 时有效:要上屏的文本
+  string preedit = 3;           // 预编辑:尚未提交的拼音字母。部分选词后即为剩余拼音
+  uint32 cursor = 4;            // 预编辑中的光标位置,由引擎给出,前端原样使用
+  CandidateList candidates = 5; // 有候选或仍有预编辑时带上
+}
+
+message PinyinKeyRequest {
+  string session_id = 1;
+  KeyEvent key = 2;
+  // 候选页大小。0 表示默认 5;可配置,允许 1 到 9(数字键只能选页内的 1 到 9)。
+  uint32 candidate_page_size = 3;
+}
+
+message PinyinKeyResponse {
+  oneof outcome {
+    PinyinResult result = 1;
+    EngineError error = 2;
+  }
+}
+
+message PinyinSelectRequest {
+  string session_id = 1;
+  uint64 snapshot = 2; // 候选快照号,来自最近一次 PinyinResult.candidates
+  uint32 index = 3;    // 快照 texts 中的下标,从 0 开始。超出范围返回 INVALID_CANDIDATE
+  SelectKey select_key = 4;
+}
+
+message PinyinSelectResponse {
+  oneof outcome {
+    PinyinResult result = 1;
+    EngineError error = 2;
+  }
+}
+
+message PinyinResetRequest {
+  string session_id = 1; // 清空预编辑、释放组合,并让该会话的候选快照失效
+}
+
+message PinyinResetResponse {
+  oneof outcome {
+    google.protobuf.Empty result = 1;
+    EngineError error = 2;
+  }
+}
+
+// 读深。约定:
+// - 只读:不改变预编辑、光标、高亮或当前页,不使当前快照失效,不产生上屏。
+// - snapshot 必须是该会话当前的候选快照,否则返回 STALE_SNAPSHOT(组合已变化或已结束)。
+// - 返回的 `CandidateList.snapshot` 与请求的 snapshot 相同;`texts` 是同一张候选表,前面的部分与此前返回的完全一致
+//   (只在后面追加),`consumed_lens` 与 `texts` 等长或为空,规则同 PinyinKey。
+// - pages 是希望读到的页数(页大小同按键时的 candidate_page_size);后端可以读得更少,但不能多。0 表示后端默认。
+// - 不应拖慢按键:收到按键时可以放弃读深,返回 STALE_SNAPSHOT。
+message PinyinCandidatesRequest {
+  string session_id = 1;
+  uint64 snapshot = 2;
+  uint32 pages = 3;
+}
+
+message PinyinCandidatesResponse {
+  oneof outcome {
+    CandidateList candidates = 1;
+    EngineError error = 2;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 业务错误
+// ---------------------------------------------------------------------------
+
+enum ErrorCode {
+  // 5、6、8、9、10 是完整版里语音和互斥的错误码,mini 不用,号和名字保留,不复用。
+  reserved 5, 6, 8, 9, 10;
+  reserved "ERROR_CODE_UNKNOWN_SESSION", "ERROR_CODE_FINAL_NOT_READY", "ERROR_CODE_ENGINE_HELD_BY_PINYIN",
+           "ERROR_CODE_ENGINE_HELD_BY_SPEECH", "ERROR_CODE_SESSION_SPEECH_IN_PROGRESS";
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_INVALID_REQUEST = 1;    // 字段缺失、取值越界或 session_id 为空
+  ERROR_CODE_INVALID_KEY = 2;        // virtual_key 不在 1 到 254
+  ERROR_CODE_INVALID_CANDIDATE = 3;  // index 超出快照的候选范围
+  ERROR_CODE_STALE_SNAPSHOT = 4;     // 快照不属于该会话、已被替换,或组合已结束
+  ERROR_CODE_ENGINE_UNAVAILABLE = 7; // 引擎未就绪、重启中或已失败;组合结束,不合成上屏文本
+}
+
+message EngineError {
+  ErrorCode code = 1;
+  string message = 2; // 给人看的简短说明,不含输入内容
+}
