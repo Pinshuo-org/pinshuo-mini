@@ -5,11 +5,12 @@
 #            万象后端 + 真 librime(Fedora 45 容器)
 #            IBus   真 ibus-daemon 拉起真引擎进程(Fedora 45 容器)
 #            fcitx5 真 fcitx5 加载插件并走完拼音场景,再构建 RPM、装进干净系统后复测(Fedora 45 容器)
-#            编排冒烟 Gateway + 万象后端两个容器,用 pinshuo-cli 走一条完整路径
+#            编排冒烟 Gateway + 万象后端两个容器,用 pinshuo-cli 走一条完整路径(Unix socket 和宿主回环 TCP 各一遍)
 #   Windows  TSF 前端:
 #            tsf-cross    在 Linux 上交叉编译 DLL、代理、桌面测试程序和 NSIS 安装器,并跑 Linux 上的逻辑测试
 #            tsf-windows  在 windows-latest 上原生构建并跑全部测试,包括只能在 Windows 上跑的命名管道测试
 #            tsf-desktop  在 windows-latest 的桌面会话里注册 DLL,跑端到端桌面测试(见下面的说明)
+#            tsf-installer 在 windows-latest 上静默安装 NSIS 安装包、检查文件和注册表、用装出来的 DLL 跑端到端、覆盖安装、静默卸载并检查清理
 #   macOS    没有前端,不测。
 #
 # 门禁:ci-pass 依赖所有任务,分支保护只需要要求它。
@@ -208,6 +209,107 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  tsf-installer:
+    name: tsf (installer install/uninstall)
+    # NSIS 安装包由 tsf-cross 在 Linux 上构建;这里在真的 Windows 上装它、检查、用装出来的 DLL 跑一遍端到端、再卸载。
+    needs: [tsf-cross, tsf-windows]
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CLSID: "{ACA3475B-A4E4-400A-B75D-E3ED2ED36363}"
+      INSTALL_DIR: C:\Program Files\PinshuoMini
+      UNINST_KEY: HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PinshuoMini
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pinshuo-mini-tsf-x86_64-cross
+          path: ${{ runner.temp }}/cross
+      - uses: actions/download-artifact@v4
+        with:
+          name: pinshuo-mini-tsf-x86_64-native
+          path: ${{ runner.temp }}/native
+      - name: 安装包在哪
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP/cross" -Recurse | Select-Object FullName, Length
+          $setup = Get-ChildItem "$env:RUNNER_TEMP/cross" -Recurse -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw "no installer in the artifact" }
+          "SETUP=$($setup.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: 静默安装(退出码 0)
+        run: |
+          $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "installer failed ($($p.ExitCode))" }
+      - name: 检查文件和注册表
+        run: |
+          $fail = @()
+          function Check($ok, $what) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:fail += $what } }
+          $dir = $env:INSTALL_DIR
+          foreach ($f in 'pinshuo_mini_tsf.dll', 'pinshuo-mini-proxy.exe', 'uninstall.exe', 'LICENSE', 'NOTICE') {
+            Check (Test-Path "$dir\$f") "installed file $f"
+          }
+          foreach ($f in 'desktop-test.exe', 'fake-gateway.exe') {
+            Check (-not (Test-Path "$dir\$f")) "test program $f is not shipped"
+          }
+          $inproc = (Get-ItemProperty "HKLM:\Software\Classes\CLSID\$env:CLSID\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
+          "InprocServer32 = $inproc"
+          Check ($inproc -eq "$dir\pinshuo_mini_tsf.dll") "the COM class points at the installed DLL"
+          Check (Test-Path "HKLM:\Software\Microsoft\CTF\TIP\$env:CLSID") "the text service is registered under CTF\\TIP"
+          $u = Get-ItemProperty $env:UNINST_KEY -ErrorAction SilentlyContinue
+          Check ($u -and $u.DisplayName -like 'Pinshuo Mini*') "Apps and features entry has a display name"
+          Check ($u -and $u.InstallLocation -eq $dir) "InstallLocation is the install directory"
+          Check ($u -and $u.QuietUninstallString -like '*uninstall.exe*/S*') "QuietUninstallString is set"
+          if ($fail.Count) { throw "failed: $($fail -join '; ')" }
+      - name: 覆盖安装(退出码 0,文件和注册表还在)
+        run: |
+          $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "second install failed ($($p.ExitCode))" }
+          if (-not (Test-Path "$env:INSTALL_DIR\pinshuo_mini_tsf.dll")) { throw "DLL missing after reinstall" }
+          if (-not (Test-Path "HKLM:\Software\Microsoft\CTF\TIP\$env:CLSID")) { throw "registration missing after reinstall" }
+      # 用装出来的 DLL 跑端到端:测试程序只在测试时放进安装目录,卸载时会连目录一起删掉。
+      - name: 把 zh-CN 加进用户的语言列表
+        run: |
+          $list = New-WinUserLanguageList zh-CN
+          $list.Add((Get-WinUserLanguageList)[0])
+          Set-WinUserLanguageList $list -Force
+          Start-Sleep -Seconds 5
+      - name: 用安装出来的 DLL 跑桌面端到端测试
+        env:
+          PINSHUO_MINI_PROXY_LOG: ${{ runner.temp }}/desktop/proxy.log
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/desktop" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/native/desktop-test.exe", "$env:RUNNER_TEMP/native/fake-gateway.exe" $env:INSTALL_DIR
+          ./frontends/tsf/scripts/desktop-test.ps1 -Dir $env:INSTALL_DIR -Out "$env:RUNNER_TEMP/desktop"
+          Get-Content "$env:RUNNER_TEMP/desktop/result.txt"
+          if (Test-Path $env:PINSHUO_MINI_PROXY_LOG) { "--- proxy log ---"; Get-Content $env:PINSHUO_MINI_PROXY_LOG } else { "proxy log: none (the proxy was never started)" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed with the installed DLL" }
+      - name: 静默卸载并检查清理干净
+        run: |
+          # NSIS 的卸载器 /S 会先把自己复制到临时目录再运行,启动它的进程立刻返回,所以轮询等它做完。
+          Start-Process "$env:INSTALL_DIR\uninstall.exe" -ArgumentList '/S'
+          $deadline = (Get-Date).AddSeconds(90)
+          while ((Get-Date) -lt $deadline -and ((Test-Path $env:INSTALL_DIR) -or (Test-Path $env:UNINST_KEY))) { Start-Sleep -Seconds 2 }
+          $fail = @()
+          function Check($ok, $what) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:fail += $what } }
+          Check (-not (Test-Path $env:INSTALL_DIR)) "the install directory is gone"
+          Check (-not (Test-Path $env:UNINST_KEY)) "the Apps and features entry is gone"
+          Check (-not (Test-Path "HKLM:\Software\Classes\CLSID\$env:CLSID")) "the COM class is gone"
+          Check (-not (Test-Path "HKLM:\Software\Microsoft\CTF\TIP\$env:CLSID")) "the text service registration is gone"
+          Check (-not (Test-Path "HKCU:\Software\Microsoft\CTF\TIP\$env:CLSID")) "the per-user enabled record is gone"
+          Check (-not (Get-Process pinshuo-mini-proxy -ErrorAction SilentlyContinue)) "no proxy process is left"
+          if ($fail.Count) { throw "failed: $($fail -join '; ')" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tsf-installer-result
+          path: ${{ runner.temp }}/desktop
+          if-no-files-found: ignore
+          retention-days: 14
+
   compose-smoke:
     name: compose smoke (gateway + wanxiang containers)
     if: github.server_url == 'https://github.com'
@@ -223,14 +325,17 @@ jobs:
           systemctl --user enable --now podman.socket || (mkdir -p "$XDG_RUNTIME_DIR" && podman system service --time=0 &)
           sleep 2
           podman compose version
-      - name: 冒烟(五步,用后端自带的测试方案)
+      - name: 冒烟(五步,用后端自带的测试方案,Unix socket)
         run: deploy/smoke.sh
+      # Windows 前端连 Gateway 的方式:容器里监听 0.0.0.0,端口只映射到宿主的 127.0.0.1;脚本还检查映射地址。
+      - name: 冒烟(同样五步,TCP:宿主回环端口)
+        run: PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh
 
   # 分支保护只要求这一项。允许失败的任务不在这里。
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, compose-smoke]
+    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: 检查必须通过的任务
