@@ -1,0 +1,21 @@
+# 构建和测试镜像:fcitx5 前端(frontends/fcitx5)。宿主只需要 podman;fcitx5-devel、cmake、Rust 工具链都只在镜像里。
+# 构建:frontends/fcitx5/tests/run-in-container.sh(脚本会调用 podman build -t pinshuo-mini-fcitx5-test)。
+FROM registry.fedoraproject.org/fedora:45
+
+# updates 源的 metalink 在这台机器上连不上镜像,只用 release 源(fcitx5、rust、cmake 都在 release 里)。
+RUN dnf -y --setopt=retries=10 --disablerepo=fedora-cisco-openh264 --disablerepo=updates install --setopt=install_weak_deps=False \
+        fcitx5 \
+        fcitx5-devel \
+        gcc-c++ \
+        rpm-build \
+        cmake \
+        ninja-build \
+        pkgconf-pkg-config \
+        cargo \
+        cpio \
+        binutils \
+        rust \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+
+WORKDIR /src

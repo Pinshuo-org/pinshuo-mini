@@ -1,0 +1,14 @@
+# fcitx5 插件条目。改写自完整版拼说的 frontends/fcitx5/src/pinshuo.conf.in。
+# 与完整版拼说不同名(插件、库、输入法条目都带 -mini),两个可以装在同一台机器上。
+# 真正的输入法:Category=InputMethod,输入法条目在 inputmethod/pinshuo-mini.conf(见 pinshuo-mini-im.conf)。
+# Category=InputMethod 下插件实例必须是 InputMethodEngine(见 pinyin.cpp)。
+[Addon]
+Name=Pinshuo mini
+Name[zh_CN]=拼说mini
+Category=InputMethod
+Version=0.1
+Library=@PINSHUO_ADDON_LIBRARY@
+Type=SharedLibrary
+# 随 fcitx5 启动加载,不等第一次使用:加载失败(Gateway 地址无效)要在启动时就能看到。
+OnDemand=False
+Configurable=False

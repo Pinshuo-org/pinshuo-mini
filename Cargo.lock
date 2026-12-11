@@ -703,6 +703,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinshuo-fcitx5-core"
+version = "0.1.0"
+dependencies = [
+ "pinshuo-frontend-core",
+ "pinshuo-proto",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "toml 0.8.23",
+ "tonic",
+]
+
+[[package]]
+name = "pinshuo-fcitx5-fake-gateway"
+version = "0.1.0"
+dependencies = [
+ "pinshuo-frontend-core",
+ "pinshuo-proto",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+]
+
+[[package]]
 name = "pinshuo-frontend-core"
 version = "0.1.0"
 dependencies = [

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/ibus"]
-default-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core"]
+members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/ibus", "frontends/fcitx5/core", "frontends/fcitx5/fake-gateway"]
+default-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/fcitx5/core", "frontends/fcitx5/fake-gateway"]
 
 [workspace.package]
 version = "0.1.0"

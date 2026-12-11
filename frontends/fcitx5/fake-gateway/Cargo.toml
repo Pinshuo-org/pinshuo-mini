@@ -1,0 +1,20 @@
+[package]
+name = "pinshuo-fcitx5-fake-gateway"
+description = "拼说mini fcitx5 前端的集成测试用的假 Gateway(可执行文件)。只有测试用,不进安装包。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pinshuo-fcitx5-fake-gateway"
+path = "src/main.rs"
+
+[dependencies]
+# 假 Gateway 的实现直接取核心的测试共用件(frontends/core/tests/common),不另写一份;它要的依赖都列在这里。
+pinshuo-frontend-core = { path = "../../core" }
+pinshuo-proto = { path = "../../../crates/pinshuo-proto" }
+tonic.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+tokio-stream.workspace = true
+tempfile.workspace = true
