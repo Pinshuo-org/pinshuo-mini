@@ -588,6 +588,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinshuo-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hyper-util",
+ "pinshuo-gateway",
+ "pinshuo-proto",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tower",
+]
+
+[[package]]
 name = "pinshuo-frontend-core"
 version = "0.1.0"
 dependencies = [

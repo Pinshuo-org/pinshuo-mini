@@ -1,0 +1,30 @@
+[package]
+name = "pinshuo-cli"
+description = "拼说mini 命令行客户端:只用于测试和冒烟,不是产品前端。通过 Gateway 的 ClientService 打字、选词、翻页。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pinshuo_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pinshuo-cli"
+path = "src/main.rs"
+
+[dependencies]
+pinshuo-proto = { path = "../../crates/pinshuo-proto" }
+clap.workspace = true
+hyper-util.workspace = true
+tokio.workspace = true
+tonic.workspace = true
+tower = { workspace = true, features = ["util"] }
+
+[dev-dependencies]
+# 配置示例测试:把 deploy/gateway.example.toml 用 Gateway 自己的解析器读一遍。
+pinshuo-gateway = { path = "../../gateway" }
+# 测试里的假 ClientService 服务端需要 Unix socket 和 TCP 监听的流封装。
+tokio-stream.workspace = true
+tempfile.workspace = true
