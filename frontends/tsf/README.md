@@ -1,6 +1,8 @@
 # Windows TSF 前端(`frontends/tsf`)
 
-拼说mini 的 Windows 文本服务(TSF)前端,只做拼音。**在 GitHub Actions 的 `windows-latest` 上,命名管道测试(权限、低完整性标签、拒绝远程客户端、单实例、断开清理等)原生通过;桌面端到端测试没有通过,没有证明 DLL 能拦截按键。** 具体是:在 runner 的桌面会话里,DLL 能注册,`ActivateProfile` 返回成功,但随后敲的 `ni` 原样进了输入框,输入法没有接管按键,原因还在查。构建、Linux 上的逻辑测试、交叉编译和 NSIS 安装包在容器里跑过;候选窗、安装包的安装和卸载、个人桌面版 Windows 上的行为都没有验证。
+拼说mini 的 Windows 文本服务(TSF)前端,只做拼音。**在 GitHub Actions 的 `windows-latest` 上跑过:命名管道测试(权限、低完整性标签、拒绝远程客户端、单实例、断开清理等)原生通过;桌面端到端测试在 zh-CN 加进语言列表后 9 项断言全部通过**(DLL 被加载、代理启动并监听、预编辑是 TSF 组合、候选窗出现、数字键上屏、无组合时空格交还应用)。这只通过过一次。构建、Linux 上的逻辑测试、交叉编译和 NSIS 安装包在容器里跑过;安装包的安装和卸载、个人桌面版 Windows 上的行为没有验证。
+
+**前提:用户的语言列表里要有中文(zh-CN)。** 配置文件登记在 zh-CN 下,系统的语言列表里没有它时不会加载 DLL:输入法看上去已激活,按键却原样交给应用,代理也不会启动。第一次在 runner 上跑就是这样失败的(默认只有 en-US)。CI 里用 `Set-WinUserLanguageList` 加入 zh-CN 后通过。
 
 结构沿用完整版的 TSF 前端:DLL 要被加载进每一个应用,所以只做薄薄一层 COM,不带 gRPC;按键经命名管道交给一个每用户一个的代理进程,代理用 `frontends/core`(`pinshuo-frontend-core`)里的拼音控制器连 Gateway。这个目录是**独立的 Cargo 工作区**(有自己的 `Cargo.toml` 和 `Cargo.lock`),通过路径依赖用根工作区的 `frontends/core` 和 `crates/pinshuo-proto`。
 
