@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | M0 | 协议子集([`protocol/`](protocol/README.md)) | 完成 |
 | M1 | 协议 crate([`crates/pinshuo-proto`](crates/pinshuo-proto)) | 完成 |
-| M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 宿主机测试通过;Fedora 容器里的真 `librime` 测试待确认 |
+| M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 完成(宿主机和 Fedora 45 容器里的真 `librime` 测试都通过) |
 | M3 到 M5 | Gateway、编排、命令行客户端冒烟 | 未开始 |
 | M6 | 用真实万象数据冒烟 | 未开始 |
 
