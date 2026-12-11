@@ -1,0 +1,12 @@
+# 构建上下文排除项(podman build 优先读取本文件)。
+.git
+.hagicode
+target
+**/target
+build
+**/build
+runtime
+**/*.sock
+**/*.log
+.env
+credentials.env

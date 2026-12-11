@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["crates/pinshuo-proto", "backends/wanxiang"]
+default-members = ["crates/pinshuo-proto", "backends/wanxiang"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# 版本集中在这里;Cargo.lock 随仓库提交。
+prost = "0.14"
+prost-types = "0.14"
+tonic = "0.14"
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+protoc-bin-vendored = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+clap = { version = "4", features = ["derive"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower = "0.5"
+tempfile = "3"

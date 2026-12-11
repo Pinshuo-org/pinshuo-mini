@@ -15,7 +15,22 @@
 
 ## 状态
 
-规划中。已完成协议子集([`protocol/`](protocol/README.md));Gateway 和万象后端还没有实现。
+进行中。
+
+| 步骤 | 内容 | 状态 |
+| --- | --- | --- |
+| M0 | 协议子集([`protocol/`](protocol/README.md)) | 完成 |
+| M1 | 协议 crate([`crates/pinshuo-proto`](crates/pinshuo-proto)) | 完成 |
+| M2 | 万象后端([`backends/wanxiang`](backends/wanxiang/README.md)) | 宿主机测试通过;Fedora 容器里的真 `librime` 测试待确认 |
+| M3 到 M5 | Gateway、编排、命令行客户端冒烟 | 未开始 |
+| M6 | 用真实万象数据冒烟 | 未开始 |
+
+## 构建和测试
+
+```bash
+cargo test            # 协议 crate 和万象后端(没有 librime-devel 时用模拟输入法)
+backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 librime
+```
 
 ## 范围
 
