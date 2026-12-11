@@ -1,0 +1,225 @@
+# 拼说mini 的全部测试,都在 GitHub Actions 里跑。每次推送到 main、每个拉取请求、手动触发各跑一遍。
+#
+# 平台和输入法框架:
+#   Linux    Rust 工作区(协议、万象后端的模拟输入法、Gateway、命令行客户端、前端核心、fcitx5 核心)
+#            万象后端 + 真 librime(Fedora 45 容器)
+#            IBus   真 ibus-daemon 拉起真引擎进程(Fedora 45 容器)
+#            fcitx5 真 fcitx5 加载插件并走完拼音场景,再构建 RPM、装进干净系统后复测(Fedora 45 容器)
+#            编排冒烟 Gateway + 万象后端两个容器,用 pinshuo-cli 走一条完整路径
+#   Windows  TSF 前端:
+#            tsf-cross    在 Linux 上交叉编译 DLL、代理、桌面测试程序和 NSIS 安装器,并跑 Linux 上的逻辑测试
+#            tsf-windows  在 windows-latest 上原生构建并跑全部测试,包括只能在 Windows 上跑的命名管道测试
+#            tsf-desktop  在 windows-latest 的桌面会话里注册 DLL,跑端到端桌面测试(见下面的说明)
+#   macOS    没有前端,不测。
+#
+# 门禁:ci-pass 依赖所有必须通过的任务,分支保护只需要要求它。
+# 允许失败的任务(continue-on-error):
+#   compose-smoke  依赖 runner 上的 podman compose 和 podman.socket
+#   tsf-desktop    依赖 runner 有可用的交互桌面;两个任务都还没有在 Actions 上稳定跑过,稳定后去掉 continue-on-error 并加进 ci-pass
+# 不测的部分:真实万象数据(M7)、真桌面里的 IBus/fcitx5 打字、Windows 上 Gateway 的容器网络(见 frontends/tsf/README.md)。
+# 工作流只在 GitHub 上跑(github.server_url 判断),中转库不跑。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: rust (workspace)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # protoc 随 protoc-bin-vendored 分发;万象后端没有 librime-devel 时用模拟输入法。
+      - name: 协议契约
+        run: cargo test --locked -p pinshuo-proto
+      - name: Gateway
+        run: cargo test --locked -p pinshuo-gateway
+      - name: 万象后端(模拟输入法)
+        run: cargo test --locked -p pinshuo-backend-wanxiang
+      - name: 命令行客户端
+        run: cargo test --locked -p pinshuo-cli
+      - name: 前端核心
+        run: cargo test --locked -p pinshuo-frontend-core
+      - name: fcitx5 核心(经 C ABI 对着假 Gateway)
+        run: cargo test --locked -p pinshuo-fcitx5-core
+      - name: 整个默认工作区
+        run: cargo test --locked
+
+  wanxiang-librime:
+    name: wanxiang backend (real librime)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: 容器里的真 librime 测试
+        run: backends/wanxiang/tests/run-in-container.sh test
+
+  ibus:
+    name: ibus (real ibus-daemon)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: 单元测试和端到端
+        run: frontends/ibus/tests/run-in-container.sh all
+
+  fcitx5:
+    name: fcitx5 (real fcitx5)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: Rust 核心、插件加载、拼音场景、壳回调
+        run: frontends/fcitx5/tests/run-in-container.sh all
+      - name: RPM 打包检查(构建、检查内容、装进干净系统后复测、卸载)
+        run: frontends/fcitx5/tests/run-in-container.sh package
+
+  tsf-cross:
+    name: tsf (cross-compile on Linux)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: Linux 上的逻辑测试、Windows 目标的交叉编译、NSIS 安装器
+        run: frontends/tsf/tests/run-in-container.sh all
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinshuo-mini-tsf-x86_64-cross
+          path: |
+            frontends/tsf/dist/x86_64/*.dll
+            frontends/tsf/dist/x86_64/*.exe
+            frontends/tsf/dist/*-setup.exe
+          retention-days: 14
+          if-no-files-found: error
+
+  tsf-windows:
+    name: tsf (native Windows tests)
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: frontends/tsf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontends/tsf
+      # 包括只能在 Windows 上跑的 proxy/tests/winpipe.rs(命名管道的权限、单实例、断开清理等)。
+      - name: 全部测试
+        run: cargo test --workspace --locked
+      - name: 构建 DLL、代理、桌面测试程序
+        run: cargo build --release --locked --workspace
+      - name: 收集产物
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($f in 'pinshuo_mini_tsf.dll', 'pinshuo-mini-proxy.exe', 'desktop-test.exe', 'fake-gateway.exe') {
+            Copy-Item "target/release/$f" dist/
+          }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinshuo-mini-tsf-x86_64-native
+          path: frontends/tsf/dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  tsf-desktop:
+    name: tsf (desktop end-to-end)
+    # 注册真的 COM 类并在桌面会话里敲键:runner 没有可用桌面时会失败,所以不阻塞合并(见文件开头)。
+    continue-on-error: true
+    needs: tsf-windows
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: frontends/tsf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pinshuo-mini-tsf-x86_64-native
+          path: frontends/tsf/dist
+      - name: 注册 DLL
+        run: ./scripts/register.ps1 -Dir ./dist
+      - name: 桌面端到端测试
+        run: |
+          ./scripts/desktop-test.ps1 -Dir ./dist -Out "$env:RUNNER_TEMP/desktop"
+          # desktop-test.ps1 不把测试程序的退出码传出来,在结果文件里找。
+          Get-Content "$env:RUNNER_TEMP/desktop/result.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed" }
+      - name: 卸载
+        if: always()
+        run: ./scripts/register.ps1 -Dir ./dist -Unregister
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tsf-desktop-result
+          path: ${{ runner.temp }}/desktop
+          if-no-files-found: ignore
+          retention-days: 14
+
+  compose-smoke:
+    name: compose smoke (gateway + wanxiang containers)
+    # 依赖 podman compose 和用户态 podman.socket,runner 上没有验证过,所以不阻塞合并(见文件开头)。
+    continue-on-error: true
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 启用 podman.socket
+        run: |
+          systemctl --user enable --now podman.socket || (mkdir -p "$XDG_RUNTIME_DIR" && podman system service --time=0 &)
+          sleep 2
+          podman compose version
+      - name: 冒烟(五步,用后端自带的测试方案)
+        run: deploy/smoke.sh
+
+  # 分支保护只要求这一项。允许失败的任务不在这里。
+  ci-pass:
+    name: ci-pass
+    if: ${{ always() && github.server_url == 'https://github.com' }}
+    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检查必须通过的任务
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || { echo "有任务没有通过: $r"; exit 1; }; done
