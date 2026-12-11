@@ -25,10 +25,10 @@
 | M3 | Gateway 核心([`gateway`](gateway)):配置、后端登记、能力发现、健康检查、超时降级、断线重连 | 完成(没有前端服务) |
 | M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 完成(`gateway/tests/frontend.rs` 22 个集成测试:经真 gRPC 客户端,回环 TCP 和 unix socket 各有覆盖,后端为 MockIme,未用真 librime;`cargo test --offline --locked` 全工作区通过) |
 | M5 | 前端核心([`frontends/core`](frontends/core/README.md),框架无关)和 IBus 引擎([`frontends/ibus`](frontends/ibus/README.md),纯 Rust):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 完成(范围只到核心和 IBus:核心 45 个测试通过,对着进程内假 Gateway,未对接真 Gateway;IBus 在 Fedora 45 容器里 15 个单元测试和 35 项端到端检查全部通过,真 ibus-daemon 拉起引擎进程;未在真桌面会话或真应用里验证打字;fcitx5 和 TSF 未做) |
-| M5b | fcitx5 引擎(`frontends/fcitx5`):用 fcitx5 自带的候选窗 | 未开始 |
-| M5c | Windows TSF 前端(`frontends/tsf`):用 Windows 输入法自带的候选窗 | 未开始 |
+| M5b | fcitx5 引擎([`frontends/fcitx5`](frontends/fcitx5/README.md)):Rust cdylib 加一层 C++ 薄壳,用 fcitx5 自带的候选窗 | 完成(范围只到容器里的集成测试:Fedora 45、fcitx5 5.1.23,Rust 核心 14 个单元测试加 19 个 C ABI 测试,真 fcitx5 加载插件 7 个模式、拼音场景 16 个、壳回调 6 个全部通过,对着假 Gateway;RPM 打包检查 77 项通过;未在真桌面里验证打字,未对接真 Gateway;无 DEB 包) |
+| M5c | Windows TSF 前端([`frontends/tsf`](frontends/tsf/README.md)):薄 TSF DLL 加代理进程,候选画在 DLL 自己的 GDI 窗口里;独立 Cargo 工作区 | 完成(范围只到 Linux 上的逻辑测试和交叉编译:43 个测试通过,`x86_64-pc-windows-msvc` 编出 DLL、代理和 NSIS 安装器;**没有在真实 Windows 上运行过**:注册、命名管道权限、GDI 候选窗、桌面端到端测试和安装包都未验证;只构建了 x86_64;Gateway 在容器里监听回环时 Windows 连不上,见该目录 README) |
 | M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
-| M7 | 用真实万象数据,在各平台前端里端到端冒烟 | 未开始 |
+| M7 | 用真实万象数据,在各平台前端里端到端冒烟(含真桌面里的 IBus、fcitx5,真实 Windows 上的 TSF,以及 Windows 连 Gateway 的方式) | 未开始 |
 
 ## 构建和测试
 
@@ -37,11 +37,28 @@ cargo test            # 协议 crate、万象后端(没有 librime-devel 时用�
 backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 librime
 ```
 
+## 持续集成
+
+所有测试都在 GitHub Actions 里跑([`.github/workflows/ci.yml`](.github/workflows/ci.yml)),每次推送到 `main`、每个拉取请求和手动触发各一遍。中转库(Gitea)不跑。
+
+| 任务 | 平台 | 测什么 | 必须通过 |
+| --- | --- | --- | --- |
+| `rust` | Linux | 协议契约、Gateway、万象后端(模拟输入法)、命令行客户端、前端核心、fcitx5 核心 | 是 |
+| `wanxiang-librime` | Linux 容器 | 万象后端对着真 `librime` | 是 |
+| `ibus` | Linux 容器 | 真 `ibus-daemon` 拉起真引擎进程,按键、候选、上屏 | 是 |
+| `fcitx5` | Linux 容器 | 真 fcitx5 加载插件并走完拼音场景;构建 RPM,装进干净系统后复测 | 是 |
+| `tsf-cross` | Linux 容器 | TSF 的逻辑测试,交叉编译 DLL、代理和 NSIS 安装器 | 是 |
+| `tsf-windows` | `windows-latest` | TSF 全部测试,含只能在 Windows 上跑的命名管道测试 | 是 |
+| `tsf-desktop` | `windows-latest` | 注册 DLL,在桌面会话里端到端测试 | 否(runner 上没有验证过) |
+| `compose-smoke` | Linux 容器 | Gateway 和万象后端两个容器,用 `pinshuo-cli` 走一条完整路径 | 否(runner 上没有验证过) |
+
+分支保护只需要要求 `ci-pass`。不在 CI 里的:真实万象数据和真桌面里的打字(M7)、macOS(没有前端)。工作流写好后还没有在 GitHub 上跑过,第一次运行的结果以 Actions 页面为准。
+
 ## 范围
 
 - **只做拼音**:不做语音,也不做语音相关的协议、特性和错误码。
 - **只接一个拼音后端**:不做多路融合、候选来源和慢路淘汰。Gateway 配置里登记的拼音后端只有万象一个。
-- **前端用各平台的默认输入法框架**:Linux 上支持 IBus 和 fcitx5,Windows 上支持 TSF。候选都用框架自带的候选窗显示(例如 `IBusLookupTable`)。**不做独立的候选面板或界面辅助进程**。命令行客户端只用于测试和冒烟,不是产品前端。
+- **前端用各平台的默认输入法框架**:Linux 上支持 IBus 和 fcitx5,Windows 上支持 TSF。候选用框架自带的候选窗显示(IBus 的 `IBusLookupTable`、fcitx5 的候选窗);TSF 没有通用的系统候选窗可用,由 DLL 自己画一个 GDI 窗口。**不做独立的候选面板或界面辅助进程**。命令行客户端只用于测试和冒烟,不是产品前端。
 
 协议是完整版的子集,字段号和名字与完整版一致,见 [`protocol/README.md`](protocol/README.md)。代码从完整版复制后精简,不引用完整版仓库。
 
