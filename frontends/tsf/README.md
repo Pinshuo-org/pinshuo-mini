@@ -56,14 +56,21 @@ DLL 等代理应答最多 3500 毫秒(比核心的选词超时 2500 毫秒长一
    gateway = "tcp:127.0.0.1:7001"
    ```
 
-**没有默认值。** 两处都没有、或者写错,代理报错退出(日志里写原因),不会用别的地址凑合。Gateway 没起来不影响代理启动:连接是惰性的,连不上就把按键交还应用。
+**默认值是 `tcp:127.0.0.1:7001`**,即 `deploy/compose.tcp.yaml` 映射到宿主回环的端口,两处都没有配置时用它。写了但无效的值,代理报错退出(日志里写原因),不会退回默认值。Gateway 没起来不影响代理启动:连接是惰性的,连不上就把按键交还应用。
 
-现实约束(只写查过的):
+## 怎么让 Windows 连上 Gateway
 
-- Gateway 的 `gateway.listen` 只接受 `unix:/绝对路径` 或 `tcp:127.0.0.1:端口`(回环地址、端口不为 0),见 `gateway/src/config.rs`。
-- 在本机(podman 6.2.1,rootless,netavark,pasta)做过一个小实验:容器里的服务绑 `127.0.0.1`,宿主经 `-p 127.0.0.1:端口:端口` 连不上(没有收到数据);同样的服务绑 `0.0.0.0`,宿主能连上。所以用 `compose.yaml` 把 Gateway 放进容器、用 `tcp:127.0.0.1:端口` 监听时,**宿主的端口映射到不了它**,Windows 上的代理也就连不到。其他容器运行时和网络后端没有测过。
-- 因此目前没有一条已验证的路径能让真实 Windows 机器上的代理连到容器里的 Gateway。可能的办法(都没有验证过):在 Windows 本机直接运行 Gateway;或者在 Gateway 所在机器和 Windows 之间做回环到回环的转发。
-- 测试里的 Gateway 是 `fake-gateway`(回环 TCP),不涉及这个问题。
+Gateway 在容器里,容器里监听 `127.0.0.1` 时宿主经端口映射连不上(在本机 podman 6.2.1、rootless、pasta 下实验过);监听 `0.0.0.0` 才能映射出来。所以:
+
+- Gateway 多了配置项 `allow_non_loopback`(默认 false,仍然只接受回环地址)。
+- `deploy/compose.tcp.yaml` 让容器里的 Gateway 监听 `0.0.0.0:7001`,并把端口**只**映射到宿主的 `127.0.0.1:7001`。前端协议没有鉴权,映射到别的地址会把输入内容暴露出去。
+- 前端连 `tcp:127.0.0.1:7001`。
+
+```bash
+podman compose -f deploy/compose.tcp.yaml up -d --build
+```
+
+验证过:Linux 上宿主经 `tcp:127.0.0.1:7001` 走完五步冒烟(`PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh`,CI 每次都跑)。**没验证:** Windows 上的 podman 把虚拟机里的端口转到 Windows 的 `127.0.0.1`,以及真的 TSF 代理连到容器里的 Gateway(Windows runner 没有 Linux 容器)。也可以在 Windows 本机直接跑 Gateway,但万象后端依赖 librime,没有 Windows 版。
 
 ## 构建与测试
 

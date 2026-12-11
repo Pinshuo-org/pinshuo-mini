@@ -26,7 +26,7 @@
 | M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 完成(`gateway/tests/frontend.rs` 22 个集成测试:经真 gRPC 客户端,回环 TCP 和 unix socket 各有覆盖,后端为 MockIme,未用真 librime;`cargo test --offline --locked` 全工作区通过) |
 | M5 | 前端核心([`frontends/core`](frontends/core/README.md),框架无关)和 IBus 引擎([`frontends/ibus`](frontends/ibus/README.md),纯 Rust):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 完成(范围只到核心和 IBus:核心 45 个测试通过,对着进程内假 Gateway,未对接真 Gateway;IBus 在 Fedora 45 容器里 15 个单元测试和 35 项端到端检查全部通过,真 ibus-daemon 拉起引擎进程;未在真桌面会话或真应用里验证打字;fcitx5 和 TSF 未做) |
 | M5b | fcitx5 引擎([`frontends/fcitx5`](frontends/fcitx5/README.md)):Rust cdylib 加一层 C++ 薄壳,用 fcitx5 自带的候选窗 | 完成(范围只到容器里的集成测试:Fedora 45、fcitx5 5.1.23,Rust 核心 14 个单元测试加 19 个 C ABI 测试,真 fcitx5 加载插件 7 个模式、拼音场景 16 个、壳回调 6 个全部通过,对着假 Gateway;RPM 打包检查 77 项通过;未在真桌面里验证打字,未对接真 Gateway;无 DEB 包) |
-| M5c | Windows TSF 前端([`frontends/tsf`](frontends/tsf/README.md)):薄 TSF DLL 加代理进程,候选画在 DLL 自己的 GDI 窗口里;独立 Cargo 工作区 | 完成(Linux 上 43 个测试通过;`x86_64-pc-windows-msvc` 编出 DLL、代理和 NSIS 安装器;GitHub 的 `windows-latest` 上命名管道测试原生通过,桌面端到端 9 项断言在 zh-CN 加进语言列表后连续两次通过,**要求用户的语言列表里有 zh-CN**;安装包的安装、个人桌面版 Windows 未验证;只构建了 x86_64;Gateway 在容器里监听回环时 Windows 连不上,见该目录 README) |
+| M5c | Windows TSF 前端([`frontends/tsf`](frontends/tsf/README.md)):薄 TSF DLL 加代理进程,候选画在 DLL 自己的 GDI 窗口里;独立 Cargo 工作区 | 完成(Linux 上 43 个测试通过;`x86_64-pc-windows-msvc` 编出 DLL、代理和 NSIS 安装器;GitHub 的 `windows-latest` 上命名管道测试原生通过,桌面端到端 9 项断言在 zh-CN 加进语言列表后连续两次通过,**要求用户的语言列表里有 zh-CN**;安装包的安装与卸载由 CI 的 `tsf-installer` 验证(待首次运行结果);个人桌面版 Windows 未验证;只构建了 x86_64;连 Gateway 用 `deploy/compose.tcp.yaml`(容器监听 0.0.0.0,端口只映射到宿主 127.0.0.1),Linux 上走通五步冒烟,Windows 上 podman 的端口转发未验证,见该目录 README) |
 | M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
 | M7 | 用真实万象数据,在各平台前端里端到端冒烟(含真桌面里的 IBus、fcitx5,真实 Windows 上的 TSF,以及 Windows 连 Gateway 的方式) | 未开始 |
 
@@ -50,6 +50,7 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 | `tsf-cross` | Linux 容器 | TSF 的逻辑测试,交叉编译 DLL、代理和 NSIS 安装器 | 是 |
 | `tsf-windows` | `windows-latest` | TSF 全部测试,含只能在 Windows 上跑的命名管道测试(已通过) | 是 |
 | `tsf-desktop` | `windows-latest` | 注册 DLL,在桌面会话里端到端测试 | 是(先把 zh-CN 加进语言列表) |
+| `tsf-installer` | `windows-latest` | 静默安装 NSIS 安装包、检查文件和注册表项、静默卸载并确认清理干净 | 是 |
 | `compose-smoke` | Linux 容器 | Gateway 和万象后端两个容器,用 `pinshuo-cli` 走一条完整路径 | 是 |
 
 分支保护只需要要求 `ci-pass`。不在 CI 里的:真实万象数据和真桌面里的打字(M7)、macOS(没有前端)。

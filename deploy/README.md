@@ -33,6 +33,7 @@ Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象�
 | 万象数据目录 | `~/.local/share/pinshuo/wanxiang` | `~/.local/share/pinshuo-mini/wanxiang` |
 | 容器名 | `pinshuo-gateway`、`pinshuo-wanxiang` | `pinshuo-mini-gateway`、`pinshuo-mini-wanxiang` |
 | 镜像名 | `pinshuo-gateway:local`、`pinshuo-backend-wanxiang:local` | `pinshuo-mini-gateway:local`、`pinshuo-mini-backend-wanxiang:local` |
+| 构建缓存、测试用的卷和工具链镜像 | `pinshuo-wanxiang-cargo`、`pinshuo-wanxiang-target`、`pinshuo-wanxiang-toolchain:local` | `pinshuo-mini-wanxiang-*`;`Containerfile` 的缓存挂载写了 `id=pinshuo-mini-*`(不写 id 时以挂载路径为键,会和完整版共用同一份缓存,拿到它编译过的协议 crate) |
 
 mini 不会写到完整版的 socket 或镜像标签上。自己设 `PINSHUO_RUN_DIR` 指向完整版目录是错误的,别这样做。
 
@@ -77,6 +78,30 @@ podman compose -f deploy/compose.yaml down              # 停止并删除容器,
 | `PINSHUO_GATEWAY_CONFIG` | `./gateway.example.toml`(即 `deploy/gateway.example.toml`) | Gateway 配置(只读) |
 
 要改 Gateway 配置,复制 `gateway.example.toml` 后用 `PINSHUO_GATEWAY_CONFIG` 指向复制的文件。
+
+## TCP 版(Windows 前端用)
+
+Windows 的 TSF 前端只能连 `tcp:127.0.0.1:端口`,而 `compose.yaml` 里 Gateway 只在 Unix socket 上提供服务。TCP 版是另一个编排文件,和 `compose.yaml` 只有三处不同:
+
+| | `compose.yaml` | `compose.tcp.yaml` |
+| --- | --- | --- |
+| 两个容器共享的 `/run/pinshuo` | 宿主目录 `PINSHUO_RUN_DIR` | 具名卷 `run`(宿主目录挂不进 Windows 上 podman 的虚拟机) |
+| Gateway 配置 | `gateway.example.toml`,`listen = "unix:/run/pinshuo/gateway.sock"` | `gateway.tcp.example.toml`,`listen = "tcp:0.0.0.0:7001"` 加 `allow_non_loopback = true` |
+| Gateway 的端口 | 不映射 | `127.0.0.1:7001`(`PINSHUO_GATEWAY_PORT` 改端口) |
+
+```bash
+podman compose -f deploy/compose.tcp.yaml up -d --build
+# 前端连 tcp:127.0.0.1:7001(TSF 代理的默认地址);命令行客户端:
+pinshuo-cli --address tcp:127.0.0.1:7001 status
+```
+
+两个文件用同一个项目名,**只能起一个**。
+
+**为什么 Gateway 要在容器里监听 `0.0.0.0`:** 容器里监听 `127.0.0.1` 时,宿主经端口映射连不上(在 podman 6.2.1、rootless、pasta 下实验过);必须监听容器的所有网卡,宿主才能映射到它。Gateway 默认只接受回环地址,所以多了一个配置项 `allow_non_loopback`,不写就还是拒绝 `0.0.0.0`。
+
+**安全:前端协议没有鉴权。** 谁能连上这个端口,谁就能读到输入的拼音和上屏文字。所以 `compose.tcp.yaml` 把端口只映射到宿主的 `127.0.0.1`,**不要改成别的地址,也不要去掉地址前缀**(只写 `7001:7001` 会监听所有网卡)。`PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh` 会检查 `podman port` 的结果恰好是 `127.0.0.1:<端口>`。
+
+验证过的:Linux 上 rootless podman,宿主经 `tcp:127.0.0.1:7001` 走完冒烟的五步(CI 的 `compose-smoke` 每次都跑)。**没验证的:** Windows 上的 podman(`podman machine`)能不能把虚拟机里的端口转到 Windows 的 `127.0.0.1`,以及 TSF 代理连它。这两件事 CI 的 Windows runner 做不了(没有 Linux 容器)。
 
 ## socket 在哪
 

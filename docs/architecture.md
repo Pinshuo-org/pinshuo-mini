@@ -59,7 +59,7 @@ flowchart LR
 
 | 边界 | 协议 | 传输 | 说明 |
 | --- | --- | --- | --- |
-| 前端 ↔ Gateway | `pinshuo.client.v1.ClientService` | Unix socket `gateway.sock`(Windows 用回环 TCP) | 会话、能力快照、按键、翻页、选词、重置。业务错误放在响应的 `error` 里,不用 gRPC 状态 |
+| 前端 ↔ Gateway | `pinshuo.client.v1.ClientService` | Unix socket `gateway.sock`(Windows 用宿主回环 TCP,见 `deploy/compose.tcp.yaml`) | 会话、能力快照、按键、翻页、选词、重置。业务错误放在响应的 `error` 里,不用 gRPC 状态 |
 | Gateway ↔ 后端 | `pinshuo.engine.v1.EngineService` | Unix socket `wanxiang.sock`(也可以是 TCP) | 能力声明、健康检查、按键、选词、重置 |
 | 后端 ↔ 输入法 | `librime` C API | 进程内 FFI | 驱动万象方案 |
 
@@ -236,6 +236,6 @@ stateDiagram-v2
 
 - fcitx5(M5b)和 Windows TSF(M5c)适配层已经实现,图里用虚线表示的是还没有在真桌面里验证的路径。它们复用同一个前端核心,交互图里的路径对三者相同,差别只在适配层和框架之间的接口、候选窗和 Gateway 的传输方式。
 - TSF 比另外两个多一层:DLL 只依赖系统库,经命名管道把按键交给每用户一个的代理进程,前端核心和 gRPC 客户端在代理里。
-- Windows 连 Gateway 还没有走通:`gateway.listen` 只接受回环地址,而容器里监听的回环地址无法通过端口映射从宿主访问。
+- Windows 连 Gateway:容器里监听 `127.0.0.1` 时宿主经端口映射连不上,所以 Gateway 多了配置项 `allow_non_loopback`,`deploy/compose.tcp.yaml` 让容器监听 `0.0.0.0:7001` 并只把端口映射到宿主的 `127.0.0.1`(前端协议没有鉴权,不能暴露到别的地址)。Linux 上宿主经回环 TCP 走完五步冒烟;Windows 上 podman 的端口转发和 TSF 代理连容器里的 Gateway 还没有验证。
 - 语音、多后端融合、事件流(`PinyinEvents`)、界面辅助进程,mini 都不做,见 `protocol/README.md`。
 - 隐私:拼音、预编辑、候选和上屏文字不写入任何组件的日志。
