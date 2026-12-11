@@ -4,7 +4,7 @@
 #   podman build -f gateway/Containerfile -t pinshuo-mini-gateway:local .
 #
 # 镜像里只有二进制和示例配置(/etc/pinshuo/gateway.toml)。运行时由 deploy/compose.yaml 挂载真正用的配置,
-# 以及和万象后端共享的 /run/pinshuo 目录(前端经 gateway.sock 连接,不对外暴露 TCP 端口)。
+# 以及和万象后端共享的 /run/pinshuo 目录(前端经 gateway.sock 连接;Windows 用的 TCP 版见 deploy/compose.tcp.yaml,端口只映射到宿主回环)。
 # 基础镜像和 backends/wanxiang/Containerfile 一致(Fedora 45),用同一套 Rust 工具链。
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
@@ -20,8 +20,9 @@ RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install rust cargo gcc \
 WORKDIR /src
 COPY . .
 # 用缓存挂载保留 cargo 注册表和 target/:源码改动后只重编改动的部分。缓存不进镜像,所以二进制要 install 出来。
-RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/target,sharing=locked \
+# 缓存必须写 id:不写时以挂载路径为键,会和同一台机器上完整版拼说(同样挂 /src/target)共用一份缓存,拿到它编译过的协议 crate。
+RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=pinshuo-mini-target-gateway,target=/src/target,sharing=locked \
     cargo build --release --locked -p pinshuo-gateway \
     && install -D -m 0755 target/release/pinshuo-gateway /out/pinshuo-gateway
 

@@ -8,13 +8,13 @@
 #   build  cargo build --release 并检查二进制能起
 #   shell  进到工具链容器里的 shell
 #
-# 工具链镜像 pinshuo-wanxiang-toolchain:local 由 backends/wanxiang/Containerfile 的 toolchain 阶段构建;
+# 工具链镜像 pinshuo-mini-wanxiang-toolchain:local 由 backends/wanxiang/Containerfile 的 toolchain 阶段构建;
 # cargo 的注册表和构建产物放在具名卷里,第二次起只重编改动的部分。
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
-image=${PINSHUO_WANXIANG_TOOLCHAIN_IMAGE:-pinshuo-wanxiang-toolchain:local}
+image=${PINSHUO_WANXIANG_TOOLCHAIN_IMAGE:-pinshuo-mini-wanxiang-toolchain:local}
 mode=${1:-test}
 
 podman build --target toolchain -t "$image" -f "$repo/backends/wanxiang/Containerfile" "$repo" >&2
@@ -22,8 +22,8 @@ podman build --target toolchain -t "$image" -f "$repo/backends/wanxiang/Containe
 run() {
   podman run --rm \
     -v "$repo":/src:ro,Z \
-    -v pinshuo-wanxiang-cargo:/usr/local/cargo-home \
-    -v pinshuo-wanxiang-target:/target \
+    -v pinshuo-mini-wanxiang-cargo:/usr/local/cargo-home \
+    -v pinshuo-mini-wanxiang-target:/target \
     -e CARGO_HOME=/usr/local/cargo-home \
     -e CARGO_TARGET_DIR=/target \
     -w /src "$@"
@@ -32,6 +32,6 @@ run() {
 case "$mode" in
   test)  run "$image" cargo test -p pinshuo-backend-wanxiang --locked ;;
   build) run "$image" sh -c 'cargo build --release --locked -p pinshuo-backend-wanxiang && /target/release/pinshuo-backend-wanxiang --help >/dev/null && echo "二进制能起"' ;;
-  shell) podman run --rm -it -v "$repo":/src:Z -v pinshuo-wanxiang-cargo:/usr/local/cargo-home -v pinshuo-wanxiang-target:/target -e CARGO_HOME=/usr/local/cargo-home -e CARGO_TARGET_DIR=/target -w /src "$image" bash ;;
+  shell) podman run --rm -it -v "$repo":/src:Z -v pinshuo-mini-wanxiang-cargo:/usr/local/cargo-home -v pinshuo-mini-wanxiang-target:/target -e CARGO_HOME=/usr/local/cargo-home -e CARGO_TARGET_DIR=/target -w /src "$image" bash ;;
   *) echo "未知模式 $mode(test、build 或 shell)" >&2; exit 2 ;;
 esac

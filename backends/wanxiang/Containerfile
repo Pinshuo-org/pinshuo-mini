@@ -20,8 +20,8 @@ RUN dnf -y --setopt=retries=10 install rust cargo gcc librime-devel librime libr
 FROM toolchain AS build
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/target,sharing=locked \
+RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=pinshuo-mini-target-wanxiang,target=/src/target,sharing=locked \
     cargo build --release --locked -p pinshuo-backend-wanxiang \
     && install -D -m 0755 target/release/pinshuo-backend-wanxiang /out/pinshuo-backend-wanxiang
 

@@ -15,8 +15,8 @@ data=${1:?用法: smoke-real-wanxiang.sh <万象数据目录>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 backend_image=${PINSHUO_WANXIANG_IMAGE:-pinshuo-backend-wanxiang:local}
-toolchain_image=${PINSHUO_WANXIANG_TOOLCHAIN_IMAGE:-pinshuo-wanxiang-toolchain:local}
-name=pinshuo-wanxiang-smoke-$$
+toolchain_image=${PINSHUO_WANXIANG_TOOLCHAIN_IMAGE:-pinshuo-mini-wanxiang-toolchain:local}
+name=pinshuo-mini-wanxiang-smoke-$$
 run_dir=$(mktemp -d)
 
 cleanup() {
@@ -38,8 +38,8 @@ podman run -d --name "$name" --init \
 podman run --rm --security-opt label=disable \
   -v "$repo":/src:ro \
   -v "$run_dir":/run/pinshuo \
-  -v pinshuo-wanxiang-cargo:/usr/local/cargo-home \
-  -v pinshuo-wanxiang-target:/target \
+  -v pinshuo-mini-wanxiang-cargo:/usr/local/cargo-home \
+  -v pinshuo-mini-wanxiang-target:/target \
   -e CARGO_HOME=/usr/local/cargo-home -e CARGO_TARGET_DIR=/target \
   -e PINSHUO_WANXIANG_SOCKET=/run/pinshuo/wanxiang.sock \
   -w /src "$toolchain_image" \
