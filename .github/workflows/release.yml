@@ -162,7 +162,8 @@ jobs:
           set -euo pipefail
           mkdir -p assets
           shopt -s nullglob
-          rpms=(packaging/dist/rpm/pinshuo-mini-ibus-*.x86_64.rpm)
+          # 名字里的版本号以数字开头,把 pinshuo-mini-ibus-debuginfo 排除在外。
+          rpms=(packaging/dist/rpm/pinshuo-mini-ibus-[0-9]*.x86_64.rpm)
           [ "${#rpms[@]}" = 1 ] || { echo "::error::Expected exactly one IBus RPM, found ${#rpms[@]}"; exit 1; }
           cp "${rpms[0]}" assets/
           ls -l assets
