@@ -37,7 +37,8 @@ check)
     echo "package: $rpm_file"
     rpm -qip "$rpm_file" | sed -n '1,12p'
     if [ -n "${PINSHUO_MINI_VERSION:-}" ]; then
-        check "the package version is $PINSHUO_MINI_VERSION" '[ "$(rpm -qp --qf "%{VERSION}" "$rpm_file")" = "$PINSHUO_MINI_VERSION" ]'
+        # RPM 的版本里不能有 '-'(CPack 改成 '_'):不带标签的构建用的占位版本 0.0.0-dev 会变成 0.0.0_dev。
+        check "the package version is $PINSHUO_MINI_VERSION" '[ "$(rpm -qp --qf "%{VERSION}" "$rpm_file")" = "${PINSHUO_MINI_VERSION//-/_}" ]'
     fi
 
     # ---- 内容 ----
