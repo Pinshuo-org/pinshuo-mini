@@ -22,6 +22,10 @@ mkdir -p "$outdir"
 outdir=$(cd "$outdir" && pwd)
 cd "$root"
 
+# COPR 里克隆目录的所有者和运行 make 的用户可能不同,git 会因此拒绝读(dubious ownership),版本就悄悄退回占位值。
+# 只对这个脚本的 git 调用放行,不改全局配置。
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$root"
+
 # COPR 克隆的仓库可能没有拉标签:尝试补一次,失败不致命。
 git fetch --tags --quiet 2>/dev/null || true
 short=$(git rev-parse --short=8 HEAD)

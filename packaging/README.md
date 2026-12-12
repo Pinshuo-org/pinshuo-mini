@@ -35,7 +35,7 @@ sudo apt update && sudo apt install pinshuo-mini-fcitx5
 ### COPR
 
 1. 在 <https://copr.fedorainfracloud.org> 用 Fedora 账号登录,新建项目(例如 `pinshuo/pinshuo-mini`),Chroots 选 Fedora rawhide、当前和上一个 Fedora 版本的 x86_64(aarch64 按需)。
-2. 项目设置 → "Integrations"/构建依赖:**SRPM 构建依赖**里加 `git cargo rust tar xz rpm-build`(`make_srpm` 这一步要联网做 `cargo vendor`;之后的 rpm 构建没有网络,依赖从 vendor 包来)。
+2. 不需要在项目里设置"SRPM 构建依赖"(COPR 的项目和包设置里没有这一项):`.copr/Makefile` 会自己 `dnf -y install git cargo rust tar xz rpm-build`。`make_srpm` 这一步有网络,要联网做 `cargo vendor`;之后的 rpm 构建没有网络,依赖从 vendor 包来。"Other options"保持默认(尤其不要填 Delete after days,不要开 Enable internet access during builds)。
 3. 在 <https://copr.fedorainfracloud.org/api/> 取 API 配置,把整份文件内容存为仓库机密 `COPR_CONFIG`,把 `owner/project` 存为仓库变量 `COPR_PROJECT`。
 4. 也可以不用 `release.yml`,在 COPR 里加一个指向本仓库的 SCM 包(Type `git`、Build method `make_srpm`、spec 路径 `packaging/rpm/pinshuo-mini-fcitx5.spec`),再用它的 webhook 在推送时自动构建;这样得到的是快照版本(发布号 `1.<提交数>.git<哈希>`)。
 
