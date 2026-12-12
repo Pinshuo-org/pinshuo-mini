@@ -1,6 +1,6 @@
 # 发行版打包(`packaging/`)
 
-把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)和 IBus 前端(包名 `pinshuo-mini-ibus`)发布到 Linux 的包管理器。三条通道,每条都出这两个前端包,两个包可以同时装,按自己用的输入法框架装其中一个就行:Gateway 和万象后端目前靠容器运行(见 [`deploy/`](../deploy/README.md)),没有打成系统包。
+把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)和 IBus 前端(包名 `pinshuo-mini-ibus`)发布到 Linux 的包管理器。三条通道,每条都出这两个前端包,两个包可以同时装,按自己用的输入法框架装其中一个就行:Gateway 和万象后端目前靠容器运行,没有打成系统包;[`deploy/pinshuo-mini.sh`](../deploy/README.md) 一条命令把容器和这里的前端包一起装好。
 
 | 通道 | 用户 | 文件 | 谁触发 |
 | --- | --- | --- | --- |

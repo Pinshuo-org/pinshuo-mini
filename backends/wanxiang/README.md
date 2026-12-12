@@ -14,7 +14,7 @@
 - 宿主机无 `librime-devel` 时的编译与降级:`build.rs` 找不到 `rime_api.h` 时不链接 librime、以占位构建,启动后健康状态报告 `DependencyMissing`。
 - 协议层单元测试(`src/engine.rs`、`src/keymap.rs`)与 gRPC 契约测试(`tests/contract.rs`,使用确定性替身 `MockIme`):能力声明、健康状态转换、按键映射、全表候选、快照递增与失效、部分选词当场上屏、回车上屏原始拼音、Esc/退格取消、多会话独立、空闲会话淘汰(上限 32)、业务错误码、语音/词表 `UNIMPLEMENTED`。
 - 真实 `librime` 集成测试(`tests/real_rime.rs`、`tests/real_rime_cap.rs`,在 Fedora 45 容器里使用最小方案 `tests/data/mini.schema.yaml`):部署、打字、全表与 `max_candidates` 上限、部分选词拆出上屏与剩余拼音重放、退格、回车、Esc、会话独立与重置。
-- 容器构建与编排入口:`Containerfile` 构建 `pinshuo-backend-wanxiang:local`,编排入口(`deploy/`,还没有做)。
+- 容器构建与编排入口:`Containerfile` 构建 `pinshuo-mini-backend-wanxiang`,编排和一键脚本在 [`deploy/`](../../deploy/README.md)。
 
 **没有覆盖**(依赖用户自备的真实万象数据):
 
@@ -34,8 +34,8 @@ backends/wanxiang/tests/run-in-container.sh test
 backends/wanxiang/tests/run-in-container.sh build
 
 # 构建运行时镜像
-podman build -f backends/wanxiang/Containerfile -t pinshuo-backend-wanxiang:local .
-podman run --rm pinshuo-backend-wanxiang:local --help
+podman build -f backends/wanxiang/Containerfile -t pinshuo-mini-backend-wanxiang:local .   # 会下载约 400 MB 的万象数据;--build-arg WANXIANG_DATA=none 跳过
+podman run --rm pinshuo-mini-backend-wanxiang:local --help
 ```
 
 - 基础镜像使用 `registry.fedoraproject.org/fedora:45`(内置 `librime`、`librime-lua`、`librime-octagram`)。可用 `--build-arg BASE_IMAGE=...` 覆盖。
@@ -45,24 +45,21 @@ podman run --rm pinshuo-backend-wanxiang:local --help
 
 `src/rime.rs` 里 librime 的 C 结构体和 `RimeApi` 函数表是手写的(决策 0017)。换了 librime 版本或基础镜像之后,用 C 的 `offsetof`、`sizeof` 在新的 `rime_api.h` 上量一遍,和 `rime::real::layout` 测试里的数比对。在工具链容器里(`run-in-container.sh shell`)写一个临时的 C 文件(不要提交),`#include <rime_api.h>` 和 `<stddef.h>`,对 `RimeTraits`、`RimeCommit`、`RimeContext`、`RimeCandidateListIterator` 打印 `sizeof`,对测试里列出的字段打印 `offsetof(类型, 字段)`,`gcc` 编译运行即可。数不一致就改 Rust 的声明和测试,再跑 `run-in-container.sh test`。
 
-## 准备万象数据
+## 万象数据在镜像里
 
-万象方案数据、语法模型和用户词库在运行时以**可写**方式挂载到容器的 `/var/lib/pinshuo/wanxiang`。**请准备一份专用拷贝,不要直接指向正在使用的桌面 `~/.local/share/fcitx5/rime`**,以免两者同时读写 `*.userdb` 或 `build/` 造成锁冲突或词库互相污染。
+`Containerfile` 在构建时从上游下载万象数据并核对校验和,放进镜像的 `/var/lib/pinshuo/wanxiang-data`(只读用),启动参数 `--shared-data-dir` 默认指向它。不用另外准备数据,`podman run` 起来就能部署方案。
 
-数据目录(默认 `~/.local/share/pinshuo/wanxiang`,可用环境变量 `PINSHUO_WANXIANG_DIR` 覆盖)里需要有:
+| 内容 | 来源 | 固定在 |
+| --- | --- | --- |
+| 方案、词典、Lua 脚本(基础版 `rime-wanxiang-base.zip`) | [amzxyz/rime_wanxiang](https://github.com/amzxyz/rime_wanxiang) 的发布 | `ARG WANXIANG_VERSION`(现在是 `v18.3.0`)和 `WANXIANG_ZIP_SHA256` |
+| 语法模型 `wanxiang-lts-zh-hans.gram`(octagram 用,约 384 MB) | [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 的 `LTS` 发布 | `WANXIANG_GRAM_SHA256` |
 
-- `wanxiang.schema.yaml` 及方案依赖的字典/配置文件
-- `lua/` 目录(万象 Lua 插件)
-- `wanxiang-lts-zh-hans.gram`(octagram 语法模型,如有使用)
-- 你自己的 `*.custom.yaml` 补丁(如有)
-
-建议从现有可用的万象目录复制一份并清理旧部署与用户词库(首次启动容器时会自动重新部署):
-
-```bash
-mkdir -p ~/.local/share/pinshuo/wanxiang
-cp -a ~/.local/share/fcitx5/rime/* ~/.local/share/pinshuo/wanxiang/
-rm -rf ~/.local/share/pinshuo/wanxiang/*.userdb ~/.local/share/pinshuo/wanxiang/build
-```
+- **升级万象**:改 `Containerfile` 里的三个 `ARG`,校验和取自发布页每个文件的 digest(`gh api repos/amzxyz/rime_wanxiang/releases/tags/<版本> --jq '.assets[] | {name, digest}'`)。校验和对不上,构建就失败,不会悄悄换掉数据。`LTS` 是上游滚动的标签,它的文件换了也会让构建失败,这时先看一遍上游改了什么再更新校验和。
+- **许可证**:两处都是 CC-BY-4.0。署名和修改说明在镜像的 `/usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE`。唯一的改动是删掉方案包 `custom/` 里的图片(`*.jpg`)。后端的代码仍是 Apache-2.0,二者各自独立;镜像的 `org.opencontainers.image.licenses` 标签是 `Apache-2.0 AND CC-BY-4.0`。
+- **镜像大小**:数据层放在二进制之前,只改代码时这一层不变,重建和拉取更新都复用它。
+- **不内置**:`--build-arg WANXIANG_DATA=none` 只构建二进制(更快更小),运行时必须挂数据目录。`deploy/compose.yaml` 的本地构建默认这样。
+- **用自己的数据**:把目录只读挂到 `/var/lib/pinshuo/wanxiang-data`,盖住内置的。目录里要有 `<方案>.schema.yaml`、`lua/`、语法模型和你的 `*.custom.yaml` 补丁。**请准备一份专用拷贝,不要直接指向正在使用的桌面 `~/.local/share/fcitx5/rime`**,以免两者同时读写 `*.userdb` 或 `build/` 造成锁冲突或词库互相污染。
+- **用户词库和部署产物**:写在可写的用户目录 `/var/lib/pinshuo/wanxiang`(一个卷)里,不写进数据目录,所以数据目录可以只读。
 
 ## 运行与参数
 
@@ -84,7 +81,7 @@ rm -rf ~/.local/share/pinshuo/wanxiang/*.userdb ~/.local/share/pinshuo/wanxiang/
 
 ## 接入 Gateway 与编排
 
-Gateway 和编排(`deploy/`)还没有做(M3 到 M5)。做好之后,这里写:怎么构建镜像、在 Gateway 配置里登记 `wanxiang`、挂载万象数据目录。
+Gateway 和编排在 [`deploy/`](../../deploy/README.md):一键脚本 `pinshuo-mini.sh` 起两个容器,Gateway 配置里已经登记了 `wanxiang`(`deploy/gateway.example.toml`),数据在镜像里,要换就按上面挂目录。
 mini 的 Gateway 只接一个拼音后端,所以不需要 `pinyin_engines`。
 
 ## 手工冒烟脚本

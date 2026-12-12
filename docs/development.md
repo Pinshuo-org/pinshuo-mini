@@ -58,6 +58,7 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 | `tsf-desktop` | `windows-latest` | 注册 DLL,在桌面会话里端到端测试 | 是(先把 zh-CN 加进语言列表) |
 | `tsf-installer` | `windows-latest` | 静默安装 NSIS 安装包、检查文件和注册表项、静默卸载并确认清理干净 | 是 |
 | `compose-smoke` | Linux 容器 | Gateway 和万象后端两个容器,用 `pinshuo-cli` 走一条完整路径 | 是 |
+| `deploy-script` | Linux 容器 | 一键脚本 `deploy/pinshuo-mini.sh`:`shellcheck`、装前端命令的 `--dry-run`(Fedora、Debian、Ubuntu、Arch、不认识的发行版)、构建镜像(不内置万象数据)、`podman run` 起两个容器(不用 `podman.socket`)、容器里的 `pinshuo-cli` 核对拼音、`down` | 是 |
 
 分支保护只需要要求 `ci-pass`。不在 CI 里的:真实万象数据和真桌面里的打字(M7)、macOS(没有前端)。
 
@@ -69,10 +70,11 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 | --- | --- | --- |
 | [`release-draft-action.yml`](../.github/workflows/release-draft-action.yml) | 推送到 `main`、手动 | 用 `HagiCode-org/hagi-release-drafter` 按 Conventional Commits 起草下一个 `vX.Y.Z` 草稿,只起草不发布。手动运行可填 `version` 指定版本号 |
 | [`release-publish-scheduled.yml`](../.github/workflows/release-publish-scheduled.yml) | 每天太平洋时间 00:00、手动 | 夜间发布:草稿目标提交上的 `ci-pass` 成功,才把最新草稿发布(GitHub 随之创建标签),并启动 `release.yml`;没成功就留着草稿。手动运行可选 `dry_run`(只检查、不发布)和 `ignore_ci_gate`(跳过门禁) |
-| [`release.yml`](../.github/workflows/release.yml) | 夜间发布之后自动、手动(填 `tag`) | 构建 Windows 安装器、fcitx5 和 IBus 的 RPM 与 deb,连同 `SHA256SUMS` 挂到发布上并核对;核对通过后推到包管理器(COPR、AUR、APT 仓库,见 [`packaging/README.md`](../packaging/README.md),缺机密就跳过);不填 `tag` 只构建 |
+| [`release.yml`](../.github/workflows/release.yml) | 夜间发布之后自动、手动(填 `tag`) | 构建 Windows 安装器、fcitx5 和 IBus 的 RPM 与 deb,把一键脚本(`DEFAULT_VERSION` 写成版本号)连同 `SHA256SUMS` 挂到发布上并核对;核对通过后推到包管理器(COPR、AUR、APT 仓库,见 [`packaging/README.md`](../packaging/README.md),缺机密就跳过),并构建 Gateway 和万象后端镜像、用一键脚本在 CI 里起一遍(内置的真实万象数据)、通过才推到 GHCR(`images` 任务,版本号和 `latest` 两个标签);不填 `tag` 只构建 |
 
 - 提交标题要写成 Conventional Commits(`feat(scope): …`、`fix(scope): …`):标题决定版本号和发布说明。标题里带 `skip-release-notes` 的提交不进说明、不升版本。
 - 版本号只取自标签;`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,不要为发布去改。
-- 发布里有 Windows 安装器(`pinshuo-mini-<版本>-windows-x86_64-setup.exe`)、fcitx5 的 RPM(`pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm`,Fedora 45 构建)、deb(`pinshuo-mini-fcitx5_<版本>-1_amd64.deb`,Debian 13 构建)和 `SHA256SUMS`,文件本身都**未签名**(APT 仓库的元数据有签名)。IBus 的 RPM 和 deb(`pinshuo-mini-ibus-<版本>-1.x86_64.rpm`、`pinshuo-mini-ibus_<版本>-1_amd64.deb`)也在发布里;Gateway 镜像还没有进发布。
+- 发布里有 Windows 安装器(`pinshuo-mini-<版本>-windows-x86_64-setup.exe`)、fcitx5 的 RPM(`pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm`,Fedora 45 构建)、deb(`pinshuo-mini-fcitx5_<版本>-1_amd64.deb`,Debian 13 构建)和 `SHA256SUMS`,文件本身都**未签名**(APT 仓库的元数据有签名)。IBus 的 RPM 和 deb(`pinshuo-mini-ibus-<版本>-1.x86_64.rpm`、`pinshuo-mini-ibus_<版本>-1_amd64.deb`)也在发布里,还有一键脚本 `pinshuo-mini.sh`。Gateway 和万象后端镜像不在发布资产里,在 GHCR:`ghcr.io/pinshuo-org/pinshuo-mini-gateway`、`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang`,标签是版本号和 `latest`;后端镜像里有万象数据(CC-BY-4.0,见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。
+- **第一次推镜像之后要做一次手动设置**:GHCR 的包默认是私有的。在组织的 Packages 里把两个包改成公开(镜像带 `org.opencontainers.image.source` 标签,通常会自动关联到本仓库,没有就在包设置里手动关联),否则 `pinshuo-mini.sh install` 拉不下来。公开之前一键命令不可用,README 的手动安装方式仍然可用。
 - 手动发布前先确认:运行 `release-publish-scheduled.yml` 并勾选 `dry_run`,在运行摘要里看草稿、目标提交的 `ci-pass` 和发布说明,没问题再不勾选重跑。
 - 推送到 `main` 之后,发布前检查 `gh release list -R Pinshuo-org/pinshuo-mini`:草稿名不对就用 `gh workflow run release-draft-action.yml -f version=X.Y.Z` 重新起草。

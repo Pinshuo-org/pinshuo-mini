@@ -33,11 +33,35 @@
 
 ## 怎么使用
 
-装好能打字需要两部分:**前端**(输入法,有安装包)和 **Gateway 加万象后端**(目前没有系统包,用容器运行)。只装前端包不能打字。
+### Linux:一条命令装好
 
-### 第一步:起 Gateway 和万象后端
+需要 rootless podman(Fedora 的 `sudo dnf install podman`,Debian/Ubuntu 的 `sudo apt install podman`),不需要 `podman.socket` 和 `podman compose`。
 
-需要 rootless podman 和一份万象方案数据。准备数据、配置和常见问题见 [`deploy/README.md`](deploy/README.md)。数据准备好后:
+```bash
+curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
+```
+
+想先看过再运行:从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini.sh` 和 `SHA256SUMS`,`sha256sum -c --ignore-missing SHA256SUMS` 核对后 `bash pinshuo-mini.sh install`。加 `--dry-run` 只打印会执行的命令,不改任何东西。
+
+它依次做:检查 podman → 拉 Gateway 和万象后端的镜像并启动(**万象数据已经在镜像里**,不用另外准备;第一次启动要部署方案,可能要一两分钟)→ 按你的系统装输入法前端(Fedora 走 COPR,Debian/Ubuntu 走 APT 源,用 `sudo`,每条命令执行前都会打印)→ 把脚本装到 `~/.local/bin/pinshuo-mini`。
+
+- 前端选哪个:本机有 fcitx5 就装 `pinshuo-mini-fcitx5`,否则有 IBus 就装 `pinshuo-mini-ibus`;用 `--frontend fcitx5|ibus|none` 指定。Arch 的包还没有上线,只装后端。
+- 脚本**不会**重启你的输入法。装完后按最后打印的提示,自己重启 fcitx5(`fcitx5 -r`)或 IBus(`ibus restart`),再添加「Pinshuo mini」/「拼说mini」,见 [第三步](#第三步启用输入法并打字)。
+- 之后用 `pinshuo-mini status`、`doctor`(逐项检查并给出处理办法)、`logs wanxiang -f`、`down`、`update`、`autostart on`(登录后自动启动)、`uninstall`。`install --autostart` 一步开启自启动。
+- 想用自己的万象数据(比如带个人 `*.custom.yaml` 补丁):`pinshuo-mini restart --wanxiang-dir 目录 --save`,它会盖住镜像里的数据。
+- 要从源码构建镜像:在仓库里 `deploy/pinshuo-mini.sh build`,再 `deploy/pinshuo-mini.sh install --local`。
+
+详细说明、选项和排查见 [`deploy/README.md`](deploy/README.md)。
+
+### Windows
+
+从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 运行。安装包没有代码签名,系统可能弹出警告。Windows 的用户语言列表里需要有 zh-CN,否则输入法不会加载。Gateway 和万象后端要另外起 TCP 版,见 [`deploy/README.md`](deploy/README.md#tcp-版windows-前端用) 和 [`frontends/tsf/README.md`](frontends/tsf/README.md)。
+
+### 手动安装(不用脚本)
+
+装好能打字需要两部分:**前端**(输入法,有安装包)和 **Gateway 加万象后端**(用容器运行)。只装前端包不能打字。
+
+**第一步:起 Gateway 和万象后端。** 需要 rootless podman。不想用脚本,可以自己拉镜像,或者用 compose(需要 `podman.socket`,还要自己准备一份万象数据,见 [`deploy/README.md`](deploy/README.md)):
 
 ```bash
 podman compose -f deploy/compose.yaml up -d
@@ -45,9 +69,7 @@ podman compose -f deploy/compose.yaml up -d
 
 前端默认连 `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`(Linux)或 `tcp:127.0.0.1:7001`(Windows,见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
 
-### 第二步:装前端
-
-按你的系统和输入法框架选一个包:
+**第二步:装前端。** 按你的系统和输入法框架选一个包:
 
 | 系统 | fcitx5 | IBus |
 | --- | --- | --- |
@@ -62,8 +84,6 @@ curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gp
 echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pinshuo-org.github.io/pinshuo-mini stable main" | sudo tee /etc/apt/sources.list.d/pinshuo.list
 sudo apt update
 ```
-
-**Windows**:从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 运行。安装包没有代码签名,系统可能弹出警告。Windows 的用户语言列表里需要有 zh-CN,否则输入法不会加载。
 
 发行版安装包的更多细节见 [`packaging/README.md`](packaging/README.md)。
 
@@ -83,7 +103,8 @@ sudo apt update
 - fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持。
 - RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测;Arch 的包只在容器里验证过;Windows 只构建了 x86_64。
 - `.rpm`、`.deb` 文件本身未签名,APT 仓库的元数据有签名。
-- Gateway 和万象后端还没有系统包,需要用容器运行。
+- Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
+- 一键脚本和 GHCR 镜像随下一个发布才有:脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的命令只用 `--dry-run` 检查过,没有在 Debian、Ubuntu 上实际运行。
 
 ## 想深入了解
 
@@ -95,4 +116,6 @@ sudo apt update
 
 ## 许可证
 
-Apache-2.0,见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+拼说mini 的代码是 Apache-2.0,见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+
+万象后端镜像里内置的万象拼音数据(方案、词库、Lua 脚本、语法模型)来自 [amzxyz/rime_wanxiang](https://github.com/amzxyz/rime_wanxiang) 和 [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data),按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) 授权,与代码的许可证各自独立。署名在镜像的 `/usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE`;除删掉方案包里的图片外没有改动。

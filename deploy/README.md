@@ -5,11 +5,49 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| [`compose.yaml`](compose.yaml) | 两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
+| [`pinshuo-mini.sh`](pinshuo-mini.sh) | **一键脚本(日常用这个)**:拉镜像、起容器、装前端、诊断、更新、自启动;不需要 `podman.socket` 和 compose,万象数据在镜像里 |
+| [`compose.yaml`](compose.yaml) | 开发和冒烟用的编排:两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
 | [`gateway.example.toml`](gateway.example.toml) | Gateway 配置示例,每个配置项都列出并写了注释。compose 默认挂载它 |
 | [`smoke.sh`](smoke.sh) | 冒烟:起两个容器,用 `pinshuo-cli` 走完一条完整路径,再验证后端停止和恢复 |
 
 Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象后端的镜像在 [`backends/wanxiang/Containerfile`](../backends/wanxiang/Containerfile)。两者都以仓库根为构建上下文。
+
+## 一键脚本(`pinshuo-mini.sh`)
+
+```bash
+curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
+```
+
+发布里的脚本已经把 `DEFAULT_VERSION` 写成发布的版本号,拉的是同一版本的镜像;仓库里的脚本默认拉 `latest`。`--version X.Y.Z` 或 `PINSHUO_VERSION` 指定版本。
+
+| 命令 | 做什么 |
+| --- | --- |
+| `install` | 检查 podman → 拉镜像并启动(等拼音就绪)→ 装前端 → 把脚本装到 `~/.local/bin/pinshuo-mini` → 记下配置。`--frontend fcitx5\|ibus\|none`、`--autostart`、`--dry-run` |
+| `up` / `down` / `restart` | 启动、停止并删除容器(用户词库在卷里,保留)、重启。已经在运行时 `up` 什么也不做 |
+| `status` | 容器状态加 `pinshuo-cli status`;拼音可用时退出码 0 |
+| `doctor` | 逐项检查 podman、socket、容器、Gateway、前端包,失败项给出处理办法 |
+| `logs [gateway\|wanxiang] [选项]` | `podman logs`,选项原样传给它,例如 `logs wanxiang -f` |
+| `update` | 拉新镜像并重建容器。前端用包管理器更新(脚本会提示命令) |
+| `build` | 在仓库里从源码构建镜像,标签 `:local`;再用 `--local` 启动。`PINSHUO_WANXIANG_DATA=none` 不内置万象数据 |
+| `autostart on\|off\|status` | 登录后自动启动:写一个 systemd 用户服务 `pinshuo-mini.service`,启动时运行 `pinshuo-mini up`。socket 目录在 `/run` 下,重启后会消失,所以需要它 |
+| `uninstall [--purge]` | 停容器、去掉自启动、删脚本和配置;`--purge` 还删用户词库卷和镜像。前端包要自己卸(脚本打印命令) |
+
+脚本做的和不做的:
+
+- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
+- **镜像**:`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang` 和 `…/pinshuo-mini-gateway`,标签是版本号(发布时同时打 `latest`)。`PINSHUO_REGISTRY`、`PINSHUO_GATEWAY_IMAGE`、`PINSHUO_WANXIANG_IMAGE` 可以改。
+- **万象数据**:在后端镜像的 `/var/lib/pinshuo/wanxiang-data`(版本、来源、许可证见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。`--wanxiang-dir` 把你的目录只读挂到同一个路径,盖住它;`--schema` 改方案标识。个人 `*.custom.yaml` 补丁放进你自己的数据目录里。
+- **Gateway 配置**:镜像里是 [`gateway.example.toml`](gateway.example.toml);`--gateway-config` 换成自己的文件。
+- **配置**:`install`、`update` 或加了 `--save` 时,把 `--version`、`--wanxiang-dir`、`--schema`、`--gateway-config`、`--local` 记进 `~/.config/pinshuo-mini/config`(只认这几个键),`up`、`restart`、自启动沿用。
+- **sudo 只用在装前端包**:Fedora 是 `dnf copr enable` 加 `dnf install`,Debian、Ubuntu 是加 APT 源加 `apt-get install`。不认识的发行版或 Arch 只装后端并说明原因。
+- **不碰输入法进程**:不重启 fcitx5 或 IBus(在 KDE Wayland 上直接杀掉 fcitx5 会让桌面丢失输入),装好后打印要你自己做的步骤。
+- **不支持**:Windows(用安装包加 [TCP 版](#tcp-版windows-前端用))、非 x86_64 的前端包、root 用户。
+
+镜像第一次启动要部署万象方案(编译词典),一两分钟,`install` 和 `up` 会等到拼音可用。之后的启动很快(部署产物在卷里)。
+
+## compose 编排(开发和冒烟)
+
+下面是 `compose.yaml` 的用法。它需要 `podman.socket`,而且挂载你自己准备的万象数据目录;本地构建的镜像默认不内置万象数据(`PINSHUO_WANXIANG_BUNDLE=bundled` 才内置)。
 
 ## 前置条件
 
@@ -37,7 +75,9 @@ Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象�
 
 mini 不会写到完整版的 socket 或镜像标签上。自己设 `PINSHUO_RUN_DIR` 指向完整版目录是错误的,别这样做。
 
-## 准备万象数据
+## 准备万象数据(只有 compose 要)
+
+用一键脚本不用做这一步:发布的镜像里有万象数据。用 compose 时才要自己准备。
 
 万象方案数据(方案文件、词典、`lua/`、语法模型)是一份只读的共享数据,挂到后端的 `/var/lib/pinshuo/wanxiang-data`。
 librime 的部署产物 `build/` 和用户词库写在具名卷 `wanxiang-user`(挂到 `/var/lib/pinshuo/wanxiang`)里,不写进数据目录。

@@ -10,7 +10,7 @@
 - `backends/wanxiang/`:万象拼音后端,用 librime 驱动万象方案。
 - `frontends/core/`:框架无关的前端核心。`frontends/ibus/`(纯 Rust)、`frontends/fcitx5/`(Rust cdylib 加 C++ 薄壳)是 Linux 前端。`frontends/tsf/` 是 Windows 前端,是独立的 Cargo 工作区,不在根工作区里。
 - `tools/pinshuo-cli/`:测试和冒烟用的命令行客户端,不是产品前端。
-- `deploy/`:compose 编排、示例配置和 `smoke.sh`。
+- `deploy/`:一键脚本 `pinshuo-mini.sh`(用户日常用它)、compose 编排(开发和冒烟)、示例配置和 `smoke.sh`。
 - `packaging/`:COPR、AUR、APT、deb 打包。
 - `.github/workflows/`:GitHub 上的 CI 和发布。`.gitea/workflows/sync-main.yml` 把 `main` 同步到 GitHub。
 
@@ -41,10 +41,14 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 - 版本号只取自标签。`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,为发布去改它们是错的。
 - `Cargo.lock` 随仓库提交。依赖版本集中在根 `Cargo.toml` 的 `[workspace.dependencies]`。
 - 改了 `protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md` 或 `deploy/compose.yaml` 之一,同步更新 `docs/architecture.md`。它的"依据"一节列出了这些来源。
+- 一键脚本 `deploy/pinshuo-mini.sh` 用 `podman run`,不依赖 `podman.socket`。它的容器参数要和 `deploy/compose.yaml` 保持一致(改一边就同步另一边);`DEFAULT_VERSION` 那一行带 `# release-stamp` 标记,发布时由 `release.yml` 的 `deploy-script` 任务替换,不要手动改成版本号,也不要改掉这个标记。脚本不重启 fcitx5 或 IBus,不要加这个动作。提交前跑 `shellcheck deploy/pinshuo-mini.sh`。
+- 万象数据在后端镜像里(`backends/wanxiang/Containerfile` 的 `WANXIANG_VERSION`、`WANXIANG_ZIP_SHA256`、`WANXIANG_GRAM_SHA256`)。升级时三个一起改,校验和取自上游发布的 digest;许可证是 CC-BY-4.0,署名文件在镜像里,不要去掉。
 - 容器的 Fedora 软件源缓存由 Containerfile 的 `FEDORA_CACHE` 控制:默认 `auto`,连得上 NAS 才启用;`--build-arg FEDORA_CACHE=off` 关闭。相关行带有 `# package-cache: nas-fedora` 标记,便于检索。
 
 ## 陷阱
 
+- 后端镜像默认会下载约 400 MB 的万象数据。只想验证代码、不要数据时加 `--build-arg WANXIANG_DATA=none`(compose 的本地构建默认就是这样)。
+- GHCR 的包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。
 - `target/`、`frontends/tsf/target/`、`frontends/tsf/dist/`、`packaging/dist/` 是构建产物,已被忽略,不要提交。
 - `frontends/tsf` 的容器测试会 `cargo fetch`(读写挂载,可能更新 `Cargo.lock`)。提交前检查 `Cargo.lock` 的差异。
 - 中转库(Gitea)不跑 CI。工作流都带 `github.server_url == 'https://github.com'` 判断。
