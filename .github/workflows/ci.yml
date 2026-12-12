@@ -331,11 +331,51 @@ jobs:
       - name: 冒烟(同样五步,TCP:宿主回环端口)
         run: PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh
 
+  # 一键脚本(deploy/pinshuo-mini.sh):不需要 podman.socket 和 podman compose。镜像在本机构建(不内置万象数据,挂测试方案),
+  # 脚本起两个容器,用容器里的 pinshuo-cli 核对拼音可用。装前端的命令用 --dry-run 检查(CI 里不装系统包)。
+  deploy-script:
+    name: one-script deploy (podman run, no compose)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: 语法和 shellcheck
+        run: |
+          bash -n deploy/pinshuo-mini.sh
+          shellcheck deploy/pinshuo-mini.sh
+      - name: 前端安装命令(dry-run,Fedora、Debian、Arch、不认识的发行版)
+        run: |
+          set -euo pipefail
+          export PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" PINSHUO_BIN_DIR="$RUNNER_TEMP/bin"
+          for os in fedora debian ubuntu arch alpine; do
+            printf 'ID=%s\n' "$os" >"$RUNNER_TEMP/os-release-$os"
+            echo "=== $os"
+            PINSHUO_OS_RELEASE="$RUNNER_TEMP/os-release-$os" deploy/pinshuo-mini.sh install --dry-run --frontend fcitx5 --autostart
+          done
+          PINSHUO_OS_RELEASE="$RUNNER_TEMP/os-release-fedora" deploy/pinshuo-mini.sh install --dry-run --frontend fcitx5 | grep -F "dnf -y install pinshuo-mini-fcitx5"
+          PINSHUO_OS_RELEASE="$RUNNER_TEMP/os-release-debian" deploy/pinshuo-mini.sh install --dry-run --frontend ibus | grep -F "apt-get install -y pinshuo-mini-ibus"
+      - name: 构建镜像(不内置万象数据)
+        run: PINSHUO_WANXIANG_DATA=none deploy/pinshuo-mini.sh build
+      - name: 起容器并核对(测试方案)
+        run: |
+          set -euo pipefail
+          export PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg"
+          args=(--local --wanxiang-dir "$PWD/backends/wanxiang/tests/data" --schema mini)
+          deploy/pinshuo-mini.sh up "${args[@]}"
+          deploy/pinshuo-mini.sh status "${args[@]}"
+          out=$(podman exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock type ni)
+          echo "$out"
+          grep -q '你' <<<"$out"
+          deploy/pinshuo-mini.sh down "${args[@]}"
+          ! podman container exists pinshuo-mini-gateway
+
   # 分支保护只要求这一项。允许失败的任务不在这里。
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke]
+    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script]
     runs-on: ubuntu-24.04
     steps:
       - name: 检查必须通过的任务

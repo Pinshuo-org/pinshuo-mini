@@ -10,8 +10,9 @@
 #   pinshuo-mini-fcitx5_<版本>-1_amd64.deb         fcitx5 前端的 deb(Debian 13 容器里构建,装、卸一遍),版本取自标签。没有签名;APT 仓库里的才有仓库签名。
 #   pinshuo-mini-ibus_<版本>-1_amd64.deb           IBus 前端的 deb,和上面的 deb 在同一个容器里构建、检查。
 #   pinshuo-mini-ibus-<版本>-1.x86_64.rpm          IBus 前端的 RPM(packaging/rpm 的 spec,Fedora 45 容器里构建、检查、装、卸;fcitx5 的 RPM 用上面 CMake 打的那份)。
-#   SHA256SUMS                                     所有安装包的校验和
-# 不在发布里:Gateway 镜像。
+#   pinshuo-mini.sh                                一键部署脚本(deploy/pinshuo-mini.sh,DEFAULT_VERSION 写成发布的版本号)
+#   SHA256SUMS                                     所有安装包和脚本的校验和
+# 不在发布里,但发布之后会推到 GHCR:Gateway 和万象后端镜像(见下面的 images 任务;后端镜像里带万象数据)。
 #
 # 发布之后(verify 通过之后)推到包管理器,三个任务各自在缺少配置时跳过,不让整个发布失败:
 #   copr       让 Fedora COPR 从标签构建 RPM         需要机密 COPR_CONFIG(copr-cli 的配置文件内容),变量 COPR_PROJECT(owner/project)
@@ -210,10 +211,44 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # 汇总三个构建的产物,生成校验和,挂到发布上。不带 tag 时只做汇总,产物留作工作流产物。
+  deploy-script:
+    name: deploy script
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      # 脚本里的 DEFAULT_VERSION 写成发布的版本号,这样 curl 下载的脚本拉的是同一版本的镜像,不是 latest。
+      - name: 写入版本号并检查
+        run: |
+          set -euo pipefail
+          bash -n deploy/pinshuo-mini.sh
+          shellcheck deploy/pinshuo-mini.sh
+          mkdir -p assets
+          sed -E "s/^DEFAULT_VERSION=\"[^\"]*\"( # release-stamp.*)\$/DEFAULT_VERSION=\"${VERSION}\"\1/" deploy/pinshuo-mini.sh >assets/pinshuo-mini.sh
+          chmod 0755 assets/pinshuo-mini.sh
+          grep -q "^DEFAULT_VERSION=\"${VERSION}\" # release-stamp" assets/pinshuo-mini.sh \
+            || { echo "::error::DEFAULT_VERSION was not stamped"; exit 1; }
+          bash assets/pinshuo-mini.sh version --dry-run | head -3
+          ls -l assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-script
+          path: assets/*
+          retention-days: 7
+          if-no-files-found: error
+
+  # 汇总各个构建的产物,生成校验和,挂到发布上。不带 tag 时只做汇总,产物留作工作流产物。
   attach:
     name: checksums and attach
-    needs: [prepare, windows-installer, fcitx5-rpm, ibus-rpm, deb]
+    needs: [prepare, windows-installer, fcitx5-rpm, ibus-rpm, deb, deploy-script]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -229,7 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          sha256sum -- *.exe *.rpm *.deb >SHA256SUMS
+          sha256sum -- *.exe *.rpm *.deb pinshuo-mini.sh >SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -264,7 +299,7 @@ jobs:
           names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           echo "$names"
           missing=0
-          for want in "pinshuo-mini-${VERSION}-windows-x86_64-setup.exe" SHA256SUMS; do
+          for want in "pinshuo-mini-${VERSION}-windows-x86_64-setup.exe" pinshuo-mini.sh SHA256SUMS; do
             grep -qxF "$want" <<<"$names" || { echo "::error::Release $TAG is missing: $want"; missing=1; }
           done
           ver_re="${VERSION//./[.]}"
@@ -278,10 +313,69 @@ jobs:
             || { echo "::error::Release $TAG is missing the IBus RPM for ${VERSION}"; missing=1; }
           [ "$missing" = 0 ]
           # 校验和要和发布上的安装包对得上。
-          mkdir -p dl && gh release download "$TAG" --dir dl --pattern '*setup.exe' --pattern '*.rpm' --pattern '*.deb' --pattern SHA256SUMS --clobber
+          mkdir -p dl && gh release download "$TAG" --dir dl --pattern '*setup.exe' --pattern '*.rpm' --pattern '*.deb' --pattern pinshuo-mini.sh --pattern SHA256SUMS --clobber
           (cd dl && sha256sum -c SHA256SUMS)
 
   # ---- 推到包管理器(发布核对通过之后)。缺少机密或变量时只打一条通知,不让发布失败。 ----
+
+  # 把 Gateway 和万象后端镜像推到 GHCR(发布核对通过之后)。后端镜像里有万象数据(CC-BY-4.0,署名在镜像的
+  # /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE)。推之前先用发布的一键脚本起这两个镜像并核对拼音可用,
+  # 这也是用真实万象数据在 CI 里走一遍:不通过就不推。
+  # 第一次推送会创建私有的包:在组织的 Packages 设置里把两个包改成公开,并关联到本仓库(镜像带 source 标签,通常自动关联)。
+  images:
+    name: publish container images (ghcr.io)
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+      - name: 构建镜像
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "REGISTRY=ghcr.io/${owner}" >>"$GITHUB_ENV"
+          src="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          podman build -f backends/wanxiang/Containerfile \
+            --label "org.opencontainers.image.source=${src}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.licenses=Apache-2.0 AND CC-BY-4.0" \
+            -t "ghcr.io/${owner}/pinshuo-mini-backend-wanxiang:${VERSION}" .
+          podman build -f gateway/Containerfile \
+            --label "org.opencontainers.image.source=${src}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            -t "ghcr.io/${owner}/pinshuo-mini-gateway:${VERSION}" .
+          podman images
+      # 脚本按 PINSHUO_REGISTRY 和 PINSHUO_VERSION 找镜像;本机已有同名镜像,所以不会去拉。
+      - name: 冒烟(一键脚本,内置的真实万象数据)
+        run: |
+          set -euo pipefail
+          export PINSHUO_REGISTRY="$REGISTRY" PINSHUO_VERSION="$VERSION" PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run"
+          deploy/pinshuo-mini.sh up
+          deploy/pinshuo-mini.sh status
+          podman exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock type ni
+          deploy/pinshuo-mini.sh down
+      - name: 登录并推送
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for name in pinshuo-mini-backend-wanxiang pinshuo-mini-gateway; do
+            podman push "${REGISTRY}/${name}:${VERSION}"
+            podman tag "${REGISTRY}/${name}:${VERSION}" "${REGISTRY}/${name}:latest"
+            podman push "${REGISTRY}/${name}:latest"
+          done
 
   copr:
     name: trigger the COPR build
