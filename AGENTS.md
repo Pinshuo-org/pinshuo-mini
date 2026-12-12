@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给 agent 的指南。人读的概述见 [README.md](README.md),组件关系和一次打字的调用过程见 [docs/architecture.md](docs/architecture.md)。
+给 agent 的指南。人读的产品介绍和安装见 [README.md](README.md),范围、进度、CI 和发布见 [docs/development.md](docs/development.md),组件关系和一次打字的调用过程见 [docs/architecture.md](docs/architecture.md)。
 
 ## 目录
 
