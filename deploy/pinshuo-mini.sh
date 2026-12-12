@@ -200,11 +200,12 @@ have_images() {
 
 cmd_build() {
   need_podman
-  [ -n "$SELF" ] && [ -f "$SELF" ] || die "build 要从仓库里的 deploy/pinshuo-mini.sh 运行。"
+  if [ -z "$SELF" ] || [ ! -f "$SELF" ]; then die "build 要从仓库里的 deploy/pinshuo-mini.sh 运行。"; fi
   local repo
   repo=$(cd -- "$(dirname -- "$SELF")/.." && pwd)
-  [ -f "$repo/gateway/Containerfile" ] && [ -f "$repo/backends/wanxiang/Containerfile" ] \
-    || die "$repo 不是拼说mini 的仓库根。"
+  if [ ! -f "$repo/gateway/Containerfile" ] || [ ! -f "$repo/backends/wanxiang/Containerfile" ]; then
+    die "$repo 不是拼说mini 的仓库根。"
+  fi
   local data="${PINSHUO_WANXIANG_DATA:-bundled}"
   step "构建镜像(万象数据: $data)"
   act podman build -f "$repo/backends/wanxiang/Containerfile" --build-arg "WANXIANG_DATA=$data" -t "$BACKEND_IMAGE_NAME:local" "$repo"
@@ -640,7 +641,7 @@ cmd_doctor() {
 
   echo "其他"
   cmd_autostart status | sed 's/^/  /'
-  [ "$DOCTOR_FAIL" = 0 ] && echo "一切正常。" || echo "有 $DOCTOR_FAIL 类问题,按上面的提示处理。"
+  if [ "$DOCTOR_FAIL" = 0 ]; then echo "一切正常。"; else echo "有问题,按上面的提示处理。"; fi
   return "$DOCTOR_FAIL"
 }
 
