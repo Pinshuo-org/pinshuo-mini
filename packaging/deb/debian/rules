@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+include /usr/share/dpkg/architecture.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake+ninja --sourcedirectory=frontends/fcitx5
+
+override_dh_auto_configure:
+	@command -v cargo >/dev/null || { echo "cargo not found: install a stable Rust toolchain (rustup) first" >&2; exit 1; }
+	# 版本号只影响 CMake 里的 RPM 打包,对 deb 没有影响;cargo 步骤带 --locked。
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DPINSHUO_BUILD_TESTS=OFF -DPINSHUO_TEST_HOOKS=OFF
+
+# 没有测试程序可跑(测试在 CI 的容器里做)。
+override_dh_auto_test:
+
+# 插件库靠 RUNPATH $ORIGIN 找同目录的核心库,两个库在同一个包里:告诉 shlibdeps 去包的目录里找,免得报"找不到库"。
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(CURDIR)/debian/pinshuo-mini-fcitx5/usr/lib/$(DEB_HOST_MULTIARCH)/fcitx5

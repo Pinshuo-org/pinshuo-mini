@@ -1,0 +1,81 @@
+# 发行版打包(`packaging/`)
+
+把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)发布到 Linux 的包管理器。三条通道,都只含 fcitx5 前端:Gateway 和万象后端目前靠容器运行(见 [`deploy/`](../deploy/README.md)),没有打成系统包。
+
+| 通道 | 用户 | 文件 | 谁触发 |
+| --- | --- | --- | --- |
+| Fedora COPR | Fedora | [`rpm/pinshuo-mini-fcitx5.spec`](rpm/pinshuo-mini-fcitx5.spec)、[`../.copr/Makefile`](../.copr/Makefile)、[`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | 发布后 `release.yml` 的 `copr` 任务 |
+| Arch AUR | Arch、Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD)(发布版)、[`arch/PKGBUILD-git`](arch/PKGBUILD-git)(跟 main) | 发布后 `release.yml` 的 `aur` 任务(只更新发布版) |
+| APT 仓库 | Debian 13+、Ubuntu 25.04+ | [`deb/debian/`](deb/debian)、[`deb/build-deb.sh`](deb/build-deb.sh)、[`apt/build-repo.sh`](apt/build-repo.sh) | 发布时 `fcitx5-deb` 构建,之后 `apt-repo` 任务重建并签名仓库 |
+
+版本号一律取自发布标签 `vX.Y.Z`,`Cargo.toml` 和 CMake 里的 `0.1.0` 只是占位,不要为发布去改。
+
+## 用户怎么装
+
+```bash
+# Fedora(COPR)
+sudo dnf copr enable <COPR 账号>/<项目名>
+sudo dnf install pinshuo-mini-fcitx5
+
+# Arch(AUR)
+yay -S pinshuo-mini-fcitx5          # 或 pinshuo-mini-fcitx5-git
+
+# Debian 13+ / Ubuntu 25.04+(APT 仓库,网址以实际的 Pages 地址为准,见 index.html)
+curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pinshuo-org.github.io/pinshuo-mini stable main" | sudo tee /etc/apt/sources.list.d/pinshuo.list
+sudo apt update && sudo apt install pinshuo-mini-fcitx5
+```
+
+装好后重启 fcitx5(`fcitx5 -r`),在 fcitx5 配置里把「Pinshuo mini」加进输入法列表,并让 Gateway 运行起来(见 [`frontends/fcitx5/README.md`](../frontends/fcitx5/README.md))。
+
+## 一次性的准备(需要账号和密钥,没有它们对应的任务会跳过)
+
+这些是在仓库之外做的事,代码不能替你做。
+
+### COPR
+
+1. 在 <https://copr.fedorainfracloud.org> 用 Fedora 账号登录,新建项目(例如 `pinshuo/pinshuo-mini`),Chroots 选 Fedora rawhide、当前和上一个 Fedora 版本的 x86_64(aarch64 按需)。
+2. 项目设置 → "Integrations"/构建依赖:**SRPM 构建依赖**里加 `git cargo rust tar xz rpm-build`(`make_srpm` 这一步要联网做 `cargo vendor`;之后的 rpm 构建没有网络,依赖从 vendor 包来)。
+3. 在 <https://copr.fedorainfracloud.org/api/> 取 API 配置,把整份文件内容存为仓库机密 `COPR_CONFIG`,把 `owner/project` 存为仓库变量 `COPR_PROJECT`。
+4. 也可以不用 `release.yml`,在 COPR 里加一个指向本仓库的 SCM 包(Type `git`、Build method `make_srpm`、spec 路径 `packaging/rpm/pinshuo-mini-fcitx5.spec`),再用它的 webhook 在推送时自动构建;这样得到的是快照版本(发布号 `1.<提交数>.git<哈希>`)。
+
+### AUR
+
+1. 注册 <https://aur.archlinux.org> 账号,把一把 SSH 公钥加到账号里。
+2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用 `publish-aur.sh` 不带 `--push` 生成的)和 `.SRCINFO`,提交、推送。`-git` 包同理(把 `PKGBUILD-git` 改名为 `PKGBUILD`),它不需要每个版本更新。
+3. 把私钥存为仓库机密 `AUR_SSH_PRIVATE_KEY`。之后每次发布由 `release.yml` 更新。
+
+### APT 仓库
+
+1. 生成一把专用的签名密钥(不要用个人密钥),建议无口令或把口令放进机密:
+
+   ```bash
+   gpg --batch --passphrase '' --quick-generate-key 'Pinshuo APT <noreply@pinshuo.hagicode.com>' rsa4096 sign never
+   gpg --armor --export-secret-keys <指纹>      # 存为仓库机密 APT_GPG_PRIVATE_KEY
+   ```
+
+   有口令时另存为 `APT_GPG_PASSPHRASE`。公钥由 `build-repo.sh` 一并发布(`pinshuo-archive-keyring.gpg`),换密钥会让所有用户重新导入,所以密钥要长期保管。
+2. 仓库设置 → Pages → Source 选 **GitHub Actions**。
+3. 仓库网址默认是 `https://pinshuo-org.github.io/pinshuo-mini`;要换成自己的域名,改 `release.yml` 的 `--base-url`(只影响首页的安装说明)并在 Pages 里设自定义域名。
+
+## 在本机验证(只需要 podman,构建要联网)
+
+```bash
+packaging/rpm/build-rpm.sh --version 0.1.0     # Fedora 45 容器,rpm 构建步骤无网络,检查文件清单、装、卸
+packaging/arch/test-in-container.sh release    # Arch 容器:makepkg、namcap、装、卸(git:试 PKGBUILD-git)
+packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 容器:dpkg-buildpackage、检查、装、卸
+packaging/apt/test-in-container.sh             # 用上一步的 deb 建仓库,并在干净容器里按说明 apt install;未知密钥的仓库必须被拒绝
+packaging/arch/publish-aur.sh --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz   # 不带 --push:只生成 PKGBUILD 和 .SRCINFO
+```
+
+产物都在 `packaging/dist/`(已被 `.gitignore` 忽略)。
+
+## 已知限制
+
+- **只有 fcitx5 前端。** Gateway 和万象后端没有系统包,所以只装这个包不能打字:还要按 `deploy/` 起容器。要让用户一条命令装好,需要把 Gateway(纯 Rust)和后端(要 librime、万象数据)也打成包并配 systemd 用户服务,这是单独的一项工作。
+- **进不了发行版官方仓库。** 构建靠 `cargo vendor` 或联网下载依赖,协议 crate 的 `build.rs` 用 `protoc-bin-vendored` 自带的 `protoc` 二进制;Fedora、Debian 的官方仓库要求用发行版自己的 Rust crate 和系统 `protoc`。COPR、AUR 和自建 APT 不受这些限制。
+- 万象词库的再分发许可没有核对过;包里不含词库(词库在后端容器里)。
+- **fcitx5 要 5.1.9 以上**(源码用到的接口,CMake 会检查):Ubuntu 24.04 LTS 只有 5.1.7,编不过也装不上,所以 deb 不支持它。deb 在 Debian 13 上构建和测试;Ubuntu 25.04+ 没有实测,arm64 没有构建。
+- RPM 只在 Fedora 45 上构建和测试;COPR 上的 Fedora rawhide、其他版本和 EPEL 没有实测。
+- 包没有嵌入签名:rpm 和 deb 文件本身未签名(APT 仓库的元数据有签名,COPR 由它自己的密钥签名,AUR 靠校验和)。
+- 没有在真实桌面会话里打过字,和 `frontends/fcitx5/README.md` 里写的一样。

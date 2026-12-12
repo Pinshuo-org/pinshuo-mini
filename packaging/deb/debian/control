@@ -1,0 +1,25 @@
+Source: pinshuo-mini-fcitx5
+Section: utils
+Priority: optional
+Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
+# Rust 工具链(cargo)不在这里列:发行版自带的版本偏旧,构建用 rustup 装的稳定版(debian/rules 会检查 cargo 在不在)。
+# fcitx5 要 5.1.9 以上(源码用到的接口);Debian 13 是 5.1.12。
+Build-Depends: debhelper-compat (= 13),
+               cmake,
+               ninja-build,
+               g++,
+               pkg-config,
+               libfcitx5core-dev (>= 5.1.9),
+Standards-Version: 4.7.0
+Homepage: https://github.com/Pinshuo-org/pinshuo-mini
+Rules-Requires-Root: no
+
+Package: pinshuo-mini-fcitx5
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, fcitx5
+Description: Pinshuo mini pinyin input method for fcitx5
+ Pinshuo mini pinyin input method for fcitx5. It talks to the Pinshuo mini
+ Gateway; candidates are shown in fcitx5's own candidate window.
+ .
+ This package contains only the fcitx5 frontend. The Gateway and the pinyin
+ backend run separately (see deploy/ in the source repository).

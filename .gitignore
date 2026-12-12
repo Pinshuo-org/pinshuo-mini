@@ -4,3 +4,4 @@ runtime/
 *.sock
 .env
 credentials.env
+packaging/dist/

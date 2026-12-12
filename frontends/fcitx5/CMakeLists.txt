@@ -20,7 +20,8 @@ option(PINSHUO_BUILD_TESTS "Build the test harnesses (and the fake Gateway they 
 option(PINSHUO_TEST_HOOKS "Build the core with the test-hooks feature (needed by shell-harness)" ${PINSHUO_BUILD_TESTS})
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(FCITX5CORE REQUIRED IMPORTED_TARGET Fcitx5Core)
+# 壳用到 CommonCandidateList::setCursorIndex 和 EventDispatcher::scheduleWithContext,最早在 fcitx5 5.1.9 里有;更老的版本编不过。
+pkg_check_modules(FCITX5CORE REQUIRED IMPORTED_TARGET Fcitx5Core>=5.1.9)
 find_program(CARGO cargo REQUIRED)
 
 # ---- Rust 核心:libpinshuo_mini_fcitx5_core.so(以及测试用的假 Gateway)----

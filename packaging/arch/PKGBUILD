@@ -1,0 +1,40 @@
+# Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
+# 拼说mini 的 fcitx5 前端,发布版(AUR 包 pinshuo-mini-fcitx5)。
+# 跟 main 走的版本见 PKGBUILD-git(AUR 包 pinshuo-mini-fcitx5-git)。
+# 发布时:pkgver 改成新标签的版本、pkgrel 归 1、运行 updpkgsums、再 makepkg --printsrcinfo > .SRCINFO。
+pkgname=pinshuo-mini-fcitx5
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Pinshuo mini pinyin input method for fcitx5 (frontend only; needs the Pinshuo mini Gateway)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Pinshuo-org/pinshuo-mini'
+license=('Apache-2.0')
+depends=('fcitx5>=5.1.9' 'hicolor-icon-theme')
+makedepends=('cargo' 'cmake' 'ninja' 'pkgconf')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "pinshuo-mini-$pkgver"
+  # 依赖由 Cargo.lock 决定;只在这一步联网,build 里离线。
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "pinshuo-mini-$pkgver"
+  export CARGO_NET_OFFLINE=true
+  # cargo 步骤在 CMake 里(--locked);不带测试程序和测试钩子。
+  cmake -S frontends/fcitx5 -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DPINSHUO_BUILD_TESTS=OFF \
+    -DPINSHUO_TEST_HOOKS=OFF \
+    -DPINSHUO_RELEASE_VERSION="$pkgver"
+  cmake --build build
+}
+
+package() {
+  cd "pinshuo-mini-$pkgver"
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 NOTICE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

@@ -1,0 +1,48 @@
+# Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
+# 拼说mini 的 fcitx5 前端,跟 main 走(AUR 包 pinshuo-mini-fcitx5-git)。
+# 上传到 AUR 时把这个文件改名为 PKGBUILD。
+pkgname=pinshuo-mini-fcitx5-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Pinshuo mini pinyin input method for fcitx5 (frontend only; needs the Pinshuo mini Gateway), git version'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Pinshuo-org/pinshuo-mini'
+license=('Apache-2.0')
+depends=('fcitx5>=5.1.9' 'hicolor-icon-theme')
+makedepends=('cargo' 'cmake' 'git' 'ninja' 'pkgconf')
+provides=('pinshuo-mini-fcitx5')
+conflicts=('pinshuo-mini-fcitx5')
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd pinshuo-mini
+  # 最近的标签 vX.Y.Z 加上之后的提交数和哈希;还没有标签时用 0.1.0 加总提交数。
+  if tag=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null); then
+    git describe --tags --match 'v[0-9]*' --long | sed -E 's/^v//; s/-([0-9]+)-g/.r\1.g/'
+  else
+    printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  fi
+}
+
+prepare() {
+  cd pinshuo-mini
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd pinshuo-mini
+  export CARGO_NET_OFFLINE=true
+  cmake -S frontends/fcitx5 -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DPINSHUO_BUILD_TESTS=OFF \
+    -DPINSHUO_TEST_HOOKS=OFF
+  cmake --build build
+}
+
+package() {
+  cd pinshuo-mini
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 NOTICE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

@@ -7,8 +7,15 @@
 # 资产:
 #   pinshuo-mini-<版本>-windows-x86_64-setup.exe   Windows NSIS 安装器,在 Linux 容器里交叉编译,版本取自标签。目前没有代码签名。
 #   pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm        fcitx5 前端的 RPM(Fedora 45 容器里构建,并在干净系统里装、测、卸一遍),版本取自标签。没有签名。
+#   pinshuo-mini-fcitx5_<版本>-1_amd64.deb         fcitx5 前端的 deb(Debian 13 容器里构建,装、卸一遍),版本取自标签。没有签名;APT 仓库里的才有仓库签名。
 #   SHA256SUMS                                     所有安装包的校验和
 # 不在发布里:IBus、Gateway 镜像。
+#
+# 发布之后(verify 通过之后)推到包管理器,三个任务各自在缺少配置时跳过,不让整个发布失败:
+#   copr       让 Fedora COPR 从标签构建 RPM         需要机密 COPR_CONFIG(copr-cli 的配置文件内容),变量 COPR_PROJECT(owner/project)
+#   aur        更新 AUR 包 pinshuo-mini-fcitx5       需要机密 AUR_SSH_PRIVATE_KEY
+#   apt-repo   重建并签名 APT 仓库,发布到 GitHub Pages  需要机密 APT_GPG_PRIVATE_KEY(可选 APT_GPG_PASSPHRASE),并在仓库设置里把 Pages 的来源设为 GitHub Actions
+# 一次性的准备见 packaging/README.md。
 #
 # 版本号:一律取自标签。Cargo.toml 和 CMake 里的 0.1.0 只是占位,不要为了发布去改。
 # 测试不在这里重跑:发布前由 release-publish-scheduled.yml 检查 ci-pass,这里只构建和核对。
@@ -130,10 +137,44 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # 汇总两个构建的产物,生成校验和,挂到发布上。不带 tag 时只做汇总,产物留作工作流产物。
+  fcitx5-deb:
+    name: fcitx5 deb (Debian 13)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+      # 在 Debian 13 容器里构建 deb、检查文件清单和依赖、装进干净系统再卸载(packaging/deb/build-deb.sh)。
+      - name: 构建并检查 deb
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: packaging/deb/build-deb.sh --version "${VERSION/-dev/}"
+      - name: 整理资产
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          shopt -s nullglob
+          debs=(packaging/dist/deb/pinshuo-mini-fcitx5_*.deb)
+          [ "${#debs[@]}" = 1 ] || { echo "::error::Expected exactly one deb, found ${#debs[@]}"; exit 1; }
+          cp "${debs[0]}" assets/
+          ls -l assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-fcitx5-deb
+          path: assets/*
+          retention-days: 7
+          if-no-files-found: error
+
+  # 汇总三个构建的产物,生成校验和,挂到发布上。不带 tag 时只做汇总,产物留作工作流产物。
   attach:
     name: checksums and attach
-    needs: [prepare, windows-installer, fcitx5-rpm]
+    needs: [prepare, windows-installer, fcitx5-rpm, fcitx5-deb]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -149,7 +190,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          sha256sum -- *.exe *.rpm >SHA256SUMS
+          sha256sum -- *.exe *.rpm *.deb >SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -190,7 +231,140 @@ jobs:
           ver_re="${VERSION//./[.]}"
           grep -qE "^pinshuo-mini-fcitx5-${ver_re}-[0-9]+[.]x86_64[.]rpm$" <<<"$names" \
             || { echo "::error::Release $TAG is missing the fcitx5 RPM for ${VERSION}"; missing=1; }
+          grep -qE "^pinshuo-mini-fcitx5_${ver_re}-[0-9]+_amd64[.]deb$" <<<"$names" \
+            || { echo "::error::Release $TAG is missing the fcitx5 deb for ${VERSION}"; missing=1; }
           [ "$missing" = 0 ]
           # 校验和要和发布上的安装包对得上。
-          mkdir -p dl && gh release download "$TAG" --dir dl --pattern '*setup.exe' --pattern '*.rpm' --pattern SHA256SUMS --clobber
+          mkdir -p dl && gh release download "$TAG" --dir dl --pattern '*setup.exe' --pattern '*.rpm' --pattern '*.deb' --pattern SHA256SUMS --clobber
           (cd dl && sha256sum -c SHA256SUMS)
+
+  # ---- 推到包管理器(发布核对通过之后)。缺少机密或变量时只打一条通知,不让发布失败。 ----
+
+  copr:
+    name: trigger the COPR build
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      COPR_PROJECT: ${{ vars.COPR_PROJECT }}
+    steps:
+      # COPR 克隆仓库,在标签上用 .copr/Makefile 做源码 RPM(packaging/rpm/copr-srpm.sh),再按 spec 构建;结果等到出来,失败就让任务失败。
+      - name: 提交标签的构建
+        run: |
+          set -euo pipefail
+          if [ -z "$COPR_CONFIG" ] || [ -z "$COPR_PROJECT" ]; then
+            echo "::notice::COPR_CONFIG or COPR_PROJECT is not set; skipping the COPR build (see packaging/README.md)."
+            exit 0
+          fi
+          mkdir -p ~/.config
+          umask 077
+          printf '%s\n' "$COPR_CONFIG" >~/.config/copr
+          pipx install copr-cli >/dev/null
+          copr-cli buildscm --clone-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" --commit "$TAG" \
+            --type git --method make_srpm --spec packaging/rpm/pinshuo-mini-fcitx5.spec "$COPR_PROJECT"
+
+  aur:
+    name: update the AUR package
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+        with:
+          free-disk: "false"
+      - name: 更新 AUR
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "::notice::AUR_SSH_PRIVATE_KEY is not set; skipping the AUR update (see packaging/README.md)."
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/aur_key"
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" >"$key"
+          packaging/arch/publish-aur.sh --version "$VERSION" --ssh-key "$key" --push
+
+  apt-repo:
+    name: publish the APT repository
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+      APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - name: 检查配置
+        id: cfg
+        run: |
+          if [ -z "$APT_GPG_PRIVATE_KEY" ]; then
+            echo "::notice::APT_GPG_PRIVATE_KEY is not set; skipping the APT repository (see packaging/README.md)."
+            echo "enabled=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+          fi
+      # 仓库每次整体重建:把所有已发布版本的 deb 收齐(草稿不收),这样旧版本不会从仓库里消失。
+      - name: 收集所有已发布的 deb
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p debs
+          for tag in $(gh release list --limit 200 --json tagName,isDraft,isPrerelease --jq '.[] | select(.isDraft | not) | select(.isPrerelease | not) | .tagName'); do
+            gh release download "$tag" --dir debs --pattern 'pinshuo-mini-fcitx5_*.deb' --clobber 2>/dev/null || echo "no deb in $tag"
+          done
+          ls -l debs
+      - name: 建仓库并签名
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq --no-install-recommends apt-utils gnupg >/dev/null
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          pass=()
+          if [ -n "$APT_GPG_PASSPHRASE" ]; then
+            printf '%s' "$APT_GPG_PASSPHRASE" >"$RUNNER_TEMP/pass"
+            pass=(--passphrase-file "$RUNNER_TEMP/pass")
+          fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          packaging/apt/build-repo.sh --debs debs --out site --key "$key" \
+            --base-url "https://${owner}.github.io/${GITHUB_REPOSITORY#*/}" "${pass[@]}"
+      - uses: actions/configure-pages@v5
+        if: steps.cfg.outputs.enabled == 'true'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          path: site
+      - id: deploy
+        if: steps.cfg.outputs.enabled == 'true'
+        uses: actions/deploy-pages@v4
