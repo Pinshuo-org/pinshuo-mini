@@ -27,6 +27,10 @@ services:
     build:
       context: ..
       dockerfile: backends/wanxiang/Containerfile
+      args:
+        # compose 挂载 PINSHUO_WANXIANG_DIR 里的万象数据,所以本地构建默认不把数据打进镜像(省下载和空间)。
+        # 发布的镜像(ghcr.io)里有数据;本地要内置就设 PINSHUO_WANXIANG_BUNDLE=bundled。
+        WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
     mem_limit: 512m

@@ -1,12 +1,13 @@
 # 拼说mini 容器编排(rootless podman compose):万象拼音后端 + Gateway。
 #
+# 日常用请看 deploy/pinshuo-mini.sh(一键脚本,不需要 podman.socket,镜像里有万象数据)。这个文件用于开发和冒烟(deploy/smoke.sh)。
 # 启动、停止和冒烟见 deploy/README.md。这里只说明挂载和默认值:
 #
 # - 共享 socket 目录 PINSHUO_RUN_DIR 挂到两个容器的 /run/pinshuo。后端在 /run/pinshuo/wanxiang.sock 提供引擎服务,
 #   Gateway 在 /run/pinshuo/gateway.sock 提供前端服务,宿主机的命令行客户端连接的就是它。不做端口映射。
 #   默认目录是 $XDG_RUNTIME_DIR/pinshuo-mini,和完整版拼说的 $XDG_RUNTIME_DIR/pinshuo 分开,两者可以同时运行。
 # - 万象数据目录 PINSHUO_WANXIANG_DIR 只读挂到后端的 /var/lib/pinshuo/wanxiang-data,作为共享数据
-#   (方案文件、词典、lua 脚本、语法模型)。
+#   (方案文件、词典、lua 脚本、语法模型);它盖住镜像里内置的数据(发布的镜像有,本地构建默认没有)。
 # - librime 的部署产物 build/ 和用户词库写在具名卷 wanxiang-user(挂到 /var/lib/pinshuo/wanxiang),
 #   和数据目录分开。这样数据目录可以只读,也不会和正在使用的 Rime 目录互相写坏。
 # - Gateway 配置 PINSHUO_GATEWAY_CONFIG(默认 ./gateway.example.toml)只读挂到 /etc/pinshuo/gateway.toml。
@@ -29,6 +30,10 @@ services:
     build:
       context: ..
       dockerfile: backends/wanxiang/Containerfile
+      args:
+        # compose 挂载 PINSHUO_WANXIANG_DIR 里的万象数据,所以本地构建默认不把数据打进镜像(省下载和空间)。
+        # 发布的镜像(ghcr.io)里有数据;本地要内置就设 PINSHUO_WANXIANG_BUNDLE=bundled。
+        WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
     mem_limit: 512m
