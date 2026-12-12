@@ -1,13 +1,19 @@
 # 拼说万象后端容器(backends/wanxiang)。librime 驱动万象拼音方案,只声明拼音能力。
 #
 # 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
-#   podman build -f backends/wanxiang/Containerfile -t pinshuo-backend-wanxiang:local .
+#   podman build -f backends/wanxiang/Containerfile -t pinshuo-mini-backend-wanxiang:local .
 #
-# 镜像里只有二进制和运行 librime 需要的包(librime、Lua 插件、octagram 语法模型插件)。
-# 万象方案数据(词库、Lua 脚本、语法模型 .gram)不进镜像,运行时挂载;用户词库和部署产物放在可写的卷里。
+# 镜像里有二进制、运行 librime 需要的包(librime、Lua 插件、octagram 语法模型插件),以及万象方案数据
+# (方案、词库、Lua 脚本、语法模型 .gram),数据放在 /var/lib/pinshuo/wanxiang-data,不用另外准备。
+# 数据来自上游发布(版本和校验和写在下面的 ARG 里,构建时下载并核对),许可证 CC-BY-4.0,署名在
+# /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE。想用自己的数据:运行时把目录只读挂到同一个路径,盖住内置的。
+# 不要内置数据(只要二进制,更快、更小):--build-arg WANXIANG_DATA=none。
+# 用户词库和部署产物放在可写的卷里(/var/lib/pinshuo/wanxiang),不写进数据目录。
 # 基础镜像用 Fedora 45:它自带 librime 1.16、librime-lua、librime-octagram,和万象 LTS 需要的一致。
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
+# 内置万象数据:bundled(默认)或 none。
+ARG WANXIANG_DATA=bundled
 
 # ---- 工具链阶段:Rust 和 librime 开发包。测试脚本(tests/run-in-container.sh)也用这一阶段 ----
 FROM ${BASE_IMAGE} AS toolchain
@@ -34,7 +40,58 @@ RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/regist
     cargo build --release --locked -p pinshuo-backend-wanxiang \
     && install -D -m 0755 target/release/pinshuo-backend-wanxiang /out/pinshuo-backend-wanxiang
 
-# ---- 运行阶段:二进制加 librime 及其插件,非 root 运行 ----
+# ---- 万象数据阶段(WANXIANG_DATA=bundled):下载上游发布,核对校验和,整理成数据目录 ----
+# 方案包:amzxyz/rime_wanxiang 的发布 rime-wanxiang-base.zip(基础版,方案、词典、Lua)。
+# 语法模型:amzxyz/rime-wanxiang-data 的 LTS 发布 wanxiang-lts-zh-hans.gram(octagram 用)。
+# 升级万象时同时改版本和两个 SHA-256(发布页的 digest 字段);校验和对不上,构建就失败,不会悄悄换掉数据。
+FROM ${BASE_IMAGE} AS wanxiang-data-bundled
+# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
+# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+ARG FEDORA_CACHE=auto
+RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
+      mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
+        'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/releases/$releasever/Everything/$basearch/os/ https://dl.fedoraproject.org/pub/fedora/linux/releases/$releasever/Everything/$basearch/os/' '' \
+        '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
+        > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
+    fi
+# zchunk=False:镜像站的 zchunk 元数据偶尔读不出来(Checksum error ... Unable to read zchunk lead),关掉后改用完整元数据。
+RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install unzip \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+ARG WANXIANG_VERSION=v18.3.0
+ARG WANXIANG_ZIP_SHA256=b27218b5f5a417c5f18324d0a02f94e9b51aa9069564c400f435e07077febf9a
+ARG WANXIANG_GRAM_SHA256=9dee9f9135e46dd953cfd4d233d566d839f2447738503d6047211b2313ef8bf6
+WORKDIR /dl
+RUN curl -fsSL --retry 5 --retry-delay 3 -o wanxiang.zip \
+      "https://github.com/amzxyz/rime_wanxiang/releases/download/${WANXIANG_VERSION}/rime-wanxiang-base.zip" \
+    && echo "${WANXIANG_ZIP_SHA256}  wanxiang.zip" | sha256sum -c - \
+    && curl -fsSL --retry 5 --retry-delay 3 -o wanxiang-lts-zh-hans.gram \
+      "https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram" \
+    && echo "${WANXIANG_GRAM_SHA256}  wanxiang-lts-zh-hans.gram" | sha256sum -c - \
+    && mkdir -p /out/data /out/licenses \
+    && unzip -q wanxiang.zip -d /out/data \
+    && mv wanxiang-lts-zh-hans.gram /out/data/ \
+    && rm -f /out/data/custom/*.jpg \
+    && test -f /out/data/wanxiang.schema.yaml \
+    && printf '%s\n' \
+      '万象拼音(rime_wanxiang)方案数据和语法模型,随拼说mini 的万象后端镜像分发。' \
+      '' \
+      '作者:amzxyz 等,https://github.com/amzxyz/rime_wanxiang' \
+      "方案包:${WANXIANG_VERSION} 的 rime-wanxiang-base.zip" \
+      '语法模型:https://github.com/amzxyz/rime-wanxiang-data(LTS 发布的 wanxiang-lts-zh-hans.gram)' \
+      '许可证:CC BY 4.0,https://creativecommons.org/licenses/by/4.0/legalcode' \
+      '修改:没有改动内容。为减小镜像,删掉了方案包 custom/ 目录里的图片(*.jpg);其余文件原样放在 /var/lib/pinshuo/wanxiang-data。' \
+      '' \
+      '拼说mini 自己的代码按 Apache-2.0 授权(见仓库的 LICENSE),与上面的数据许可证各自独立。' \
+      > /out/licenses/NOTICE
+
+# ---- 不内置数据(WANXIANG_DATA=none):空目录,运行时挂载 ----
+FROM ${BASE_IMAGE} AS wanxiang-data-none
+RUN mkdir -p /out/data /out/licenses
+
+FROM wanxiang-data-${WANXIANG_DATA} AS wanxiang-data
+
+# ---- 运行阶段:二进制加 librime 及其插件,加内置数据,非 root 运行 ----
 FROM ${BASE_IMAGE}
 # package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
 # 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
@@ -53,8 +110,11 @@ RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --she
     && install -d -o pinshuo -g pinshuo -m 0700 /run/pinshuo \
     && install -d -o pinshuo -g pinshuo -m 0755 /var/lib/pinshuo/wanxiang
 
+# 数据层放在二进制之前:只改代码时,这一层(约 400 MB)不变,重建和更新都不用重新传。
+COPY --from=wanxiang-data /out/data/ /var/lib/pinshuo/wanxiang-data/
+COPY --from=wanxiang-data /out/licenses/ /usr/share/licenses/pinshuo-mini-wanxiang-data/
 COPY --from=build /out/pinshuo-backend-wanxiang /usr/local/bin/pinshuo-backend-wanxiang
 
 USER pinshuo
 ENTRYPOINT ["/usr/local/bin/pinshuo-backend-wanxiang"]
-CMD ["--listen", "unix:/run/pinshuo/wanxiang.sock", "--engine-id", "wanxiang", "--user-data-dir", "/var/lib/pinshuo/wanxiang"]
+CMD ["--listen", "unix:/run/pinshuo/wanxiang.sock", "--engine-id", "wanxiang", "--user-data-dir", "/var/lib/pinshuo/wanxiang", "--shared-data-dir", "/var/lib/pinshuo/wanxiang-data"]

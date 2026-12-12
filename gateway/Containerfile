@@ -3,7 +3,8 @@
 # 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
 #   podman build -f gateway/Containerfile -t pinshuo-mini-gateway:local .
 #
-# 镜像里只有二进制和示例配置(/etc/pinshuo/gateway.toml)。运行时由 deploy/compose.yaml 挂载真正用的配置,
+# 镜像里有二进制、示例配置(/etc/pinshuo/gateway.toml)和命令行客户端 pinshuo-cli(诊断用:
+# `podman exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock status`)。运行时由 deploy/compose.yaml 挂载真正用的配置,
 # 以及和万象后端共享的 /run/pinshuo 目录(前端经 gateway.sock 连接;Windows 用的 TCP 版见 deploy/compose.tcp.yaml,端口只映射到宿主回环)。
 # 基础镜像和 backends/wanxiang/Containerfile 一致(Fedora 45),用同一套 Rust 工具链。
 
@@ -32,8 +33,9 @@ COPY . .
 # 缓存必须写 id:不写时以挂载路径为键,会和同一台机器上完整版拼说(同样挂 /src/target)共用一份缓存,拿到它编译过的协议 crate。
 RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
     --mount=type=cache,id=pinshuo-mini-target-gateway,target=/src/target,sharing=locked \
-    cargo build --release --locked -p pinshuo-gateway \
-    && install -D -m 0755 target/release/pinshuo-gateway /out/pinshuo-gateway
+    cargo build --release --locked -p pinshuo-gateway -p pinshuo-cli \
+    && install -D -m 0755 target/release/pinshuo-gateway /out/pinshuo-gateway \
+    && install -D -m 0755 target/release/pinshuo-cli /out/pinshuo-cli
 
 # ---- 运行阶段:最小运行时 + 非 root 用户 ----
 FROM ${BASE_IMAGE}
@@ -42,6 +44,7 @@ RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --she
     && install -d -m 0755 /etc/pinshuo
 
 COPY --from=build /out/pinshuo-gateway /usr/local/bin/pinshuo-gateway
+COPY --from=build /out/pinshuo-cli /usr/local/bin/pinshuo-cli
 COPY deploy/gateway.example.toml /etc/pinshuo/gateway.toml
 
 USER pinshuo
