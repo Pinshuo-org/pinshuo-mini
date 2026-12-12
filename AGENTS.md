@@ -1,0 +1,59 @@
+# AGENTS.md
+
+给 agent 的指南。人读的概述见 [README.md](README.md),组件关系和一次打字的调用过程见 [docs/architecture.md](docs/architecture.md)。
+
+## 目录
+
+- `protocol/`:两份 gRPC 契约。`client/client.proto` 是前端 ↔ Gateway,`engine/engine.proto` 是 Gateway ↔ 拼音后端。契约先于实现:改动时,同一个提交里同步更新用到它的组件和说明。字段号和名字与完整版一致(见 `protocol/README.md`)。
+- `crates/pinshuo-proto/`:协议的 Rust crate,`build.rs` 从 `protocol/` 生成客户端和服务端桩。
+- `gateway/`:Gateway 核心,包括配置、后端登记、能力发现、健康检查、超时降级、会话。
+- `backends/wanxiang/`:万象拼音后端,用 librime 驱动万象方案。
+- `frontends/core/`:框架无关的前端核心。`frontends/ibus/`(纯 Rust)、`frontends/fcitx5/`(Rust cdylib 加 C++ 薄壳)是 Linux 前端。`frontends/tsf/` 是 Windows 前端,是独立的 Cargo 工作区,不在根工作区里。
+- `tools/pinshuo-cli/`:测试和冒烟用的命令行客户端,不是产品前端。
+- `deploy/`:compose 编排、示例配置和 `smoke.sh`。
+- `packaging/`:COPR、AUR、APT、deb 打包。
+- `.github/workflows/`:GitHub 上的 CI 和发布。`.gitea/workflows/sync-main.yml` 把 `main` 同步到 GitHub。
+
+## 构建与测试
+
+根工作区,与 CI 的 `rust` 任务一致。不需要 librime,万象后端用模拟输入法:
+
+```bash
+cargo test --locked
+cargo test --locked -p pinshuo-gateway    # 单个 crate 同理
+```
+
+容器测试只需要 rootless podman,在 Fedora 45 容器里跑:
+
+```bash
+backends/wanxiang/tests/run-in-container.sh test    # 真 librime
+frontends/ibus/tests/run-in-container.sh all        # 真 ibus-daemon
+frontends/fcitx5/tests/run-in-container.sh all      # 真 fcitx5;package 为 RPM 打包检查
+frontends/tsf/tests/run-in-container.sh all         # Linux 逻辑测试、Windows 目标交叉编译、NSIS 安装器
+deploy/smoke.sh                                     # 起 Gateway 和后端容器,走完五步
+```
+
+Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windows-latest` 上跑,见 `.github/workflows/ci.yml`。在本机没有跑过的,不要写成已验证。
+
+## 约定
+
+- 提交标题用 Conventional Commits(`feat(scope): …`、`fix(scope): …`)。标题决定版本号和发布说明。不进说明、不升版本的提交,标题里带 `skip-release-notes`。
+- 版本号只取自标签。`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,为发布去改它们是错的。
+- `Cargo.lock` 随仓库提交。依赖版本集中在根 `Cargo.toml` 的 `[workspace.dependencies]`。
+- 改了 `protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md` 或 `deploy/compose.yaml` 之一,同步更新 `docs/architecture.md`。它的"依据"一节列出了这些来源。
+- 容器的 Fedora 软件源缓存由 Containerfile 的 `FEDORA_CACHE` 控制:默认 `auto`,连得上 NAS 才启用;`--build-arg FEDORA_CACHE=off` 关闭。相关行带有 `# package-cache: nas-fedora` 标记,便于检索。
+
+## 陷阱
+
+- `target/`、`frontends/tsf/target/`、`frontends/tsf/dist/`、`packaging/dist/` 是构建产物,已被忽略,不要提交。
+- `frontends/tsf` 的容器测试会 `cargo fetch`(读写挂载,可能更新 `Cargo.lock`)。提交前检查 `Cargo.lock` 的差异。
+- 中转库(Gitea)不跑 CI。工作流都带 `github.server_url == 'https://github.com'` 判断。
+- 推送 `main` 之后,`sync-main` 会快进同步到 GitHub。不要给本仓库加推送镜像,也不要强推。
+- TSF 桌面测试要求用户的语言列表里有 zh-CN。没有的话 DLL 不加载,测试会假失败。
+- 发布走"先起草、再发布"两步。手动发布前先运行 `release-publish-scheduled.yml` 并勾选 `dry_run`,确认草稿、`ci-pass` 和发布说明,再正式运行。
+
+## 不要碰
+
+- `LICENSE` 和 `NOTICE`(Apache-2.0)。
+- 不要把完整版 Pinshuo 的代码或仓库引用带进来。本仓库的代码是从完整版精简复制的,不引用完整版仓库。
+- 不要提交 `target/`、`dist/`、`packaging/dist/` 等生成物。
