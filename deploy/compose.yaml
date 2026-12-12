@@ -13,7 +13,7 @@
 # - Gateway 配置 PINSHUO_GATEWAY_CONFIG(默认 ./gateway.example.toml)只读挂到 /etc/pinshuo/gateway.toml。
 #
 # 项目名固定为 pinshuo-mini,容器名、镜像名也带 mini,和完整版的 pinshuo-gateway、pinshuo-backend-wanxiang 不冲突。
-# 资源上限和日志大小与完整版一致:失败重启,内存上限 memswap 与之相等,日志 k8s-file 驱动、单文件 10 MB。
+# 失败重启,内存上限 memswap 与之相等,日志 k8s-file 驱动、单文件 10 MB。万象后端的内存上限是 2g(PINSHUO_WANXIANG_MEMORY),见服务里的注释。
 
 name: pinshuo-mini
 
@@ -36,8 +36,9 @@ services:
         WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
-    mem_limit: 512m
-    memswap_limit: 512m
+    # 真实万象数据下稳态约 0.8 GB(语法模型进匿名内存),部署时峰值约 1 GB;512m 会被 OOM 杀掉(实测)。测试方案用不了这么多。
+    mem_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
+    memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true
     stop_signal: SIGINT
     userns_mode: "keep-id:uid=1000,gid=1000"

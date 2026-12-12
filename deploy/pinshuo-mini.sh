@@ -40,7 +40,7 @@
 # 环境变量(都有默认值):
 #   PINSHUO_VERSION  PINSHUO_REGISTRY(默认 ghcr.io/pinshuo-org)  PINSHUO_GATEWAY_IMAGE  PINSHUO_WANXIANG_IMAGE
 #   PINSHUO_RUN_DIR(socket 目录,默认 $XDG_RUNTIME_DIR/pinshuo-mini)  PINSHUO_WAIT_SECONDS(等就绪,默认 240)
-#   PINSHUO_WANXIANG_MEMORY(万象后端的内存上限,默认 3g)
+#   PINSHUO_WANXIANG_MEMORY(万象后端的内存上限,默认 2g)
 #   PINSHUO_WANXIANG_DATA(build 时用,bundled 或 none)
 #
 # 它做什么、不做什么:
@@ -144,7 +144,7 @@ resolve_settings() {
   REGISTRY="${PINSHUO_REGISTRY:-ghcr.io/pinshuo-org}"
   RUN_DIR="${PINSHUO_RUN_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pinshuo-mini}"
   WAIT_SECONDS="${PINSHUO_WAIT_SECONDS:-240}"
-  BACKEND_MEMORY="${PINSHUO_WANXIANG_MEMORY:-3g}"
+  BACKEND_MEMORY="${PINSHUO_WANXIANG_MEMORY:-2g}"
   if [ "$LOCAL" = 1 ]; then
     GATEWAY_IMAGE="${PINSHUO_GATEWAY_IMAGE:-$GATEWAY_IMAGE_NAME:local}"
     BACKEND_IMAGE="${PINSHUO_WANXIANG_IMAGE:-$BACKEND_IMAGE_NAME:local}"
@@ -188,8 +188,10 @@ container_exists() { podman container exists "$1" 2>/dev/null; }
 cmd_pull() {
   [ "$LOCAL" = 1 ] && { say "用本机构建的镜像,不拉取。"; return 0; }
   step "拉取镜像(版本 $VERSION)"
-  act podman pull "$BACKEND_IMAGE"
-  act podman pull "$GATEWAY_IMAGE"
+  local img
+  for img in "$BACKEND_IMAGE" "$GATEWAY_IMAGE"; do
+    act podman pull "$img" || die "拉取 $img 失败:没有网络、版本不存在,或这个包还没有公开。可以在仓库里 deploy/pinshuo-mini.sh build,再加 --local 使用本机镜像。"
+  done
 }
 
 have_images() {
@@ -300,7 +302,16 @@ cmd_up() {
   wait_ready
 }
 
-cmd_restart() { cmd_down; cmd_up; }
+cmd_restart() {
+  need_podman
+  # 先确认镜像拿得到,再停容器:拉不到时不要把正在运行的容器停掉。
+  if ! have_images; then
+    [ "$LOCAL" = 1 ] && die "本机没有 $GATEWAY_IMAGE_NAME:local 和 $BACKEND_IMAGE_NAME:local。先运行: pinshuo-mini.sh build"
+    cmd_pull
+  fi
+  cmd_down
+  cmd_up
+}
 
 cmd_status() {
   need_podman
@@ -390,8 +401,12 @@ install_frontend() {
   local fe family arch
   fe=$(choose_frontend)
   if [ "$fe" = none ]; then
-    say "没有选前端(本机没找到 fcitx5 或 IBus)。只装了后端。"
-    say "要装前端:先装 fcitx5(或 IBus),再运行 pinshuo-mini install --frontend fcitx5。"
+    if [ "$OPT_FRONTEND" = none ]; then
+      say "按 --frontend none,不装前端。"
+    else
+      say "没有选前端(本机没找到 fcitx5 或 IBus)。只装了后端。"
+      say "要装前端:先装 fcitx5(或 IBus),再运行 pinshuo-mini install --frontend fcitx5。"
+    fi
     return 0
   fi
   family=$(os_family)
@@ -634,7 +649,14 @@ cmd_doctor() {
 OPT_VERSION="" OPT_WANXIANG_DIR="" OPT_GATEWAY_CONFIG="" OPT_SCHEMA="" OPT_LOCAL=""
 CMD="" ARGS=()
 
-usage() { sed -n '2,/^set -euo/p' "${SELF:-/dev/null}" 2>/dev/null | sed '$d' | sed 's/^# \{0,1\}//' || true; }
+usage() {
+  if [ -n "$SELF" ] && [ -f "$SELF" ]; then
+    sed -n '2,/^set -euo/p' "$SELF" | sed '$d' | sed 's/^# \{0,1\}//'
+  else
+    echo "用法: pinshuo-mini.sh <install|up|down|restart|status|logs|doctor|update|build|autostart|uninstall|version> [选项]"
+    echo "完整说明: $REPO_URL/blob/main/deploy/README.md"
+  fi
+}
 
 parse_args() {
   while [ "$#" -gt 0 ]; do

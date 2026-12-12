@@ -34,7 +34,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 脚本做的和不做的:
 
-- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
+- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。万象后端的内存上限是 2 GB(`PINSHUO_WANXIANG_MEMORY` 改):真实万象数据下稳态约 0.8 GB、部署峰值约 1 GB,512 MB 会被 OOM 杀掉(`OOMKilled`,实测);Gateway 是 256 MB。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
 - **镜像**:`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang` 和 `…/pinshuo-mini-gateway`,标签是版本号(发布时同时打 `latest`)。`PINSHUO_REGISTRY`、`PINSHUO_GATEWAY_IMAGE`、`PINSHUO_WANXIANG_IMAGE` 可以改。
 - **万象数据**:在后端镜像的 `/var/lib/pinshuo/wanxiang-data`(版本、来源、许可证见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。`--wanxiang-dir` 把你的目录只读挂到同一个路径,盖住它;`--schema` 改方案标识。个人 `*.custom.yaml` 补丁放进你自己的数据目录里。
 - **Gateway 配置**:镜像里是 [`gateway.example.toml`](gateway.example.toml);`--gateway-config` 换成自己的文件。
