@@ -47,7 +47,12 @@ top=$(mktemp -d)
 trap 'rm -rf "$top"' EXIT
 mkdir -p "$top/SOURCES"
 packaging/make-source.sh --version "$version" --outdir "$top/SOURCES" >/dev/null
-rpmbuild -bs packaging/rpm/pinshuo-mini-fcitx5.spec \
-    --define "_topdir $top" --define "_sourcedir $top/SOURCES" --define "_srcrpmdir $outdir" \
-    --define "pkgversion $version" --define "pkgrelease $release"
+# COPR 把源码 RPM 里的 spec 和源码导入后再重新构建,命令行上的 --define 到那时已经丢了:
+# 版本和发布号要直接写进源码 RPM 里的 spec,不能只靠 --define。
+spec=$top/pinshuo-mini-fcitx5.spec
+sed -E "s|^%\{!\?pkgversion:.*|%global pkgversion $version|; s|^%\{!\?pkgrelease:.*|%global pkgrelease $release|" \
+    packaging/rpm/pinshuo-mini-fcitx5.spec >"$spec"
+grep -q "^%global pkgversion $version\$" "$spec" && grep -q "^%global pkgrelease $release\$" "$spec" \
+    || { echo "error: could not write the version into the spec" >&2; exit 1; }
+rpmbuild -bs "$spec" --define "_topdir $top" --define "_sourcedir $top/SOURCES" --define "_srcrpmdir $outdir"
 ls -l "$outdir"/*.src.rpm
