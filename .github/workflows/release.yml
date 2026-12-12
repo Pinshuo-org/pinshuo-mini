@@ -274,7 +274,7 @@ jobs:
             || { echo "::error::Release $TAG is missing the fcitx5 deb for ${VERSION}"; missing=1; }
           grep -qE "^pinshuo-mini-ibus_${ver_re}-[0-9]+_amd64[.]deb$" <<<"$names" \
             || { echo "::error::Release $TAG is missing the IBus deb for ${VERSION}"; missing=1; }
-          grep -qE "^pinshuo-mini-ibus-${ver_re}-[0-9]+[.]x86_64[.]rpm$" <<<"$names" \
+          grep -qE "^pinshuo-mini-ibus-${ver_re}-[0-9]+([.]fc[0-9]+)?[.]x86_64[.]rpm$" <<<"$names" \
             || { echo "::error::Release $TAG is missing the IBus RPM for ${VERSION}"; missing=1; }
           [ "$missing" = 0 ]
           # 校验和要和发布上的安装包对得上。
