@@ -10,7 +10,7 @@
 #   --passphrase-file FILE 密钥有口令时的口令文件
 #
 # 产物:
-#   pool/main/p/pinshuo-mini-fcitx5/*.deb
+#   pool/main/p/pinshuo-mini/*.deb
 #   dists/stable/{Release,InRelease,Release.gpg}、dists/stable/main/binary-<架构>/{Packages,Packages.gz,Release}
 #   pinshuo-archive-keyring.gpg(二进制公钥,放到 /usr/share/keyrings/)和 pinshuo-archive-keyring.asc
 #   index.html(安装说明)
@@ -37,7 +37,7 @@ if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then echo "error: $out is not empt
 
 suite=stable
 component=main
-pool=pool/$component/p/pinshuo-mini-fcitx5
+pool=pool/$component/p/pinshuo-mini
 mkdir -p "$out/$pool"
 cp "${files[@]}" "$out/$pool/"
 
@@ -89,7 +89,8 @@ cat >index.html <<HTML
 curl -fsSL $base_url/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg &gt;/dev/null
 echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] $base_url $suite $component" | sudo tee /etc/apt/sources.list.d/pinshuo.list
 sudo apt update
-sudo apt install pinshuo-mini-fcitx5
+sudo apt install pinshuo-mini-fcitx5   # fcitx5
+# or: sudo apt install pinshuo-mini-ibus   # IBus
 </pre>
 HTML
 # 不让 GitHub Pages 用 Jekyll 处理(它会忽略下划线开头的文件)。

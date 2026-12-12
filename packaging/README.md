@@ -1,12 +1,14 @@
 # 发行版打包(`packaging/`)
 
-把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)发布到 Linux 的包管理器。三条通道,都只含 fcitx5 前端:Gateway 和万象后端目前靠容器运行(见 [`deploy/`](../deploy/README.md)),没有打成系统包。
+把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)和 IBus 前端(包名 `pinshuo-mini-ibus`)发布到 Linux 的包管理器。三条通道,每条都出这两个前端包,两个包可以同时装,按自己用的输入法框架装其中一个就行:Gateway 和万象后端目前靠容器运行(见 [`deploy/`](../deploy/README.md)),没有打成系统包。
 
 | 通道 | 用户 | 文件 | 谁触发 |
 | --- | --- | --- | --- |
-| Fedora COPR | Fedora | [`rpm/pinshuo-mini-fcitx5.spec`](rpm/pinshuo-mini-fcitx5.spec)、[`../.copr/Makefile`](../.copr/Makefile)、[`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | 发布后 `release.yml` 的 `copr` 任务 |
-| Arch AUR | Arch、Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD)(发布版)、[`arch/PKGBUILD-git`](arch/PKGBUILD-git)(跟 main) | 发布后 `release.yml` 的 `aur` 任务(只更新发布版) |
+| Fedora COPR | Fedora | [`rpm/pinshuo-mini.spec`](rpm/pinshuo-mini.spec)、[`../.copr/Makefile`](../.copr/Makefile)、[`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | 发布后 `release.yml` 的 `copr` 任务 |
+| Arch AUR | Arch、Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD)、[`arch/PKGBUILD-ibus`](arch/PKGBUILD-ibus)(发布版);[`arch/PKGBUILD-git`](arch/PKGBUILD-git)、[`arch/PKGBUILD-ibus-git`](arch/PKGBUILD-ibus-git)(跟 main) | 发布后 `release.yml` 的 `aur` 任务(只更新发布版) |
 | APT 仓库 | Debian 13+、Ubuntu 25.04+ | [`deb/debian/`](deb/debian)、[`deb/build-deb.sh`](deb/build-deb.sh)、[`apt/build-repo.sh`](apt/build-repo.sh) | 发布时 `fcitx5-deb` 构建,之后 `apt-repo` 任务重建并签名仓库 |
+
+IBus 包的目录布局(引擎、组件文件、图标)只在 [`ibus/install.sh`](ibus/install.sh) 里定义一次,rpm 的 `%install`、PKGBUILD 的 `package()`、`debian/rules` 都调它。引擎放在 Fedora 的 `/usr/libexec/`,Debian 和 Arch 的 `/usr/lib/ibus-pinshuo-mini/`;图标文件名和 fcitx5 包的不同,所以两个包同时装不冲突。
 
 版本号一律取自发布标签 `vX.Y.Z`,`Cargo.toml` 和 CMake 里的 `0.1.0` 只是占位,不要为发布去改。
 
@@ -15,18 +17,25 @@
 ```bash
 # Fedora(COPR)
 sudo dnf copr enable <COPR 账号>/<项目名>
-sudo dnf install pinshuo-mini-fcitx5
+sudo dnf install pinshuo-mini-fcitx5      # fcitx5
+sudo dnf install pinshuo-mini-ibus        # IBus
 
 # Arch(AUR)
 yay -S pinshuo-mini-fcitx5          # 或 pinshuo-mini-fcitx5-git
+yay -S pinshuo-mini-ibus            # 或 pinshuo-mini-ibus-git
 
 # Debian 13+ / Ubuntu 25.04+(APT 仓库,网址以实际的 Pages 地址为准,见 index.html)
 curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
 echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pinshuo-org.github.io/pinshuo-mini stable main" | sudo tee /etc/apt/sources.list.d/pinshuo.list
-sudo apt update && sudo apt install pinshuo-mini-fcitx5
+sudo apt update && sudo apt install pinshuo-mini-fcitx5    # 或 pinshuo-mini-ibus
 ```
 
-装好后重启 fcitx5(`fcitx5 -r`),在 fcitx5 配置里把「Pinshuo mini」加进输入法列表,并让 Gateway 运行起来(见 [`frontends/fcitx5/README.md`](../frontends/fcitx5/README.md))。
+装好后:
+
+- fcitx5:重启 fcitx5(`fcitx5 -r`),在 fcitx5 配置里把「Pinshuo mini」加进输入法列表(见 [`frontends/fcitx5/README.md`](../frontends/fcitx5/README.md))。
+- IBus:`ibus restart`,在系统的输入法设置里添加「拼说mini」(见 [`frontends/ibus/README.md`](../frontends/ibus/README.md))。
+
+两者都要让 Gateway 运行起来。
 
 ## 一次性的准备(需要账号和密钥,没有它们对应的任务会跳过)
 
@@ -37,12 +46,12 @@ sudo apt update && sudo apt install pinshuo-mini-fcitx5
 1. 在 <https://copr.fedorainfracloud.org> 用 Fedora 账号登录,新建项目(例如 `pinshuo/pinshuo-mini`),Chroots 选 Fedora rawhide、当前和上一个 Fedora 版本的 x86_64(aarch64 按需)。
 2. 不需要在项目里设置"SRPM 构建依赖"(COPR 的项目和包设置里没有这一项):`.copr/Makefile` 会自己 `dnf -y install git cargo rust tar xz rpm-build`。`make_srpm` 这一步有网络,要联网做 `cargo vendor`;之后的 rpm 构建没有网络,依赖从 vendor 包来。"Other options"保持默认(尤其不要填 Delete after days,不要开 Enable internet access during builds)。
 3. 在 <https://copr.fedorainfracloud.org/api/> 取 API 配置,把整份文件内容存为仓库机密 `COPR_CONFIG`,把 `owner/project` 存为仓库变量 `COPR_PROJECT`。
-4. 也可以不用 `release.yml`,在 COPR 里加一个指向本仓库的 SCM 包(Type `git`、Build method `make_srpm`、spec 路径 `packaging/rpm/pinshuo-mini-fcitx5.spec`),再用它的 webhook 在推送时自动构建;这样得到的是快照版本(发布号 `1.<提交数>.git<哈希>`)。
+4. 也可以不用 `release.yml`,在 COPR 里加一个指向本仓库的 SCM 包(Type `git`、Build method `make_srpm`、spec 路径 `packaging/rpm/pinshuo-mini.spec`),再用它的 webhook 在推送时自动构建;这样得到的是快照版本(发布号 `1.<提交数>.git<哈希>`)。
 
 ### AUR
 
 1. 注册 <https://aur.archlinux.org> 账号,把一把 SSH 公钥加到账号里。
-2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用 `publish-aur.sh` 不带 `--push` 生成的)和 `.SRCINFO`,提交、推送。`-git` 包同理(把 `PKGBUILD-git` 改名为 `PKGBUILD`),它不需要每个版本更新。
+2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用 `publish-aur.sh` 不带 `--push` 生成的)和 `.SRCINFO`,提交、推送。IBus 包同理(AUR 包 `pinshuo-mini-ibus`,用 `publish-aur.sh --package ibus` 生成)。`-git` 包同理(把 `PKGBUILD-git`、`PKGBUILD-ibus-git` 改名为 `PKGBUILD`),它们不需要每个版本更新。
 3. 把私钥存为仓库机密 `AUR_SSH_PRIVATE_KEY`。之后每次发布由 `release.yml` 更新。
 
 ### APT 仓库
@@ -61,21 +70,22 @@ sudo apt update && sudo apt install pinshuo-mini-fcitx5
 ## 在本机验证(只需要 podman,构建要联网)
 
 ```bash
-packaging/rpm/build-rpm.sh --version 0.1.0     # Fedora 45 容器,rpm 构建步骤无网络,检查文件清单、装、卸
-packaging/arch/test-in-container.sh release    # Arch 容器:makepkg、namcap、装、卸(git:试 PKGBUILD-git)
-packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 容器:dpkg-buildpackage、检查、装、卸
+packaging/rpm/build-rpm.sh --version 0.1.0     # Fedora 45 容器,一个 spec 出两个包;rpm 构建步骤无网络,检查文件清单、两个包一起装、卸
+packaging/arch/test-in-container.sh release    # Arch 容器:makepkg、namcap、装、卸(git:PKGBUILD-git;ibus、ibus-git:IBus 的两份)
+packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 容器:dpkg-buildpackage 出两个 deb、检查、一起装、卸
 packaging/apt/test-in-container.sh             # 用上一步的 deb 建仓库,并在干净容器里按说明 apt install;未知密钥的仓库必须被拒绝
-packaging/arch/publish-aur.sh --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz   # 不带 --push:只生成 PKGBUILD 和 .SRCINFO
+packaging/arch/publish-aur.sh --package ibus --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz   # 不带 --push:只生成 PKGBUILD 和 .SRCINFO
 ```
 
 产物都在 `packaging/dist/`(已被 `.gitignore` 忽略)。
 
 ## 已知限制
 
-- **只有 fcitx5 前端。** Gateway 和万象后端没有系统包,所以只装这个包不能打字:还要按 `deploy/` 起容器。要让用户一条命令装好,需要把 Gateway(纯 Rust)和后端(要 librime、万象数据)也打成包并配 systemd 用户服务,这是单独的一项工作。
+- **只有输入法前端。** Gateway 和万象后端没有系统包,所以只装前端包不能打字:还要按 `deploy/` 起容器。要让用户一条命令装好,需要把 Gateway(纯 Rust)和后端(要 librime、万象数据)也打成包并配 systemd 用户服务,这是单独的一项工作。
 - **进不了发行版官方仓库。** 构建靠 `cargo vendor` 或联网下载依赖,协议 crate 的 `build.rs` 用 `protoc-bin-vendored` 自带的 `protoc` 二进制;Fedora、Debian 的官方仓库要求用发行版自己的 Rust crate 和系统 `protoc`。COPR、AUR 和自建 APT 不受这些限制。
 - 万象词库的再分发许可没有核对过;包里不含词库(词库在后端容器里)。
 - **fcitx5 要 5.1.9 以上**(源码用到的接口,CMake 会检查):Ubuntu 24.04 LTS 只有 5.1.7,编不过也装不上,所以 deb 不支持它。deb 在 Debian 13 上构建和测试;Ubuntu 25.04+ 没有实测,arm64 没有构建。
+- **IBus 包只在容器里验证过。** 文件清单、安装和卸载、库都能解析、组件文件指向装好的引擎、引擎在真 `ibus-daemon` 下启动并保持运行(Fedora 45 的 ibus 1.5.35-beta2、Arch 的 1.5.35-rc1、Debian 13 的 1.5.32,见 `ibus/smoke.sh`)。没有在真实桌面会话里切换输入法或打过字;按键场景的端到端测试(`frontends/ibus/tests/run-in-container.sh`)用的是构建目录里的引擎,不是装好的包。
 - RPM 只在 Fedora 45 上构建和测试;COPR 上的 Fedora rawhide、其他版本和 EPEL 没有实测。
 - 包没有嵌入签名:rpm 和 deb 文件本身未签名(APT 仓库的元数据有签名,COPR 由它自己的密钥签名,AUR 靠校验和)。
 - 没有在真实桌面会话里打过字,和 `frontends/fcitx5/README.md` 里写的一样。

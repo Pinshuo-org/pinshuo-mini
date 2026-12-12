@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在 Debian 13 容器里构建 deb,并装、卸一遍。宿主只需要 podman;容器要联网(rustup、cargo 依赖)。
+# 在 Debian 13 容器里构建 deb(fcitx5 和 IBus 两个包),并装、卸一遍。宿主只需要 podman;容器要联网(rustup、cargo 依赖)。
 #
 #   packaging/deb/build-deb.sh [--version X.Y.Z] [--revision N] [--arch amd64]
 #
@@ -28,12 +28,12 @@ mkdir -p "$dist/deb"
 "$root/packaging/make-source.sh" --version "$version" --outdir "$dist" >/dev/null
 
 podman run --rm --network=host --security-opt label=disable \
-    -v "$dist:/dist" -v "$root/packaging/deb/debian:/debian:ro" \
+    -v "$dist:/dist" -v "$root/packaging/deb/debian:/debian:ro" -v "$root/packaging/ibus:/ibus:ro" \
     -e VERSION="$version" -e REVISION="$revision" -e DEBIAN_FRONTEND=noninteractive \
     docker.io/library/debian:trixie bash -euc '
         apt-get update -qq
-        apt-get install -y -qq --no-install-recommends build-essential debhelper cmake ninja-build pkg-config libfcitx5core-dev \
-            fakeroot ca-certificates curl fcitx5 >/dev/null
+        apt-get install -y -qq --no-install-recommends build-essential debhelper cmake ninja-build pkg-config libfcitx5core-dev libibus-1.0-dev libglib2.0-dev \
+            fakeroot ca-certificates curl fcitx5 ibus dbus >/dev/null
         # 稳定版 Rust:发行版自带的太旧(tonic 0.14 的依赖要新编译器)。
         # 下载偶尔超时:重试几次,失败时留下原因。
         for try in 1 2 3 4; do
@@ -51,30 +51,49 @@ podman run --rm --network=host --security-opt label=disable \
         cd pinshuo-mini-$VERSION
         cp -r /debian debian
         # changelog 的第一行换成这次的版本;日期取现在。
-        sed -i "1s/.*/pinshuo-mini-fcitx5 ($VERSION-$REVISION) unstable; urgency=medium/; \$s/^ -- .*/ -- Pinshuo-org <noreply@pinshuo.hagicode.com>  $(date -R)/" debian/changelog
+        sed -i "1s/.*/pinshuo-mini ($VERSION-$REVISION) unstable; urgency=medium/; \$s/^ -- .*/ -- Pinshuo-org <noreply@pinshuo.hagicode.com>  $(date -R)/" debian/changelog
         dpkg-buildpackage -b -uc -us >/tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
         grep -E "dpkg-shlibdeps|warning" /tmp/build.log | head -10 || true
         cd ..
         ls -l *.deb
-        cp pinshuo-mini-fcitx5_*.deb /dist/deb/
+        cp pinshuo-mini-fcitx5_*.deb pinshuo-mini-ibus_*.deb /dist/deb/
 
-        deb=$(ls /build/pinshuo-mini-fcitx5_*.deb)
-        dpkg-deb -I "$deb" | sed -n "1,20p"
-        echo "--- files"; dpkg-deb -c "$deb"
         triplet=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-        want=$(printf "%s\n" /usr/lib/$triplet/fcitx5/libpinshuo-mini.so /usr/lib/$triplet/fcitx5/libpinshuo_mini_fcitx5_core.so \
+        # 检查一个包:文件清单恰好是期望的、没有 gRPC/protobuf 依赖。
+        check_deb() {  # <包名> <期望的文件...>
+            local pkg=$1; shift
+            local deb have want
+            deb=$(ls /build/${pkg}_*.deb)
+            dpkg-deb -I "$deb" | sed -n "1,20p"
+            echo "--- $pkg files"; dpkg-deb -c "$deb"
+            want=$(printf "%s\n" "$@" /usr/share/doc/$pkg/copyright | sort)
+            have=$(dpkg-deb -c "$deb" | awk "{print \$6}" | sed "s|^\./|/|" | grep -v "/$" | grep -v "/usr/share/doc/$pkg/changelog" | sort)
+            [ "$want" = "$have" ] && echo "PASS $pkg file list" || { echo "FAIL $pkg file list differs"; diff <(echo "$want") <(echo "$have"); exit 1; }
+            dpkg-deb -f "$deb" Depends | grep -Eiq "grpc|protobuf|absl" && { echo "FAIL $pkg unexpected dependency"; exit 1; }
+            echo "PASS $pkg depends: $(dpkg-deb -f "$deb" Depends)"
+        }
+        check_deb pinshuo-mini-fcitx5 /usr/lib/$triplet/fcitx5/libpinshuo-mini.so /usr/lib/$triplet/fcitx5/libpinshuo_mini_fcitx5_core.so \
             /usr/share/fcitx5/addon/pinshuo-mini.conf /usr/share/fcitx5/inputmethod/pinshuo-mini.conf \
-            /usr/share/icons/hicolor/scalable/apps/pinshuo-mini.svg /usr/share/doc/pinshuo-mini-fcitx5/copyright | sort)
-        have=$(dpkg-deb -c "$deb" | awk "{print \$6}" | sed "s|^\./|/|" | grep -v "/$" | grep -v "/usr/share/doc/pinshuo-mini-fcitx5/changelog" | sort)
-        [ "$want" = "$have" ] && echo "PASS file list" || { echo "FAIL file list differs"; diff <(echo "$want") <(echo "$have"); exit 1; }
-        dpkg-deb -f "$deb" Depends | grep -Eiq "grpc|protobuf|absl" && { echo "FAIL unexpected dependency"; exit 1; }
-        echo "PASS depends: $(dpkg-deb -f "$deb" Depends)"
+            /usr/share/icons/hicolor/scalable/apps/pinshuo-mini.svg
+        check_deb pinshuo-mini-ibus /usr/lib/ibus-pinshuo-mini/ibus-engine-pinshuo-mini /usr/share/ibus/component/pinshuo-mini.xml \
+            /usr/share/icons/hicolor/scalable/apps/ibus-pinshuo-mini.svg
+        dpkg-deb -f /build/pinshuo-mini-ibus_*.deb Depends | grep -Eq "(^|, )ibus(,|$)" && echo "PASS pinshuo-mini-ibus depends on ibus"
 
-        apt-get install -y -qq "$deb" >/dev/null
+        # 两个包一起装(同时装不能冲突)。
+        apt-get install -y -qq /build/pinshuo-mini-fcitx5_*.deb /build/pinshuo-mini-ibus_*.deb >/dev/null
         nm -D --defined-only /usr/lib/$triplet/fcitx5/libpinshuo_mini_fcitx5_core.so | grep -q " pinshuo_mini_new" && echo "PASS core exports pinshuo_mini_new"
         ! nm -D --defined-only /usr/lib/$triplet/fcitx5/libpinshuo_mini_fcitx5_core.so | grep -q " pinshuo_test_" && echo "PASS no test hooks shipped"
         ldd /usr/lib/$triplet/fcitx5/libpinshuo-mini.so | grep -q "not found" && { echo "FAIL unresolved library"; ldd /usr/lib/$triplet/fcitx5/libpinshuo-mini.so; exit 1; }
         echo "PASS libraries resolve"
+        eng=/usr/lib/ibus-pinshuo-mini/ibus-engine-pinshuo-mini
+        grep -q "<exec>$eng --ibus</exec>" /usr/share/ibus/component/pinshuo-mini.xml && echo "PASS component exec path"
+        grep -q "<icon>ibus-pinshuo-mini</icon>" /usr/share/ibus/component/pinshuo-mini.xml && echo "PASS component icon"
+        ldd $eng | grep -q "not found" && { echo "FAIL engine unresolved library"; ldd $eng; exit 1; }
+        echo "PASS engine libraries resolve"
+        ! nm -D --defined-only $eng | grep -q "pinshuo_test_" && echo "PASS engine has no test hooks"
+        /ibus/smoke.sh $eng
+        apt-get remove -y -qq pinshuo-mini-ibus >/dev/null
+        [ ! -e $eng ] && [ -e /usr/lib/$triplet/fcitx5/libpinshuo-mini.so ] && echo "PASS removing ibus leaves fcitx5"
         apt-get remove -y -qq pinshuo-mini-fcitx5 >/dev/null
         [ ! -e /usr/lib/$triplet/fcitx5/libpinshuo-mini.so ] && echo "PASS removed cleanly"
     '

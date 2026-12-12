@@ -1,4 +1,4 @@
-pinshuo-mini-fcitx5 (0.1.0-1) unstable; urgency=medium
+pinshuo-mini (0.1.0-1) unstable; urgency=medium
 
   * Initial package; releases follow the git tags.
 

@@ -1,4 +1,4 @@
-Source: pinshuo-mini-fcitx5
+Source: pinshuo-mini
 Section: utils
 Priority: optional
 Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
@@ -10,6 +10,8 @@ Build-Depends: debhelper-compat (= 13),
                g++,
                pkg-config,
                libfcitx5core-dev (>= 5.1.9),
+               libibus-1.0-dev,
+               libglib2.0-dev,
 Standards-Version: 4.7.0
 Homepage: https://github.com/Pinshuo-org/pinshuo-mini
 Rules-Requires-Root: no
@@ -22,4 +24,16 @@ Description: Pinshuo mini pinyin input method for fcitx5
  Gateway; candidates are shown in fcitx5's own candidate window.
  .
  This package contains only the fcitx5 frontend. The Gateway and the pinyin
+ backend run separately (see deploy/ in the source repository).
+
+Package: pinshuo-mini-ibus
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, ibus
+Description: Pinshuo mini pinyin input method for IBus
+ Pinshuo mini pinyin input method for IBus. It talks to the Pinshuo mini
+ Gateway; candidates are shown in IBus's own candidate window. After
+ installing, restart IBus (ibus restart) and add "拼说mini" in the input
+ method settings.
+ .
+ This package contains only the IBus engine. The Gateway and the pinyin
  backend run separately (see deploy/ in the source repository).

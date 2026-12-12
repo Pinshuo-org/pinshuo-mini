@@ -1,0 +1,13 @@
+# RPM 构建和测试镜像:在 fcitx5 前端的测试镜像(Fedora 45、rpm-build、cmake、Rust)上加 IBus 的开发包。
+# 构建:packaging/rpm/build-rpm.sh 自动完成(先建 base,再建这个)。
+ARG BASE=localhost/pinshuo-mini-fcitx5-test
+FROM ${BASE}
+# updates 源的 metalink 在这台机器上连不上镜像,只用 release 源(同 frontends/fcitx5/Containerfile)。
+RUN dnf -y --setopt=retries=10 --disablerepo=fedora-cisco-openh264 --disablerepo=updates install --setopt=install_weak_deps=False \
+        ibus \
+        ibus-devel \
+        glib2-devel \
+        dbus-daemon \
+        dbus-tools \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5

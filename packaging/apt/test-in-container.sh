@@ -29,9 +29,9 @@ podman run --rm --network=host --security-opt label=disable -v "$work:/w" -e DEB
             || python3 -c "import urllib.request;open(\"/usr/share/keyrings/pinshuo-archive-keyring.gpg\",\"wb\").write(urllib.request.urlopen(\"http://127.0.0.1:8099/pinshuo-archive-keyring.gpg\").read())"
         echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] http://127.0.0.1:8099 stable main" >/etc/apt/sources.list.d/pinshuo.list
         apt-get update -qq 2>&1 | grep -v "^$" | tail -3 || true
-        apt-get install -y -qq pinshuo-mini-fcitx5 >/dev/null
-        dpkg -s pinshuo-mini-fcitx5 | grep -E "^(Status|Version)" && echo "PASS apt install from the signed repository"
-        apt-get remove -y -qq pinshuo-mini-fcitx5 >/dev/null
+        apt-get install -y -qq pinshuo-mini-fcitx5 pinshuo-mini-ibus >/dev/null
+        dpkg -s pinshuo-mini-fcitx5 pinshuo-mini-ibus | grep -c "^Status: install ok installed" | grep -qx 2 && echo "PASS apt install of both packages from the signed repository"
+        apt-get remove -y -qq pinshuo-mini-fcitx5 pinshuo-mini-ibus >/dev/null
 
         # 另一把密钥签的仓库必须被拒绝。
         rm -f /usr/share/keyrings/pinshuo-archive-keyring.gpg

@@ -11,6 +11,17 @@ override_dh_auto_configure:
 	# 版本号只影响 CMake 里的 RPM 打包,对 deb 没有影响;cargo 步骤带 --locked。
 	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DPINSHUO_BUILD_TESTS=OFF -DPINSHUO_TEST_HOOKS=OFF
 
+# IBus 引擎是纯 Rust(不走 CMake),不在工作区的 default-members 里,要 -p 显式指定;cargo 步骤带 --locked。
+override_dh_auto_build:
+	dh_auto_build
+	cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
+
+# 两个二进制包:cmake 的安装结果在 debian/tmp,由 debian/*.install 分给各包。IBus 的布局由三种包格式共用的脚本决定。
+override_dh_auto_install:
+	dh_auto_install
+	packaging/ibus/install.sh --binary target/release/ibus-engine-pinshuo-mini \
+		--destdir debian/tmp --prefix /usr --libexecdir /usr/lib/ibus-pinshuo-mini
+
 # 没有测试程序可跑(测试在 CI 的容器里做)。
 override_dh_auto_test:
 

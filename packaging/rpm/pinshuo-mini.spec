@@ -1,12 +1,12 @@
-# 拼说mini 的 fcitx5 前端(Fedora COPR 用)。
+# 拼说mini 的输入法前端:一个源码包出两个 RPM,pinshuo-mini-fcitx5 和 pinshuo-mini-ibus(Fedora COPR 用)。
 # 版本号和发布号由 .copr/Makefile 或 packaging/rpm/build-rpm.sh 经 --define 传入;下面的默认值只在直接 rpmbuild 时用。
 %{!?pkgversion: %global pkgversion 0.1.0}
 %{!?pkgrelease: %global pkgrelease 1}
 
-Name:           pinshuo-mini-fcitx5
+Name:           pinshuo-mini
 Version:        %{pkgversion}
 Release:        %{pkgrelease}%{?dist}
-Summary:        Pinshuo mini pinyin input method for fcitx5
+Summary:        Pinshuo mini pinyin input method frontends
 License:        Apache-2.0
 URL:            https://github.com/Pinshuo-org/pinshuo-mini
 Source0:        pinshuo-mini-%{version}.tar.gz
@@ -20,12 +20,37 @@ BuildRequires:  gcc-c++
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  pkgconfig(Fcitx5Core) >= 5.1.9
+BuildRequires:  pkgconfig(ibus-1.0)
+BuildRequires:  pkgconfig(glib-2.0)
 
 %description
+Pinshuo mini pinyin input method. The frontends talk to the Pinshuo mini
+Gateway; the Gateway and the pinyin backend run separately (see deploy/ in
+the source repository). This source package builds the fcitx5 and IBus
+frontends; install the one that matches your input method framework.
+
+%package -n pinshuo-mini-fcitx5
+Summary:        Pinshuo mini pinyin input method for fcitx5
+Requires:       fcitx5
+
+%description -n pinshuo-mini-fcitx5
 Pinshuo mini pinyin input method for fcitx5. It talks to the Pinshuo mini
 Gateway; candidates are shown in fcitx5's own candidate window.
 
 This package contains only the fcitx5 frontend. The Gateway and the pinyin
+backend run separately (see deploy/ in the source repository).
+
+%package -n pinshuo-mini-ibus
+Summary:        Pinshuo mini pinyin input method for IBus
+Requires:       ibus
+
+%description -n pinshuo-mini-ibus
+Pinshuo mini pinyin input method for IBus. It talks to the Pinshuo mini
+Gateway; candidates are shown in IBus's own candidate window. After
+installing, restart IBus (ibus restart) and add "拼说mini" in the input
+method settings.
+
+This package contains only the IBus engine. The Gateway and the pinyin
 backend run separately (see deploy/ in the source repository).
 
 %prep
@@ -48,11 +73,16 @@ CARGO
     -DPINSHUO_TEST_HOOKS=OFF \
     -DPINSHUO_RELEASE_VERSION=%{version}
 %cmake_build
+# IBus 引擎是纯 Rust(glib-rs + 手写的 libibus FFI),不走 CMake;不在工作区的 default-members 里,要 -p 显式指定。
+cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
 
 %install
 %cmake_install
+packaging/ibus/install.sh --binary target/release/ibus-engine-pinshuo-mini \
+    --destdir %{buildroot} --prefix %{_prefix} --libexecdir %{_libexecdir}
 
-%files
+# 主包没有文件,不会生成;两个前端各自成包。
+%files -n pinshuo-mini-fcitx5
 %license LICENSE
 %license NOTICE
 %{_libdir}/fcitx5/libpinshuo-mini.so
@@ -61,6 +91,14 @@ CARGO
 %{_datadir}/fcitx5/inputmethod/pinshuo-mini.conf
 %{_datadir}/icons/hicolor/scalable/apps/pinshuo-mini.svg
 
+%files -n pinshuo-mini-ibus
+%license LICENSE
+%license NOTICE
+%{_libexecdir}/ibus-engine-pinshuo-mini
+%{_datadir}/ibus/component/pinshuo-mini.xml
+%{_datadir}/icons/hicolor/scalable/apps/ibus-pinshuo-mini.svg
+
 %changelog
 * Fri Dec 11 2026 Pinshuo-org <noreply@pinshuo.hagicode.com> - 0.1.0-1
 - Initial package for the COPR build; releases follow the git tags.
+- Add the pinshuo-mini-ibus subpackage next to pinshuo-mini-fcitx5.

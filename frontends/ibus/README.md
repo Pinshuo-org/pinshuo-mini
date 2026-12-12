@@ -14,6 +14,10 @@
 | `engine` | `PinshuoMiniEngine`:每个输入上下文一个控制器,按键、焦点、重置、翻页、鼠标点选都转给控制器 |
 | `main.rs` | 引擎进程的入口 |
 
+## 安装包
+
+Fedora(COPR)、Arch(AUR)、Debian/Ubuntu(APT 仓库)的包名是 `pinshuo-mini-ibus`,安装方法和一次性的准备见 [`packaging/README.md`](../../packaging/README.md)。包里的布局(引擎、组件文件、图标)由 [`packaging/ibus/install.sh`](../../packaging/ibus/install.sh) 决定。装好后 `ibus restart`,在输入法设置里添加「拼说mini」。
+
 ## 组件文件
 
 `src/pinshuo-mini.xml.in` 是模板,安装前替换两个占位符:
@@ -81,7 +85,7 @@ frontends/ibus/tests/run-in-container.sh e2e    # 只跑端到端
 
 没有做的或未验证的:
 
-- 手写 FFI 的偏移和大小(`measured` 模块里的数字)是从参考实现抄来的,本仓库没有用 `offsetof` 重新量过。容器里引擎启动时 `verify_layout()` 对运行时的布局做了核对并通过,但只覆盖 ibus 1.5.35;其他版本没有验证。
+- 手写 FFI 的偏移和大小(`measured` 模块里的数字)是从参考实现抄来的,本仓库没有用 `offsetof` 重新量过。容器里引擎启动时 `verify_layout()` 对运行时的布局做了核对并通过,`run-in-container.sh` 只覆盖 ibus 1.5.35。打成包之后,`packaging/ibus/smoke.sh` 在装好的包上又试过:引擎在真 ibus-daemon 下启动并保持运行(没有报布局不一致),版本是 Fedora 45 的 1.5.35-beta2、Arch 的 1.5.35-rc1、Debian 13 的 1.5.32;只是启动,没有再跑按键场景。其他版本没有验证。
 - 没有在真实桌面会话里用 GNOME 或 KDE 的输入法设置切换过,也没有在真实应用里打字。
 - `start_timer` 返回的定时器不可取消(核心的同步控制器目前不用定时器)。
 - 没有语音、界面辅助进程、多引擎、托盘:M5 的范围只有拼音。
