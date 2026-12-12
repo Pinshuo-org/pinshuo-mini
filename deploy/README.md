@@ -23,6 +23,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 | 命令 | 做什么 |
 | --- | --- |
 | `install` | 检查 podman → 拉镜像并启动(等拼音就绪)→ 装前端 → 把脚本装到 `~/.local/bin/pinshuo-mini` → 记下配置。`--frontend fcitx5\|ibus\|none`、`--autostart`、`--dry-run` |
+| `frontend` | 只装输入法前端(`--frontend fcitx5\|ibus`):已有后端、或重装前端时用。root 运行时不用 sudo |
 | `up` / `down` / `restart` | 启动、停止并删除容器(用户词库在卷里,保留)、重启。已经在运行时 `up` 什么也不做 |
 | `status` | 容器状态加 `pinshuo-cli status`;拼音可用时退出码 0 |
 | `doctor` | 逐项检查 podman、socket、容器、Gateway、前端包,失败项给出处理办法 |
@@ -39,8 +40,9 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 - **万象数据**:在后端镜像的 `/var/lib/pinshuo/wanxiang-data`(版本、来源、许可证见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。`--wanxiang-dir` 把你的目录只读挂到同一个路径,盖住它;`--schema` 改方案标识。个人 `*.custom.yaml` 补丁放进你自己的数据目录里。
 - **Gateway 配置**:镜像里是 [`gateway.example.toml`](gateway.example.toml);`--gateway-config` 换成自己的文件。
 - **配置**:`install`、`update` 或加了 `--save` 时,把 `--version`、`--wanxiang-dir`、`--schema`、`--gateway-config`、`--local` 记进 `~/.config/pinshuo-mini/config`(只认这几个键),`up`、`restart`、自启动沿用。
-- **sudo 只用在装前端包**:Fedora 是 `dnf copr enable` 加 `dnf install`,Debian、Ubuntu 是加 APT 源加 `apt-get install`。不认识的发行版或 Arch 只装后端并说明原因。
+- **sudo 只用在装前端包**(root 直接运行,例如在容器里):Fedora 是 `dnf copr enable` 加 `dnf install`,Debian、Ubuntu 是加 APT 源加 `apt-get install`。不认识的发行版或 Arch 只装后端并说明原因。
 - **不碰输入法进程**:不重启 fcitx5 或 IBus(在 KDE Wayland 上直接杀掉 fcitx5 会让桌面丢失输入),装好后打印要你自己做的步骤。
+- **实测过的前端安装**:在干净的 Debian 13 和 Fedora 45 容器里(root,`frontend --frontend fcitx5`)加 APT 源或 COPR、装上 `pinshuo-mini-fcitx5` 0.2.0,Debian 上又装了 `pinshuo-mini-ibus`,重复运行不出错。容器里没有桌面,没有验证输入法能不能真的打字。
 - **不支持**:Windows(用安装包加 [TCP 版](#tcp-版windows-前端用))、非 x86_64 的前端包、root 用户。
 
 镜像第一次启动要部署万象方案(编译词典),一两分钟,`install` 和 `up` 会等到拼音可用。之后的启动很快(部署产物在卷里)。

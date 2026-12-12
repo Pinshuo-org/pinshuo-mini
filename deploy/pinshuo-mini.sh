@@ -10,6 +10,7 @@
 #
 # 命令:
 #   install     检查环境 → 拉镜像并启动 Gateway 和万象后端 → 装输入法前端 → 把本脚本装到 ~/.local/bin/pinshuo-mini
+#   frontend    只装输入法前端(选项 --frontend;用于已有后端,或重装前端)
 #   up          启动两个容器(已在运行就什么也不做)
 #   down        停止并删除两个容器,保留用户词库(卷)
 #   restart     down 再 up
@@ -99,6 +100,12 @@ priv() {
     printf '[dry-run] sudo'
     printf ' %q' "$@"
     printf '\n'
+  elif [ "$(id -u)" = 0 ]; then
+    # root(例如在容器里装前端)不需要 sudo。
+    printf '+'
+    printf ' %q' "$@"
+    printf '\n'
+    "$@"
   else
     printf '+ sudo'
     printf ' %q' "$@"
@@ -420,6 +427,7 @@ install_frontend() {
       priv dnf -y install "pinshuo-mini-$fe"
       ;;
     debian)
+      command -v curl >/dev/null 2>&1 || die "需要 curl 来取 APT 源的签名密钥: sudo apt install curl ca-certificates"
       local tmp
       tmp=$(mktemp -d)
       if [ "$DRY_RUN" = 1 ]; then
@@ -590,6 +598,14 @@ cmd_uninstall() {
   esac
 }
 
+cmd_frontend() {
+  need_linux
+  [ "$DRY_RUN" = 1 ] && say "(--dry-run:下面只打印命令,不执行)"
+  install_frontend
+  [ -z "$FRONTEND_INSTALLED" ] || frontend_next_steps "$FRONTEND_INSTALLED"
+  return 0
+}
+
 cmd_version() {
   say "脚本默认版本: $DEFAULT_VERSION"
   say "后端镜像: $BACKEND_IMAGE"
@@ -654,7 +670,7 @@ usage() {
   if [ -n "$SELF" ] && [ -f "$SELF" ]; then
     sed -n '2,/^set -euo/p' "$SELF" | sed '$d' | sed 's/^# \{0,1\}//'
   else
-    echo "用法: pinshuo-mini.sh <install|up|down|restart|status|logs|doctor|update|build|autostart|uninstall|version> [选项]"
+    echo "用法: pinshuo-mini.sh <install|frontend|up|down|restart|status|logs|doctor|update|build|autostart|uninstall|version> [选项]"
     echo "完整说明: $REPO_URL/blob/main/deploy/README.md"
   fi
 }
@@ -696,6 +712,7 @@ main() {
   resolve_settings
   case "$CMD" in
     install) cmd_install ;;
+    frontend) cmd_frontend ;;
     up) cmd_up ;;
     down) cmd_down ;;
     restart) cmd_restart ;;

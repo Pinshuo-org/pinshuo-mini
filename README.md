@@ -104,7 +104,7 @@ sudo apt update
 - RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测;Arch 的包只在容器里验证过;Windows 只构建了 x86_64。
 - `.rpm`、`.deb` 文件本身未签名,APT 仓库的元数据有签名。
 - Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
-- 一键脚本和 GHCR 镜像随下一个发布才有:脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的命令只用 `--dry-run` 检查过,没有在 Debian、Ubuntu 上实际运行。
+- 一键脚本和 GHCR 镜像随下一个发布才有:脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里实际装过包(0.2.0),没有在带桌面的 Debian、Ubuntu 上验证能不能打字,Ubuntu 没有测。
 
 ## 想深入了解
 
