@@ -30,6 +30,47 @@
 | M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
 | M7 | 用真实万象数据,在各平台前端里端到端冒烟(含真桌面里的 IBus、fcitx5,真实 Windows 上的 TSF,以及 Windows 连 Gateway 的方式) | 未开始 |
 
+## 安装
+
+装好能打字需要两部分:**前端**(输入法,有安装包)和 **Gateway 加万象后端**(目前没有系统包,用容器运行)。只装前端包不能打字。
+
+### 1. 起 Gateway 和后端
+
+需要 rootless podman,按 [`deploy/README.md`](deploy/README.md) 准备万象数据、起容器:
+
+```bash
+podman compose -f deploy/compose.yaml up -d
+```
+
+前端默认连 `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`(Linux)或 `tcp:127.0.0.1:7001`(Windows,见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
+
+### 2. 装前端
+
+按系统和输入法框架选一个包,发行版安装包的详情见 [`packaging/README.md`](packaging/README.md):
+
+| 系统 | fcitx5 | IBus |
+| --- | --- | --- |
+| Fedora 44、45、rawhide(x86_64) | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-fcitx5` | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-ibus` |
+| Debian 13+、Ubuntu 25.04+(amd64) | `sudo apt install pinshuo-mini-fcitx5`(先加 APT 源,见下) | `sudo apt install pinshuo-mini-ibus`(先加 APT 源,见下) |
+| Arch、Manjaro | `yay -S pinshuo-mini-fcitx5`(**暂未上线**) | `yay -S pinshuo-mini-ibus`(**暂未上线**) |
+
+Debian、Ubuntu 要先加签名的 APT 源(只需一次):
+
+```bash
+curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pinshuo-org.github.io/pinshuo-mini stable main" | sudo tee /etc/apt/sources.list.d/pinshuo.list
+sudo apt update
+```
+
+**Windows**:从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 运行。安装包没有代码签名,系统可能弹出警告。
+
+装好之后:
+
+- fcitx5:`fcitx5 -r`,在 fcitx5 配置里把「Pinshuo mini」加进输入法列表(见 [`frontends/fcitx5/README.md`](frontends/fcitx5/README.md))。
+- IBus:`ibus restart`,在输入法设置里添加「拼说mini」(见 [`frontends/ibus/README.md`](frontends/ibus/README.md))。
+
+限制:fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持;RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测;Arch 的包只在容器里验证过。所有前端都没有在真实桌面里用真实万象数据打过字(M7)。`.rpm`、`.deb` 文件本身未签名,APT 仓库的元数据有签名。
+
 ## 构建和测试
 
 ```bash
