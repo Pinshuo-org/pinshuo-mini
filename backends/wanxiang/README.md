@@ -38,7 +38,7 @@ podman build -f backends/wanxiang/Containerfile -t pinshuo-mini-backend-wanxiang
 podman run --rm pinshuo-mini-backend-wanxiang:local --help
 ```
 
-- 基础镜像使用 `registry.fedoraproject.org/fedora:45`(内置 `librime`、`librime-lua`、`librime-octagram`)。可用 `--build-arg BASE_IMAGE=...` 覆盖。
+- 构建和包的来源是 `registry.fedoraproject.org/fedora:45`(自带 `librime`、`librime-lua`、`librime-octagram`),可用 `--build-arg BASE_IMAGE=...` 覆盖。运行镜像从 `scratch` 起:`dnf --installroot` 只装 `librime` 及两个插件、`bash`、`coreutils-single`(入口命令要 `sh` 和 `rm`),不带完整的 Fedora 基础层。二进制用 `--profile container` 构建(去符号、LTO,见根 `Cargo.toml`)。内置万象数据时镜像约 494 MB(之前约 680 MB),其中数据约 454 MB;不内置数据时只有几十 MB。
 - 镜像以非 root 用户 `pinshuo`(uid 1000)运行,只包含二进制和 `librime` 运行时库,不包含万象方案数据或词库。
 
 ### 升级 librime 之后:重新量一次布局

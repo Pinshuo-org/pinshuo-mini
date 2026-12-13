@@ -43,6 +43,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 - 改了 `protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md` 或 `deploy/compose.yaml` 之一,同步更新 `docs/architecture.md`。它的"依据"一节列出了这些来源。
 - 一键脚本 `deploy/pinshuo-mini.sh` 用 `podman run`,不依赖 `podman.socket`。它的容器参数要和 `deploy/compose.yaml` 保持一致(改一边就同步另一边);`DEFAULT_VERSION` 那一行带 `# release-stamp` 标记,发布时由 `release.yml` 的 `deploy-script` 任务替换,不要手动改成版本号,也不要改掉这个标记。脚本不重启 fcitx5 或 IBus,不要加这个动作。提交前跑 `shellcheck deploy/pinshuo-mini.sh`。
 - 万象数据在后端镜像里(`backends/wanxiang/Containerfile` 的 `WANXIANG_VERSION`、`WANXIANG_ZIP_SHA256`、`WANXIANG_GRAM_SHA256`)。升级时三个一起改,校验和取自上游发布的 digest;许可证是 CC-BY-4.0,署名文件在镜像里,不要去掉。
+- 两个镜像的运行阶段从 `scratch` 起,用 `dnf --installroot` 装最小根文件系统,二进制用根 `Cargo.toml` 的 `[profile.container]` 构建。Gateway 约 14 MB:`glibc`、`libgcc` 加静态 `busybox`(只给入口命令用 `sh` 和 `rm`),并删掉了 bash、`ldconfig`、iconv 数据和 rpmdb(所以镜像扫描工具认不出里面的包版本)。后端不含数据几十 MB:`librime` 及插件加 `bash`、`coreutils-single`。要在镜像里多一个命令或库,加到 `rootfs` 阶段;Gateway 里 busybox 目前只链了 `sh` 和 `rm`,要别的命令得自己加链接。
 - 容器的 Fedora 软件源缓存由 Containerfile 的 `FEDORA_CACHE` 控制:默认 `auto`,连得上 NAS 才启用;`--build-arg FEDORA_CACHE=off` 关闭。相关行带有 `# package-cache: nas-fedora` 标记,便于检索。
 
 ## 陷阱
