@@ -2,6 +2,7 @@
 #
 # 谁来启动它:
 #   release-publish-scheduled.yml 在夜间发布草稿之后 dispatch 它,带 tag。
+#   在 GitHub 界面手动发布草稿(release: published 事件):标签取自这次发布,自动构建。预发布版的标签不是 vX.Y.Z,会在 prepare 里报错退出。
 #   手动运行:填 tag(重跑失败的构建,或为已发布的标签补资产,--clobber 会替换同名资产);不填 tag 只构建,产物当作工作流产物保留 7 天,不动任何发布。
 #
 # 资产:
@@ -29,6 +30,10 @@
 name: release
 
 on:
+  # 在 GitHub 界面手动发布草稿时触发,标签取自这次发布。
+  # 夜间发布用 GITHUB_TOKEN,它发布的发布不会触发这个事件,仍由 release-publish-scheduled.yml 显式 dispatch,不会重复构建。
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -46,7 +51,7 @@ permissions:
 
 # 同一个标签排队,不互相覆盖资产。
 concurrency:
-  group: release-${{ inputs.tag || github.ref }}
+  group: release-${{ inputs.tag || github.event.release.tag_name || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -63,7 +68,7 @@ jobs:
     steps:
       - id: meta
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
