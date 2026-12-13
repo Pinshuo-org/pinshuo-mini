@@ -55,7 +55,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_KIT_REF: ac450bef622aed9d85aea94fe95eea0e911c0217
+  RELEASE_KIT_REF: 38056d672962638b2bac3bdfb49e7ed430495ec5
 
 # 同一个标签排队,不互相覆盖资产。
 concurrency:
@@ -365,35 +365,21 @@ jobs:
           ref: ${{ needs.prepare.outputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/podman-setup
+      - name: 取发布工具
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
+          persist-credentials: false
+      # 镜像清单(名字、Containerfile、许可证)在 .release/images.conf。
       - name: 构建镜像
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "REGISTRY=ghcr.io/${owner}" >>"$GITHUB_ENV"
-          src="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          podman build -f backends/wanxiang/Containerfile \
-            --label "org.opencontainers.image.source=${src}" \
-            --label "org.opencontainers.image.version=${VERSION}" \
-            --label "org.opencontainers.image.licenses=Apache-2.0 AND CC-BY-4.0" \
-            -t "ghcr.io/${owner}/pinshuo-mini-backend-wanxiang:${VERSION}" .
-          podman build -f gateway/Containerfile \
-            --label "org.opencontainers.image.source=${src}" \
-            --label "org.opencontainers.image.version=${VERSION}" \
-            --label "org.opencontainers.image.licenses=Apache-2.0" \
-            -t "ghcr.io/${owner}/pinshuo-mini-gateway:${VERSION}" .
-          # 备选拼音后端(原型)。青简链接了 GPL-3.0-or-later 的青简 Core,镜像按它分发,
-          # 镜像里附许可证文本和对应源码说明(/usr/share/licenses/pinshuo-backend-qingjian/);libime 动态链接发行版包(包的许可证是 LGPLv2+ AND MIT AND BSD,镜像里的 /usr/share/licenses/libime 有文本)。
-          podman build -f backends/qingjian/Containerfile \
-            --label "org.opencontainers.image.source=${src}" \
-            --label "org.opencontainers.image.version=${VERSION}" \
-            --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
-            -t "ghcr.io/${owner}/pinshuo-mini-backend-qingjian:${VERSION}" .
-          podman build -f backends/libime/Containerfile \
-            --label "org.opencontainers.image.source=${src}" \
-            --label "org.opencontainers.image.version=${VERSION}" \
-            --label "org.opencontainers.image.licenses=Apache-2.0 AND LGPL-2.1-or-later AND MIT AND LicenseRef-Callaway-BSD" \
-            -t "ghcr.io/${owner}/pinshuo-mini-backend-libime:${VERSION}" .
-          podman images
+          .release-kit/bin/release images build --manifest .release/images.conf --version "$VERSION" \
+            --registry "ghcr.io/${owner}" --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
       # 脚本按 PINSHUO_REGISTRY 和 PINSHUO_VERSION 找镜像;本机已有同名镜像,所以不会去拉。
       - name: 冒烟(一键脚本,内置的真实万象数据)
         run: |
@@ -412,15 +398,9 @@ jobs:
           done
       - name: 登录并推送
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for name in pinshuo-mini-backend-wanxiang pinshuo-mini-gateway pinshuo-mini-backend-qingjian pinshuo-mini-backend-libime; do
-            podman push "${REGISTRY}/${name}:${VERSION}"
-            podman tag "${REGISTRY}/${name}:${VERSION}" "${REGISTRY}/${name}:latest"
-            podman push "${REGISTRY}/${name}:latest"
-          done
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .release-kit/bin/release images push --manifest .release/images.conf --version "$VERSION" --registry "$REGISTRY" --login-host ghcr.io
 
   copr:
     name: trigger the COPR build
@@ -435,20 +415,19 @@ jobs:
       COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
       COPR_PROJECT: ${{ vars.COPR_PROJECT }}
     steps:
+      - name: 取发布工具
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
+          persist-credentials: false
       # COPR 克隆仓库,在标签上用 .copr/Makefile 做源码 RPM(packaging/rpm/copr-srpm.sh),再按 spec 构建;结果等到出来,失败就让任务失败。
+      # 缺 COPR_CONFIG 或 COPR_PROJECT 时跳过(见 packaging/README.md)。
       - name: 提交标签的构建
         run: |
-          set -euo pipefail
-          if [ -z "$COPR_CONFIG" ] || [ -z "$COPR_PROJECT" ]; then
-            echo "::notice::COPR_CONFIG or COPR_PROJECT is not set; skipping the COPR build (see packaging/README.md)."
-            exit 0
-          fi
-          mkdir -p ~/.config
-          umask 077
-          printf '%s\n' "$COPR_CONFIG" >~/.config/copr
-          pipx install copr-cli >/dev/null
-          copr-cli buildscm --clone-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" --commit "$TAG" \
-            --type git --method make_srpm --spec packaging/rpm/pinshuo-mini.spec "$COPR_PROJECT"
+          .release-kit/bin/release publish-copr --clone-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" \
+            --commit "$TAG" --spec packaging/rpm/pinshuo-mini.spec
 
   aur:
     name: update the AUR packages
@@ -470,19 +449,16 @@ jobs:
       - uses: ./.github/actions/podman-setup
         with:
           free-disk: "false"
+      - name: 取发布工具
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
+          persist-credentials: false
+      # 缺 AUR_SSH_PRIVATE_KEY 时跳过(见 packaging/README.md)。
       - name: 更新 AUR
-        run: |
-          set -euo pipefail
-          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
-            echo "::notice::AUR_SSH_PRIVATE_KEY is not set; skipping the AUR update (see packaging/README.md)."
-            exit 0
-          fi
-          umask 077
-          key="$RUNNER_TEMP/aur_key"
-          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" >"$key"
-          for pkg in fcitx5 ibus; do
-            packaging/arch/publish-aur.sh --package "$pkg" --version "$VERSION" --ssh-key "$key" --push
-          done
+        run: .release-kit/bin/release publish-aur --script packaging/arch/publish-aur.sh --version "$VERSION" --package fcitx5 --package ibus
 
   apt-repo:
     name: publish the APT repository
@@ -507,41 +483,32 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.ref }}
           persist-credentials: false
+      - name: 取发布工具
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
+          persist-credentials: false
       - name: 检查配置
         id: cfg
-        run: |
-          if [ -z "$APT_GPG_PRIVATE_KEY" ]; then
-            echo "::notice::APT_GPG_PRIVATE_KEY is not set; skipping the APT repository (see packaging/README.md)."
-            echo "enabled=false" >>"$GITHUB_OUTPUT"
-          else
-            echo "enabled=true" >>"$GITHUB_OUTPUT"
-          fi
+        run: .release-kit/bin/release configured --label "the APT repository (see packaging/README.md)" --output "$GITHUB_OUTPUT" APT_GPG_PRIVATE_KEY
       # 仓库每次整体重建:把所有已发布版本的 deb 收齐(草稿不收),这样旧版本不会从仓库里消失。
       - name: 收集所有已发布的 deb
         if: steps.cfg.outputs.enabled == 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p debs
-          for tag in $(gh release list --limit 200 --json tagName,isDraft,isPrerelease --jq '.[] | select(.isDraft | not) | select(.isPrerelease | not) | .tagName'); do
-            gh release download "$tag" --dir debs --pattern 'pinshuo-mini-*_*.deb' --clobber 2>/dev/null || echo "no deb in $tag"
-          done
-          ls -l debs
+        run: .release-kit/bin/release fetch-assets --dir debs --pattern 'pinshuo-mini-*_*.deb' --all-published
       - name: 建仓库并签名
         if: steps.cfg.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq --no-install-recommends apt-utils gnupg >/dev/null
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          install -d -m 700 "$GNUPGHOME"
-          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
-          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          .release-kit/bin/release gpg-import --key-env APT_GPG_PRIVATE_KEY --pass-env APT_GPG_PASSPHRASE \
+            --home "$RUNNER_TEMP/gnupg" --env-file "$RUNNER_TEMP/gpg.env"
+          . "$RUNNER_TEMP/gpg.env"
           pass=()
-          if [ -n "$APT_GPG_PASSPHRASE" ]; then
-            printf '%s' "$APT_GPG_PASSPHRASE" >"$RUNNER_TEMP/pass"
-            pass=(--passphrase-file "$RUNNER_TEMP/pass")
-          fi
+          if [ -n "$GPG_PASSPHRASE_FILE" ]; then pass=(--passphrase-file "$GPG_PASSPHRASE_FILE"); fi
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          packaging/apt/build-repo.sh --debs debs --out site --key "$key" \
+          packaging/apt/build-repo.sh --debs debs --out site --key "$GPG_KEY" \
             --base-url "https://${owner}.github.io/${GITHUB_REPOSITORY#*/}" "${pass[@]}"
       - uses: actions/configure-pages@v5
         if: steps.cfg.outputs.enabled == 'true'
@@ -575,20 +542,21 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: 检查配置
-        id: cfg
-        run: |
-          if [ -z "$PPA_GPG_PRIVATE_KEY" ] || [ -z "$PPA_TARGET" ] || [ -z "$PPA_SERIES" ]; then
-            echo "::notice::PPA_GPG_PRIVATE_KEY, PPA_TARGET or PPA_SERIES is not set; skipping the PPA upload (see packaging/README.md)."
-            echo "enabled=false" >>"$GITHUB_OUTPUT"
-          else
-            echo "enabled=true" >>"$GITHUB_OUTPUT"
-          fi
+      # 先检出本仓库、再检出发布工具,然后才检查配置(检出会清掉工作区里多余的目录)。
       - uses: actions/checkout@v6
-        if: steps.cfg.outputs.enabled == 'true'
         with:
           ref: ${{ needs.prepare.outputs.ref }}
           persist-credentials: false
+      - name: 取发布工具
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
+          persist-credentials: false
+      - name: 检查配置
+        id: cfg
+        run: .release-kit/bin/release configured --label "the PPA upload (see packaging/README.md)" --output "$GITHUB_OUTPUT" PPA_GPG_PRIVATE_KEY PPA_TARGET PPA_SERIES
       - uses: ./.github/actions/podman-setup
         if: steps.cfg.outputs.enabled == 'true'
         with:
@@ -600,26 +568,22 @@ jobs:
           set -euo pipefail
           orig="pinshuo-mini_${VERSION}.orig.tar.xz"
           mkdir -p packaging/dist/ppa
-          gh release download "$TAG" --dir packaging/dist/ppa --pattern "$orig" --clobber 2>/dev/null || echo "no $orig on the release yet"
+          .release-kit/bin/release fetch-assets --dir packaging/dist/ppa --pattern "$orig" --tag "$TAG"
           args=()
           if [ -f "packaging/dist/ppa/$orig" ]; then args=(--orig "packaging/dist/ppa/$orig"); fi
           packaging/deb/build-ppa-source.sh --version "$VERSION" --series "$PPA_SERIES" --revision "${PPA_REVISION:-1}" "${args[@]}"
-          if [ "${#args[@]}" = 0 ]; then gh release upload "$TAG" "packaging/dist/ppa/$orig"; fi
+          if [ "${#args[@]}" = 0 ]; then .release-kit/bin/release upload-assets --tag "$TAG" --file "packaging/dist/ppa/$orig"; fi
       - name: 签名并上传
         if: steps.cfg.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq --no-install-recommends devscripts dput gnupg >/dev/null
-          export GNUPGHOME="$RUNNER_TEMP/gnupg-ppa"
-          install -d -m 700 "$GNUPGHOME"
-          printf '%s' "$PPA_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
-          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          .release-kit/bin/release gpg-import --key-env PPA_GPG_PRIVATE_KEY --pass-env PPA_GPG_PASSPHRASE \
+            --home "$RUNNER_TEMP/gnupg-ppa" --env-file "$RUNNER_TEMP/gpg-ppa.env"
+          . "$RUNNER_TEMP/gpg-ppa.env"
           pass=()
-          if [ -n "$PPA_GPG_PASSPHRASE" ]; then
-            (umask 077; printf '%s' "$PPA_GPG_PASSPHRASE" >"$RUNNER_TEMP/ppa-pass")
-            pass=(--passphrase-file "$RUNNER_TEMP/ppa-pass")
-          fi
-          packaging/deb/upload-ppa.sh --ppa "$PPA_TARGET" --key "$key" --dir packaging/dist/ppa "${pass[@]}"
+          if [ -n "$GPG_PASSPHRASE_FILE" ]; then pass=(--passphrase-file "$GPG_PASSPHRASE_FILE"); fi
+          packaging/deb/upload-ppa.sh --ppa "$PPA_TARGET" --key "$GPG_KEY" --dir packaging/dist/ppa "${pass[@]}"
       - uses: actions/upload-artifact@v4
         if: steps.cfg.outputs.enabled == 'true'
         with:

@@ -13,7 +13,7 @@
 - `tools/pinshuo-cli/`:测试和冒烟用的命令行客户端,不是产品前端。
 - `deploy/`:一键脚本 `pinshuo-mini.sh`(用户日常用它)、compose 编排(开发和冒烟)、示例配置和 `smoke.sh`。
 - `packaging/`:COPR、AUR、APT、Launchpad PPA、deb 打包。PPA 用的 `debian/` 和 Debian 13 的 deb 共用 `packaging/deb/debian/`,改它之后两条都要跑:`packaging/deb/build-deb.sh` 和 `packaging/deb/build-ppa-source.sh` 加 `packaging/deb/test-ppa.sh`。
-- `.release/`:`assets.expect` 是发布上必须有的资产清单,`release.yml` 的 `verify` 任务读它。
+- `.release/`:`assets.expect` 是发布上必须有的资产清单,`release.yml` 的 `verify` 任务读它;`images.conf` 是 `images` 任务构建推送的镜像清单。`.release-kit/` 是工作流检出的发布工具,已被忽略,不要提交(否则会混进源码包)。
 - `.github/workflows/`:GitHub 上的 CI 和发布。`.gitea/workflows/sync-main.yml` 把 `main` 同步到 GitHub。
 
 ## 构建与测试
