@@ -19,6 +19,8 @@
 
 ## 结构
 
+![拼说mini 剖面图:自上而下是应用、输入法框架、拼说mini 前端、Gateway、万象后端](docs/images/mini-overview.zh.avif)
+
 ```text
 你打字的应用
    └─ 输入法框架(IBus / fcitx5 / Windows TSF)
@@ -47,6 +49,8 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 2. 拉取 Gateway 和万象后端的镜像并启动。万象数据已在镜像里,不用另外准备;第一次启动要部署方案,可能要一两分钟。
 3. 按你的系统装输入法前端(Fedora 用 COPR,Debian/Ubuntu 用 APT 源),需要 `sudo`,每条命令执行前都会打印。
 4. 把脚本装到 `~/.local/bin/pinshuo-mini`。
+
+![一键安装脚本依次做的四件事,以及之后要你自己做的事](docs/images/mini-install-flow.zh.avif)
 
 其他说明:
 

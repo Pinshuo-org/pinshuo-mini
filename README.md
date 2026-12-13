@@ -19,6 +19,8 @@ The goal is to get the whole "frontend ↔ Gateway ↔ engine" path working firs
 
 ## Structure
 
+![Pinshuo mini, cut open: the app, the input method framework, the Pinshuo mini frontend, the Gateway and the Wanxiang backend, from top to bottom](docs/images/mini-overview.en.avif)
+
 ```text
 the app you type in
    └─ input method framework (IBus / fcitx5 / Windows TSF)
@@ -47,6 +49,8 @@ The script does these things in order:
 2. Pulls the Gateway and Wanxiang backend images and starts them. The Wanxiang data is already in the image. The first start deploys the schema and can take a minute or two.
 3. Installs the input method frontend for your system (COPR on Fedora, an APT repository on Debian/Ubuntu). This uses `sudo`, and every command is printed before it runs.
 4. Installs itself to `~/.local/bin/pinshuo-mini`.
+
+![The four steps of the one-command install, and what you still do yourself](docs/images/mini-install-flow.en.avif)
 
 Notes:
 

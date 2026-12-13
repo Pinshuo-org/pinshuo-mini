@@ -1,12 +1,17 @@
 # 架构与交互
 
-拼说mini 的组件关系和一次打字的调用过程。图用 Mermaid 写,GitHub 上直接渲染。
+拼说mini 的组件关系和一次打字的调用过程。图是画好的 AVIF(在 [`images/`](images/README.md),英文版在同一目录),Mermaid 源留在每张图下面的折叠块里,改内容时两边一起改。
 
 换后端(雾凇、白霜、青简、libime)只是 Gateway 配置里登记的那一个后端不同,Gateway 和协议不变,见 [`deploy/README.md`](../deploy/README.md#换后端)。
 
 依据:`protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md`、`deploy/compose.yaml`。改了这些之后,这里要同步。
 
 ## 1. 架构图
+
+![架构图:前端、Gateway 和后端的组件关系](images/mini-architecture.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
 
 ```mermaid
 flowchart LR
@@ -57,6 +62,8 @@ flowchart LR
     PROTO -.定义.- CORE
 ```
 
+</details>
+
 要点:
 
 | 边界 | 协议 | 传输 | 说明 |
@@ -88,6 +95,11 @@ flowchart LR
 
 ### 2.1 启动:能力发现与健康检查
 
+![启动:能力发现与健康检查](images/mini-startup.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -107,9 +119,16 @@ sequenceDiagram
     end
 ```
 
+</details>
+
 ### 2.2 打字:一次完整输入(输入 `ni`,选词上屏)
 
 所有框架走同一条路径,图里的「输入法框架」在 Linux 上是 IBus 或 fcitx5,在 Windows 上是 TSF。「框架的按键回调」在 IBus 里是 `process_key_event`,其他框架对应各自的回调。
+
+![打字:一次完整输入,输入 ni 后选词上屏](images/mini-typing.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
 
 ```mermaid
 sequenceDiagram
@@ -167,9 +186,16 @@ sequenceDiagram
     end
 ```
 
+</details>
+
 不由拼音处理的键:没有组合时的空格、数字、翻页、上下键,以及任一修饰键按下的键,返回 `UNHANDLED`,按键交还应用。鼠标点候选走 `PinyinSelect`(页内下标)。
 
 ### 2.3 焦点离开与应用重置
+
+![焦点离开与应用重置](images/mini-reset.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
 
 ```mermaid
 sequenceDiagram
@@ -188,7 +214,14 @@ sequenceDiagram
     end
 ```
 
+</details>
+
 ### 2.4 后端失败:降级与恢复
+
+![后端失败:降级与恢复](images/mini-fallback.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
 
 ```mermaid
 sequenceDiagram
@@ -218,9 +251,16 @@ sequenceDiagram
     Note over IB,GW: OpenSession 在拼音不可用时直接返回<br/>CAPABILITY_UNAVAILABLE,不打开会话,前端稍后重试
 ```
 
+</details>
+
 后端在两次前端调用之间重启、且快于健康检查周期时,Gateway 没有记录断开。所以进入会话时,如果组合存在,会先做一次 `GetHealth` 探测,比较连接代数,发现重建就按组合丢失处理。
 
 ## 3. 前端状态
+
+![前端状态:空闲与组合中](images/mini-states.zh.avif)
+
+<details>
+<summary>Mermaid 源(改图时和上面的图一起改)</summary>
 
 ```mermaid
 stateDiagram-v2
@@ -233,6 +273,8 @@ stateDiagram-v2
     Composing --> Idle: 焦点离开 / 应用重置
     Composing --> Idle: CAPABILITY_UNAVAILABLE(组合丢失,按键交还)
 ```
+
+</details>
 
 ## 4. 没有画的部分
 

@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "pinshuo-mini 图片的生成脚本,见上一级 README.md",
+  "dependencies": {
+    "sharp": "^0.35.6"
+  }
+}
