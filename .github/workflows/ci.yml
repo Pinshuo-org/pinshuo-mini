@@ -393,6 +393,30 @@ jobs:
           deploy/pinshuo-mini.sh down "${args[@]}"
           ! podman container exists pinshuo-mini-gateway
 
+  # 同一个脚本换 docker 运行(GitHub 的 ubuntu 运行器自带 docker,守护进程以 root 运行)。先作为参考任务:不在 ci-pass 的 needs 里,
+  # 跑稳之后再加进去。
+  deploy-script-docker:
+    name: one-script deploy (docker run, no compose)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建镜像(不内置万象数据)
+        run: PINSHUO_RUNTIME=docker PINSHUO_WANXIANG_DATA=none deploy/pinshuo-mini.sh build
+      - name: 起容器并核对(测试方案)
+        run: |
+          set -euo pipefail
+          export PINSHUO_RUNTIME=docker PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg"
+          args=(--local --wanxiang-dir "$PWD/backends/wanxiang/tests/data" --schema mini)
+          deploy/pinshuo-mini.sh up "${args[@]}"
+          deploy/pinshuo-mini.sh status "${args[@]}"
+          out=$(docker exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock type ni)
+          echo "$out"
+          grep -q '你' <<<"$out"
+          deploy/pinshuo-mini.sh down "${args[@]}"
+          ! docker container inspect pinshuo-mini-gateway >/dev/null 2>&1
+
   # 分支保护只要求这一项。允许失败的任务不在这里。
   ci-pass:
     name: ci-pass
