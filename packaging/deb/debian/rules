@@ -1,5 +1,7 @@
 #!/usr/bin/make -f
 include /usr/share/dpkg/architecture.mk
+# SOURCE_DATE_EPOCH:changelog 的日期(见 override_dh_builddeb)。
+include /usr/share/dpkg/pkg-info.mk
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
@@ -38,3 +40,10 @@ override_dh_shlibdeps:
 # vendor/ 里每个 crate 都带 Cargo.toml.orig,cargo 校验它的存在(.cargo-checksum.json);dh_clean 默认会删掉 *.orig。
 override_dh_clean:
 	dh_clean -X.orig
+
+# Launchpad 拒收带"太久以前"时间戳的文件(早于 1984 年):orig 压缩包里的文件时间戳固定为 1970-01-01(为了同样的输入得到逐字节相同的压缩包),
+# 图标等文件原样装进包里就会被拒("has N file(s) with a time stamp too far in the past")。
+# 打包之前把早于 2001 年的文件改成 changelog 的日期(dpkg-deb 只会把过新的时间截到这个值,不会抬高过旧的)。
+override_dh_builddeb:
+	find debian/pinshuo-mini-fcitx5 debian/pinshuo-mini-ibus ! -newermt 2001-01-01 -exec touch -h -d @$(SOURCE_DATE_EPOCH) {} +
+	dh_builddeb

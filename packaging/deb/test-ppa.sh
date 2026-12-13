@@ -50,6 +50,12 @@ podman run --rm --network=host --security-opt label=disable \
             deb=$(ls ${pkg}_*.deb); dpkg-deb -f "$deb" Version Depends
             dpkg-deb -f "$deb" Depends | grep -Eiq "grpc|protobuf|absl" && { echo "FAIL $pkg unexpected dependency"; exit 1; }
         done
+        # Launchpad 拒收时间戳早于 1984 年的文件(真实上传里出现过 1970-01-01):包里不能有。
+        for deb in ./*.deb; do
+            old=$(dpkg-deb -c "$deb" | awk "\$4 < \"1990-01-01\"" | head -3)
+            [ -z "$old" ] || { echo "FAIL $deb has files with an old time stamp:"; echo "$old"; exit 1; }
+        done
+        echo "PASS no file time stamps before 1990"
         # 先存下清单再 grep:grep -q 提前退出会让 dpkg-deb 报 Broken pipe。
         list=$(dpkg-deb -c pinshuo-mini-fcitx5_*.deb)
         grep -q "/usr/lib/$triplet/fcitx5/libpinshuo-mini.so" <<<"$list" && echo "PASS fcitx5 files" || { echo "FAIL fcitx5 files"; exit 1; }
