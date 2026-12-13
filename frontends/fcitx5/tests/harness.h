@@ -87,6 +87,14 @@ struct Snapshot {
         auto it = calls.find(method);
         return it == calls.end() ? 0 : it->second;
     }
+    // 失败时附在检查名后面,看清假 Gateway 实际收到了什么(不含拼音和候选文字)。
+    std::string describe() const {
+        std::string out = "sessions=" + std::to_string(sessions);
+        for (const auto &c : calls) out += " " + c.first + "=" + std::to_string(c.second);
+        out += " keys=";
+        for (size_t i = 0; i < keys.size(); ++i) out += (i ? " " : "") + keys[i];
+        return "[fake Gateway saw: " + out + "]";
+    }
 };
 
 // 假 Gateway 子进程。析构时终止它。可以停掉再重启(同一个 socket)。

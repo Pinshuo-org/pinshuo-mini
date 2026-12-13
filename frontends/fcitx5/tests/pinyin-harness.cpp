@@ -29,9 +29,9 @@ std::vector<Step> composing() {
         check(c.pre().empty() && c.cands().empty(), "preedit and candidates are cleared after the commit");
         check(!c.key("1"), "a digit with no composition goes back to the application");
         const Snapshot g = c.gwsnap();
-        check(g.count("OpenSession") == 1 && g.sessions == 1, "the Gateway saw one OpenSession");
-        check(g.count("PinyinKey") == 2 && g.count("PinyinSelect") == 1, "two PinyinKey and one PinyinSelect reached the Gateway");
-        check(g.keys == std::vector<std::string>{"4e", "49"}, "the keys were sent as virtual keys N and I");
+        check(g.count("OpenSession") == 1 && g.sessions == 1, "the Gateway saw one OpenSession " + g.describe());
+        check(g.count("PinyinKey") == 2 && g.count("PinyinSelect") == 1, "two PinyinKey and one PinyinSelect reached the Gateway " + g.describe());
+        check(g.keys == std::vector<std::string>{"4e", "49"}, "the keys were sent as virtual keys N and I " + g.describe());
     }}};
 }
 

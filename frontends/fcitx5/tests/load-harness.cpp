@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
     if (serving) {
         check(loaded, "the addon pinshuo-mini was loaded");
         check(has(fcitxLog, "pinshuo-mini: loaded"), "the addon logged that it loaded");
-        check(gw.count("GetCapabilities") == 1, "the one capability query reached the fake Gateway (and only one)");
+        check(gw.count("GetCapabilities") == 1, "the one capability query reached the fake Gateway (and only one) " + gw.describe());
         check(has(fcitxLog, "gateway capabilities pinyin=usable"), "the log shows the Gateway's answer for pinyin");
         check(gw.count("OpenSession") == 0, "loading opens no session");
         check(!has(fcitxLog, "internal error"), "no panic was caught in the core");
