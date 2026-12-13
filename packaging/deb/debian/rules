@@ -8,6 +8,12 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
 override_dh_auto_configure:
 	@command -v cargo >/dev/null || { echo "cargo not found: install a stable Rust toolchain (rustup) first" >&2; exit 1; }
+	# PPA(Launchpad)的构建环境没有网络:源码包里带 vendor/(cargo vendor --locked 的结果)时,让 cargo 只用它。
+	# 在 Debian 13 容器里联网构建(build-deb.sh)时没有 vendor/,这一步不做任何事。
+	@if [ -d vendor ]; then \
+		mkdir -p .cargo && \
+		printf '%s\n' '[source.crates-io]' 'replace-with = "vendored-sources"' '' '[source.vendored-sources]' 'directory = "vendor"' >.cargo/config.toml; \
+	fi
 	# 版本号只影响 CMake 里的 RPM 打包,对 deb 没有影响;cargo 步骤带 --locked。
 	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DPINSHUO_BUILD_TESTS=OFF -DPINSHUO_TEST_HOOKS=OFF
 
@@ -28,3 +34,7 @@ override_dh_auto_test:
 # 插件库靠 RUNPATH $ORIGIN 找同目录的核心库,两个库在同一个包里:告诉 shlibdeps 去包的目录里找,免得报"找不到库"。
 override_dh_shlibdeps:
 	dh_shlibdeps -l$(CURDIR)/debian/pinshuo-mini-fcitx5/usr/lib/$(DEB_HOST_MULTIARCH)/fcitx5
+
+# vendor/ 里每个 crate 都带 Cargo.toml.orig,cargo 校验它的存在(.cargo-checksum.json);dh_clean 默认会删掉 *.orig。
+override_dh_clean:
+	dh_clean -X.orig
