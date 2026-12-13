@@ -25,8 +25,8 @@ sudo dnf install pinshuo-mini-ibus        # IBus
 yay -S pinshuo-mini-fcitx5          # 或 pinshuo-mini-fcitx5-git
 yay -S pinshuo-mini-ibus            # 或 pinshuo-mini-ibus-git
 
-# Ubuntu 26.04+(Launchpad PPA;<PPA> 是实际的 ppa:账号/名字,见仓库变量 PPA_TARGET)
-sudo add-apt-repository <PPA>
+# Ubuntu 26.04+(Launchpad PPA)
+sudo add-apt-repository ppa:newbe36524/pinshuo-mini
 sudo apt install pinshuo-mini-fcitx5      # 或 pinshuo-mini-ibus
 
 # Debian 13+ / Ubuntu 25.04+(APT 仓库,网址以实际的 Pages 地址为准,见 index.html)
@@ -91,7 +91,7 @@ PPA 收的是**源码包**,由 Launchpad 在自己的构建机上为每个 Ubunt
    有口令时另存为机密 `PPA_GPG_PASSPHRASE`。
 3. 签署 Launchpad 的行为准则(Code of Conduct),否则上传会被拒。
 4. 仓库变量(Settings → Variables):`PPA_TARGET`(例如 `ppa:你的账号/pinshuo-mini`)、`PPA_SERIES`(系列代号,空格分隔,例如 `resolute`)。三项(两个变量加机密)缺一项,`ppa` 任务就跳过。
-5. 在 PPA 的 Change details 里勾上要构建的系列和架构(amd64;arm64 没有验证过)。
+5. PPA 的 Change details 页只能选构建架构(默认 amd64,够用;arm64 没有验证过);系列不用选,由源码包 changelog 里的发行版名决定。
 
 只能选带 Rust 1.92 以上的系列:`debian/control` 在 PPA 源码包里加了 `cargo (>= 1.92)`,更早的系列(24.04、25.04、25.10)的 `cargo` 没有这么新,构建会因依赖不满足而失败,也不要选。fcitx5 要 5.1.9 以上,26.04 有 5.1.19。
 
@@ -117,7 +117,7 @@ packaging/arch/publish-aur.sh --package ibus --version 0.1.0 --tarball packaging
 - **只有输入法前端。** Gateway 和万象后端没有系统包,所以只装前端包不能打字:还要按 `deploy/` 起容器。要让用户一条命令装好,需要把 Gateway(纯 Rust)和后端(要 librime、万象数据)也打成包并配 systemd 用户服务,这是单独的一项工作。
 - **进不了发行版官方仓库。** 构建靠 `cargo vendor` 或联网下载依赖,协议 crate 的 `build.rs` 用 `protoc-bin-vendored` 自带的 `protoc` 二进制;Fedora、Debian 的官方仓库要求用发行版自己的 Rust crate 和系统 `protoc`。COPR、AUR 和自建 APT 不受这些限制。
 - 万象词库的再分发许可没有核对过;包里不含词库(词库在后端容器里)。
-- **PPA 只在容器里验证过构建,没有真的传到 Launchpad。** 源码包在 Ubuntu 26.04(resolute)容器里无网络构建、装、跑 IBus 冒烟、卸载都通过(`test-ppa.sh`);签名和 `dput` 只做了模拟上传(Ubuntu 24.04 和 26.04 容器)。没有用真账号上传过,Launchpad 的接收规则、构建机环境和 arm64 没有实测。只支持 26.04 及以后的系列。
+- **PPA 只验证到装包为止。** `ppa:newbe36524/pinshuo-mini` 上的 0.4.0(resolute、amd64)由 `release.yml` 上传,Launchpad 构建成功,并在干净的 Ubuntu 26.04 容器里按 README 的命令装、检查文件和库、跑 IBus 冒烟、卸载都通过。26.10(`stonking`)用同样的方法在 Ubuntu 26.10 容器里离线构建、装包、冒烟都通过,`PPA_SERIES` 已含 `stonking`,从下一次发布起会上传。没有在带桌面的 Ubuntu 上打过字;arm64 没有测。只支持带 Rust 1.92 以上的系列,即 26.04 及以后。
 - **fcitx5 要 5.1.9 以上**(源码用到的接口,CMake 会检查):Ubuntu 24.04 LTS 只有 5.1.7,编不过也装不上,所以 deb 不支持它。deb 在 Debian 13 上构建和测试;Ubuntu 25.04+ 的 APT 仓库用法没有实测,arm64 没有构建。
 - **IBus 包只在容器里验证过。** 文件清单、安装和卸载、库都能解析、组件文件指向装好的引擎、引擎在真 `ibus-daemon` 下启动并保持运行(Fedora 45 的 ibus 1.5.35-beta2、Arch 的 1.5.35-rc1、Debian 13 的 1.5.32,见 `ibus/smoke.sh`)。没有在真实桌面会话里切换输入法或打过字;按键场景的端到端测试(`frontends/ibus/tests/run-in-container.sh`)用的是构建目录里的引擎,不是装好的包。
 - RPM 只在 Fedora 45 上构建和测试;COPR 上的 Fedora rawhide、其他版本和 EPEL 没有实测。

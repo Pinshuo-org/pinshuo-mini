@@ -79,10 +79,11 @@ podman compose -f deploy/compose.yaml up -d
 | 系统 | fcitx5 | IBus |
 | --- | --- | --- |
 | Fedora 44、45、rawhide(x86_64) | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-fcitx5` | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-ibus` |
-| Debian 13+、Ubuntu 25.04+(amd64) | `sudo apt install pinshuo-mini-fcitx5`(先加 APT 源,见下) | `sudo apt install pinshuo-mini-ibus`(先加 APT 源,见下) |
+| Ubuntu 26.04+(amd64) | `sudo add-apt-repository ppa:newbe36524/pinshuo-mini`<br>`sudo apt install pinshuo-mini-fcitx5` | `sudo add-apt-repository ppa:newbe36524/pinshuo-mini`<br>`sudo apt install pinshuo-mini-ibus` |
+| Debian 13+(amd64) | `sudo apt install pinshuo-mini-fcitx5`(先加 APT 源,见下) | `sudo apt install pinshuo-mini-ibus`(先加 APT 源,见下) |
 | Arch、Manjaro | `yay -S pinshuo-mini-fcitx5`(暂未上线) | `yay -S pinshuo-mini-ibus`(暂未上线) |
 
-Debian 和 Ubuntu 要先加一次签名的 APT 源:
+Ubuntu 26.04 及以后用上面的 Launchpad PPA 就够了。Debian(和没有测过的 Ubuntu 25.04)要先加一次签名的 APT 源:
 
 ```bash
 curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
@@ -126,7 +127,7 @@ sudo apt update
 
 - 真实桌面里打过字的只有一套:Fedora 45(KDE Wayland、fcitx5),用 v0.3.0 的两个镜像(内置真实万象数据)和 DNF 装的 `pinshuo-mini-fcitx5`,输入拼音能出候选并上屏。其他平台(IBus、Debian、Ubuntu、Windows)的前端、Gateway 和后端只在容器或 CI 里测过,没有在带桌面的环境里打过字。
 - fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持。
-- RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测,Arch 的包只在容器里验证过,Windows 只构建了 x86_64。
+- RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测。Ubuntu PPA 的包(26.04、amd64)由 Launchpad 构建,并在干净容器里装过,但没有在桌面上打过字。Arch 的包只在容器里验证过,Windows 只构建了 x86_64。
 - `.rpm` 和 `.deb` 文件本身没有签名,APT 仓库的元数据有签名。
 - Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
 - 一键脚本和 GHCR 镜像从 v0.3.0 起提供,两个镜像都是公开的。脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成)。装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里装过包(0.2.0),但没有在带桌面的 Debian、Ubuntu 上验证能否打字,Ubuntu 没有测。

@@ -79,10 +79,11 @@ By default the frontend connects to `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`
 | System | fcitx5 | IBus |
 | --- | --- | --- |
 | Fedora 44, 45, rawhide (x86_64) | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-fcitx5` | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-ibus` |
-| Debian 13+, Ubuntu 25.04+ (amd64) | `sudo apt install pinshuo-mini-fcitx5` (add the APT repository first, below) | `sudo apt install pinshuo-mini-ibus` (add the APT repository first, below) |
+| Ubuntu 26.04+ (amd64) | `sudo add-apt-repository ppa:newbe36524/pinshuo-mini`<br>`sudo apt install pinshuo-mini-fcitx5` | `sudo add-apt-repository ppa:newbe36524/pinshuo-mini`<br>`sudo apt install pinshuo-mini-ibus` |
+| Debian 13+ (amd64) | `sudo apt install pinshuo-mini-fcitx5` (add the APT repository first, below) | `sudo apt install pinshuo-mini-ibus` (add the APT repository first, below) |
 | Arch, Manjaro | `yay -S pinshuo-mini-fcitx5` (not published yet) | `yay -S pinshuo-mini-ibus` (not published yet) |
 
-On Debian and Ubuntu, add the signed APT repository once:
+On Ubuntu 26.04 and later, the Launchpad PPA above is all you need. On Debian (and Ubuntu 25.04, which has not been tested), add the signed APT repository once:
 
 ```bash
 curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
@@ -126,7 +127,7 @@ Pinshuo mini is under development. Treat it as a trial version.
 
 - Typing has been tested on one real desktop: Fedora 45 (KDE Wayland, fcitx5), with the two v0.3.0 images (real Wanxiang data included) and `pinshuo-mini-fcitx5` installed through DNF. Typing pinyin produces candidates and commits text. For the other platforms (IBus, Debian, Ubuntu, Windows), the frontend, Gateway and backend were tested only in containers or CI, not typed on a desktop.
 - fcitx5 5.1.9 or later is required, so Ubuntu 24.04 LTS (fcitx5 5.1.7) is not supported.
-- The RPM was tested only on Fedora 45 and the deb only on Debian 13. The Arch package was verified only in a container. Windows is built for x86_64 only.
+- The RPM was tested only on Fedora 45 and the deb only on Debian 13. The Ubuntu PPA package (26.04, amd64) was built by Launchpad and installed in a clean container, but not typed on a desktop. The Arch package was verified only in a container. Windows is built for x86_64 only.
 - The `.rpm` and `.deb` files are not signed. The APT repository metadata is signed.
 - The Gateway and the Wanxiang backend have no system packages yet and run as containers (the one-command script handles this).
 - The one-command script and the GHCR images are available from v0.3.0, and both images are public. The script's commands (start and stop, status, diagnosis, generating the autostart unit) were tested on Fedora with podman 6.2. The frontend install steps were run in clean Debian 13 and Fedora 45 containers (0.2.0). Typing was not verified on Debian or Ubuntu desktops, and Ubuntu was not tested.
