@@ -460,14 +460,16 @@ frontend_next_steps() {
   case "$1" in
     fcitx5) cat <<'EOF'
 下一步(前端):
-  1. 重启 fcitx5:fcitx5 -r(KDE Wayland 上不要直接 kill fcitx5,会丢失输入;用 fcitx5-remote -e 退出后由桌面重新拉起)
-  2. 在 fcitx5 配置里把「Pinshuo mini」加进输入法列表,切过去在任意文本框打拼音
+  1. 让 fcitx5 重新加载插件:注销再登录最稳妥(KDE Wayland 上不要直接 kill fcitx5,会丢失输入;其他桌面可以用 fcitx5 -r)
+  2. 在 fcitx5 配置里把「Pinshuo mini」(拼说mini)加进输入法列表,切过去在任意文本框输入 nihao,应该出现「你好」
+  3. 打不出候选:pinshuo-mini doctor;重启后要自动起后端:pinshuo-mini autostart on
 EOF
       ;;
     ibus) cat <<'EOF'
 下一步(前端):
   1. 运行 ibus restart
-  2. 在系统的输入法设置里添加「拼说mini」,切过去在任意文本框打拼音
+  2. 在系统的输入法设置里添加「拼说mini」,切过去在任意文本框输入 nihao,应该出现「你好」
+  3. 打不出候选:pinshuo-mini doctor;重启后要自动起后端:pinshuo-mini autostart on
 EOF
       ;;
   esac

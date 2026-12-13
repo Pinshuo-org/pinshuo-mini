@@ -75,6 +75,6 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 - 提交标题要写成 Conventional Commits(`feat(scope): …`、`fix(scope): …`):标题决定版本号和发布说明。标题里带 `skip-release-notes` 的提交不进说明、不升版本。
 - 版本号只取自标签;`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,不要为发布去改。
 - 发布里有 Windows 安装器(`pinshuo-mini-<版本>-windows-x86_64-setup.exe`)、fcitx5 的 RPM(`pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm`,Fedora 45 构建)、deb(`pinshuo-mini-fcitx5_<版本>-1_amd64.deb`,Debian 13 构建)和 `SHA256SUMS`,文件本身都**未签名**(APT 仓库的元数据有签名)。IBus 的 RPM 和 deb(`pinshuo-mini-ibus-<版本>-1.x86_64.rpm`、`pinshuo-mini-ibus_<版本>-1_amd64.deb`)也在发布里,还有一键脚本 `pinshuo-mini.sh`。Gateway 和万象后端镜像不在发布资产里,在 GHCR:`ghcr.io/pinshuo-org/pinshuo-mini-gateway`、`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang`,标签是版本号和 `latest`;后端镜像里有万象数据(CC-BY-4.0,见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。
-- **第一次推镜像之后要做一次手动设置**:GHCR 的包默认是私有的。在组织的 Packages 里把两个包改成公开(镜像带 `org.opencontainers.image.source` 标签,通常会自动关联到本仓库,没有就在包设置里手动关联),否则 `pinshuo-mini.sh install` 拉不下来。公开之前一键命令不可用,README 的手动安装方式仍然可用。
+- **第一次推镜像之后要做一次手动设置**:GHCR 的包默认是私有的。在组织的 Packages 里把两个包改成公开(镜像带 `org.opencontainers.image.source` 标签,通常会自动关联到本仓库,没有就在包设置里手动关联),否则 `pinshuo-mini.sh install` 拉不下来。公开之前一键命令不可用,README 的手动安装方式仍然可用。(v0.3.0 的两个包已经设成公开,匿名拉取和一键脚本在本机验证过;以后新增镜像包,第一次推送后同样要手动公开一次。)
 - 手动发布前先确认:运行 `release-publish-scheduled.yml` 并勾选 `dry_run`,在运行摘要里看草稿、目标提交的 `ci-pass` 和发布说明,没问题再不勾选重跑。
 - 推送到 `main` 之后,发布前检查 `gh release list -R Pinshuo-org/pinshuo-mini`:草稿名不对就用 `gh workflow run release-draft-action.yml -f version=X.Y.Z` 重新起草。

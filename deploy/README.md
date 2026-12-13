@@ -42,7 +42,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 - **配置**:`install`、`update` 或加了 `--save` 时,把 `--version`、`--wanxiang-dir`、`--schema`、`--gateway-config`、`--local` 记进 `~/.config/pinshuo-mini/config`(只认这几个键),`up`、`restart`、自启动沿用。
 - **sudo 只用在装前端包**(root 直接运行,例如在容器里):Fedora 是 `dnf copr enable` 加 `dnf install`,Debian、Ubuntu 是加 APT 源加 `apt-get install`。不认识的发行版或 Arch 只装后端并说明原因。
 - **不碰输入法进程**:不重启 fcitx5 或 IBus(在 KDE Wayland 上直接杀掉 fcitx5 会让桌面丢失输入),装好后打印要你自己做的步骤。
-- **实测过的前端安装**:在干净的 Debian 13 和 Fedora 45 容器里(root,`frontend --frontend fcitx5`)加 APT 源或 COPR、装上 `pinshuo-mini-fcitx5` 0.2.0,Debian 上又装了 `pinshuo-mini-ibus`,重复运行不出错。容器里没有桌面,没有验证输入法能不能真的打字。
+- **实测过的前端安装**:在干净的 Debian 13 和 Fedora 45 容器里(root,`frontend --frontend fcitx5`)加 APT 源或 COPR、装上 `pinshuo-mini-fcitx5` 0.2.0,Debian 上又装了 `pinshuo-mini-ibus`,重复运行不出错。容器里没有桌面,所以没有验证打字。**真实桌面的验证**:Fedora 45(KDE Wayland、fcitx5)上,用 v0.3.0 的两个公开镜像(脚本 `install --frontend none`,拉镜像不用登录)加 DNF 装的 `pinshuo-mini-fcitx5`,能打字出候选。
 - **不支持**:Windows(用安装包加 [TCP 版](#tcp-版windows-前端用))、非 x86_64 的前端包、root 用户。
 
 镜像第一次启动要部署万象方案(编译词典),一两分钟,`install` 和 `up` 会等到拼音可用。之后的启动很快(部署产物在卷里)。
@@ -188,3 +188,8 @@ deploy/smoke.sh ~/.local/share/pinshuo-mini/wanxiang   # 真实万象数据
 - `podman compose` 报连接错误:没有启用 `podman.socket`,见前置条件。
 - Gateway 一直报拼音不可用:后端没起来或数据没挂对。看 `podman logs pinshuo-mini-wanxiang`;没有 `wanxiang.schema.yaml` 时后端会报找不到方案。
 - 启动时报 socket 已存在:compose 启动时会先删掉旧 socket,正常不会出现。如果出现,说明不是通过 compose 启动的(例如手动 `podman run` 且没有删除旧文件),先 `down`,再删除 `$PINSHUO_RUN_DIR/*.sock`。
+- 装好前端、后端也在跑,但切到拼说mini 没有候选:先 `pinshuo-mini doctor`。它检查 podman、容器、`gateway.sock`、拼音能力和前端包,并给出处理办法。前端连 Gateway 是惰性的,第一次按键才建立连接,所以后端晚于前端启动也没关系。
+- 重启或重新登录后不能用了:socket 目录在 `/run` 下,重启后会消失,容器也不会自己回来。`pinshuo-mini up` 再起一次,或 `pinshuo-mini autostart on` 一劳永逸。
+- fcitx5 里找不到「Pinshuo mini」:包装上之后 fcitx5 要重新加载(注销再登录最稳;KDE Wayland 上不要 kill fcitx5),然后在 fcitx5 配置里把它加进输入法列表。
+- 后端容器反复重启、状态是 `OOMKilled`:内存上限低于 1 GB。默认是 2 GB,检查有没有把 `PINSHUO_WANXIANG_MEMORY` 改小。
+- 拉镜像报 403 或 unauthorized:镜像应该是公开的。自己 fork 或换了 `PINSHUO_REGISTRY` 时,确认那边的包也设成了 Public(GHCR 的包默认私有,见 [`docs/development.md`](../docs/development.md))。

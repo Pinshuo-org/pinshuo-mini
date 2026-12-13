@@ -46,7 +46,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 它依次做:检查 podman → 拉 Gateway 和万象后端的镜像并启动(**万象数据已经在镜像里**,不用另外准备;第一次启动要部署方案,可能要一两分钟)→ 按你的系统装输入法前端(Fedora 走 COPR,Debian/Ubuntu 走 APT 源,用 `sudo`,每条命令执行前都会打印)→ 把脚本装到 `~/.local/bin/pinshuo-mini`。
 
 - 前端选哪个:本机有 fcitx5 就装 `pinshuo-mini-fcitx5`,否则有 IBus 就装 `pinshuo-mini-ibus`;用 `--frontend fcitx5|ibus|none` 指定。Arch 的包还没有上线,只装后端。
-- 脚本**不会**重启你的输入法。装完后按最后打印的提示,自己重启 fcitx5(`fcitx5 -r`)或 IBus(`ibus restart`),再添加「Pinshuo mini」/「拼说mini」,见 [第三步](#第三步启用输入法并打字)。
+- 脚本**不会**重启你的输入法。装完后要让 fcitx5 或 IBus 重新加载,再添加「拼说mini」,见 [装好之后:第一次打字](#装好之后第一次打字)。
 - 之后用 `pinshuo-mini status`、`doctor`(逐项检查并给出处理办法)、`logs wanxiang -f`、`down`、`update`、`autostart on`(登录后自动启动)、`uninstall`。`install --autostart` 一步开启自启动。
 - 想用自己的万象数据(比如带个人 `*.custom.yaml` 补丁):`pinshuo-mini restart --wanxiang-dir 目录 --save`,它会盖住镜像里的数据。
 - 要从源码构建镜像:在仓库里 `deploy/pinshuo-mini.sh build`,再 `deploy/pinshuo-mini.sh install --local`。
@@ -87,24 +87,44 @@ sudo apt update
 
 发行版安装包的更多细节见 [`packaging/README.md`](packaging/README.md)。
 
-### 第三步:启用输入法并打字
+### 装好之后:第一次打字
 
-- **fcitx5**:运行 `fcitx5 -r`,在 fcitx5 配置里把「Pinshuo mini」加进输入法列表(见 [`frontends/fcitx5/README.md`](frontends/fcitx5/README.md))。
-- **IBus**:运行 `ibus restart`,在系统的输入法设置里添加「拼说mini」(见 [`frontends/ibus/README.md`](frontends/ibus/README.md))。
-- **Windows**:在"设置 > 时间和语言 > 语言和区域 > 中文 > 键盘"里添加「拼说mini」,并保证 Gateway 的地址可达(见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
+一键脚本和手动安装都从这里接着做。**先确认后端在跑,再启用输入法**:
 
-切到拼说mini 后,在任意文本框里输入拼音就会出候选词,翻页、选词、上屏的方式和你用惯的拼音输入法一致。
+1. **确认后端就绪**:`pinshuo-mini doctor`(手动安装的用 `podman ps` 看 `pinshuo-mini-gateway` 和 `pinshuo-mini-wanxiang` 都在运行)。看到「拼音可用」再往下。前端装上了但后端没起,输入法能切过去,却不出候选。
+2. **让输入法加载新装的前端**:
+   - **fcitx5**:新装或升级包之后,fcitx5 要重新加载插件。最稳妥的是**注销再登录**。在 KDE Wayland 上不要手动 `kill` fcitx5,会让整个桌面丢失输入;其他桌面可以用 `fcitx5 -r`。
+   - **IBus**:运行 `ibus restart`。
+   - **Windows**:见下。
+3. **把拼说mini 加进输入法列表**(只需一次):
+   - **fcitx5**:在 fcitx5 配置(`fcitx5-configtool`)里,把「Pinshuo mini」(中文界面是「拼说mini」)从右侧列表加到左侧的当前输入法里。这里没有它,说明第 2 步还没生效。
+   - **IBus**:在系统的输入法设置里添加「拼说mini」。
+   - **Windows**:在"设置 > 时间和语言 > 语言和区域 > 中文 > 键盘"里添加「拼说mini」,并保证 Gateway 的地址可达(见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
+4. **打字**:在任意文本框里切到拼说mini,输入 `nihao`,候选里应该有「你好」;再试 `zhongwen`(中文)。翻页、选词、上屏和你用惯的拼音输入法一致。
+
+**让它开机后自己起来**:Gateway 的 socket 在 `/run` 下,重启或重新登录后会消失,容器不会自己回来。运行一次 `pinshuo-mini autostart on`(或安装时加 `--autostart`),之后登录就会自动起后端。
+
+### 遇到问题
+
+- **切到拼说mini 但没有候选词**:先运行 `pinshuo-mini doctor`,它逐项检查并告诉你怎么处理。最常见的是后端没在跑(重启后没开自启动):`pinshuo-mini up`。
+- **输入法列表里找不到「Pinshuo mini」**:前端包没装上,或 fcitx5/IBus 还没重新加载。用 `rpm -q pinshuo-mini-fcitx5`(Debian 系 `dpkg -l pinshuo-mini-fcitx5`)确认已装,再重新登录。
+- **后端启动后很快退出,`podman ps -a` 里是 OOMKilled**:内存上限太小。后端默认 2 GB(稳态约 0.8 GB,第一次部署峰值约 1 GB);如果你改小过 `PINSHUO_WANXIANG_MEMORY`,改回去。
+- **拉镜像失败**:确认能访问 `ghcr.io`。镜像是公开的,不需要登录。
+- **第一次启动慢**:要部署万象方案,约十几秒到一两分钟,`install` 和 `up` 会等到拼音可用;以后的启动很快。
+- **和完整版拼说同时装**:两者的 socket、容器、卷、输入法条目都分开,可以并存,在输入法列表里各选各的。
+
+更多排查见 [`deploy/README.md`](deploy/README.md#常见问题)。
 
 ## 目前的状态和限制
 
 拼说mini 还在进行中,请按试用版看待:
 
-- 各平台的前端、Gateway 和后端都已经在容器或 CI 里测试通过,但**还没有在真实桌面里用真实万象数据打过字**,这一步正在进行。
+- **已在真实桌面里打过字**:Fedora 45(KDE Wayland、fcitx5)上,用 v0.3.0 的两个镜像(内置真实万象数据)加 DNF 装的 `pinshuo-mini-fcitx5`,输入拼音能出候选并上屏。其他平台的前端、Gateway 和后端在容器或 CI 里测试通过,还没有在带桌面的环境里打过字(IBus、Debian、Ubuntu、Windows)。
 - fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持。
 - RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测;Arch 的包只在容器里验证过;Windows 只构建了 x86_64。
 - `.rpm`、`.deb` 文件本身未签名,APT 仓库的元数据有签名。
 - Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
-- 一键脚本和 GHCR 镜像随下一个发布才有:脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里实际装过包(0.2.0),没有在带桌面的 Debian、Ubuntu 上验证能不能打字,Ubuntu 没有测。
+- 一键脚本和 GHCR 镜像从 v0.3.0 起提供,两个镜像是公开的,不用登录就能拉。脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里实际装过包(0.2.0),没有在带桌面的 Debian、Ubuntu 上验证能不能打字,Ubuntu 没有测。
 
 ## 想深入了解
 
