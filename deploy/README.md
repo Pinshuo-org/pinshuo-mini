@@ -8,6 +8,7 @@
 | [`pinshuo-mini.sh`](pinshuo-mini.sh) | **一键脚本(日常用这个)**:拉镜像、起容器、装前端、诊断、更新、自启动;不需要 `podman.socket` 和 compose,万象数据在镜像里 |
 | [`compose.yaml`](compose.yaml) | 开发和冒烟用的编排:两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
 | [`gateway.example.toml`](gateway.example.toml) | Gateway 配置示例,每个配置项都列出并写了注释。compose 默认挂载它 |
+| `gateway.<后端>.example.toml` | 换后端用的 Gateway 配置,只写必填项:`rime-ice`、`rime-frost`、`qingjian`、`libime`,见[换后端](#换后端) |
 | [`smoke.sh`](smoke.sh) | 冒烟:起两个容器,用 `pinshuo-cli` 走完一条完整路径,再验证后端停止和恢复 |
 
 Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象后端的镜像在 [`backends/wanxiang/Containerfile`](../backends/wanxiang/Containerfile)。两者都以仓库根为构建上下文。
@@ -120,6 +121,35 @@ podman compose -f deploy/compose.yaml down              # 停止并删除容器,
 | `PINSHUO_GATEWAY_CONFIG` | `./gateway.example.toml`(即 `deploy/gateway.example.toml`) | Gateway 配置(只读) |
 
 要改 Gateway 配置,复制 `gateway.example.toml` 后用 `PINSHUO_GATEWAY_CONFIG` 指向复制的文件。
+
+## 换后端
+
+mini 一次只接一个拼音后端。除了默认的万象,`compose.yaml` 里还有四个按 profile 启用的备选,换后端 = 换 Gateway 配置加换后端容器:
+
+| 后端 | 服务 / profile | Gateway 配置 | 数据 | 状态 |
+| --- | --- | --- | --- | --- |
+| 万象(默认) | `wanxiang` | `gateway.example.toml` | 镜像里有;compose 用 `PINSHUO_WANXIANG_DIR` | 完成 |
+| 雾凇 | `rime-ice` | `gateway.rime-ice.example.toml` | `backends/wanxiang/scripts/prepare-rime-data.sh ice`,目录 `PINSHUO_RIME_ICE_DIR`(可写) | 同一个万象后端镜像换数据 |
+| 白霜 | `rime-frost` | `gateway.rime-frost.example.toml` | `prepare-rime-data.sh frost`,目录 `PINSHUO_RIME_FROST_DIR`(可写) | 同上 |
+| 青简 | `qingjian` | `gateway.qingjian.example.toml` | 镜像里只有样例词库;真词库只读挂进 `/data` | 原型,GPL-3.0-or-later |
+| libime | `libime` | `gateway.libime.example.toml` | 镜像里装 Fedora 的 `libime-data` | 原型 |
+
+```bash
+cd repos/pinshuo-mini
+podman compose -f deploy/compose.yaml down                      # 先停掉当前的(用户词库在卷里,保留)
+backends/wanxiang/scripts/prepare-rime-data.sh ice              # 只有雾凇、白霜要
+PINSHUO_GATEWAY_CONFIG=$PWD/deploy/gateway.rime-ice.example.toml \
+  podman compose -f deploy/compose.yaml --profile rime-ice up -d --build gateway rime-ice
+# 换回万象:down 之后 `podman compose -f deploy/compose.yaml up -d`
+```
+
+- 只写 `up -d gateway <后端>`:`gateway` 不依赖 `wanxiang`,万象不会被带起来。`down` 要带上同一个 `--profile`,否则 profile 里的容器不会被停掉。
+- 各后端的套接字是 `<id>.sock`,和 Gateway 配置里的 `id`、`address` 一致;自己写配置时三处要对上。
+- 换后端不会带走用户词库:各后端的用户词库各自存放(万象在卷里,雾凇、白霜在各自数据目录里)。
+- **一键脚本 `pinshuo-mini.sh` 只认万象后端,不加换后端选项**(决定见 [`docs/development.md`](../docs/development.md) 的 M8):青简和 libime 没有发布镜像,脚本的容器参数又要和 `compose.yaml` 保持一致、还受发布流程的 `deploy-script` 任务约束,不值得为原型扩大它。**雾凇和白霜例外,脚本已经能用**:它们就是万象后端换一份数据,所以
+  `pinshuo-mini restart --wanxiang-dir ~/.local/share/pinshuo-mini/rime-ice --schema rime_ice --save`(白霜同理,`rime-frost`、`rime_frost`)。这条路径里数据目录是**只读**挂载、用户词库在卷里,和 compose 的 `rime-ice` 服务(数据目录可写)不同;用一份刚克隆、librime 没往里写过的拷贝(`prepare-rime-data.sh` 取的)。`status` 里引擎标识仍显示 `wanxiang`。这条路径用 compose 的 `wanxiang` 服务加同样的 `PINSHUO_WANXIANG_DIR`、`PINSHUO_WANXIANG_SCHEMA` 验证过,没有直接跑脚本。
+- 青简和 libime 是原型;适配测试在 CI 的 `backends-extra` 任务里。雾凇、白霜是万象后端换数据,不单独进 CI(数据在本机)。换了后端先用 `pinshuo-cli` 冒烟(见下)。
+- 许可证:雾凇、白霜(GPL-3.0)的数据只在你本机,不进镜像;青简镜像按 GPL-3.0-or-later 分发。见 [`docs/compliance/open-source-pinyin-samples.md`](../docs/compliance/open-source-pinyin-samples.md)。
 
 ## TCP 版(Windows 前端用)
 

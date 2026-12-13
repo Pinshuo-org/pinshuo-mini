@@ -14,7 +14,7 @@
 ## 范围
 
 - **只做拼音**:不做语音,也不做语音相关的协议、特性和错误码。
-- **只接一个拼音后端**:不做多路融合、候选来源和慢路淘汰。Gateway 配置里登记的拼音后端只有万象一个。
+- **一次只接一个拼音后端**:不做多路融合、候选来源和慢路淘汰。Gateway 配置里登记的拼音后端只有一个;可选的开源后端有万象(默认)、雾凇、白霜、青简(原型)、libime(原型),换后端是换配置加换容器,见 [`deploy/README.md`](../deploy/README.md#换后端)。后端的许可证核对见 [`compliance/open-source-pinyin-samples.md`](compliance/open-source-pinyin-samples.md)。
 - **前端用各平台的默认输入法框架**:Linux 上支持 IBus 和 fcitx5,Windows 上支持 TSF。候选用框架自带的候选窗显示(IBus 的 `IBusLookupTable`、fcitx5 的候选窗);TSF 没有通用的系统候选窗可用,由 DLL 自己画一个 GDI 窗口。**不做独立的候选面板或界面辅助进程**。命令行客户端只用于测试和冒烟,不是产品前端。
 
 协议是完整版的子集,字段号和名字与完整版一致,见 [`protocol/README.md`](../protocol/README.md)。代码从完整版复制后精简,不引用完整版仓库。
@@ -35,12 +35,15 @@
 | M5c | Windows TSF 前端([`frontends/tsf`](../frontends/tsf/README.md)):薄 TSF DLL 加代理进程,候选画在 DLL 自己的 GDI 窗口里;独立 Cargo 工作区 | 完成(Linux 上 43 个测试通过;`x86_64-pc-windows-msvc` 编出 DLL、代理和 NSIS 安装器;GitHub 的 `windows-latest` 上命名管道测试原生通过,桌面端到端 9 项断言在 zh-CN 加进语言列表后连续两次通过,**要求用户的语言列表里有 zh-CN**;安装包在 `windows-latest` 上静默安装后检查文件和注册表、对安装出来的副本再跑一遍桌面端到端、静默卸载后确认目录、注册表和代理进程都清理干净(`tsf-installer`);个人桌面版 Windows 未验证;只构建了 x86_64;连 Gateway 用 `deploy/compose.tcp.yaml`(容器监听 0.0.0.0,端口只映射到宿主 127.0.0.1),Linux 上走通五步冒烟,Windows 上 podman 的端口转发未验证,见该目录 README) |
 | M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
 | M7 | 用真实万象数据,在各平台前端里端到端冒烟(含真桌面里的 IBus、fcitx5,真实 Windows 上的 TSF,以及 Windows 连 Gateway 的方式) | 未开始 |
+| M8 | 更多开源拼音后端(可切换的单后端):雾凇、白霜(万象后端镜像换数据,[`backends/wanxiang`](../backends/wanxiang/README.md#其他-rime-方案雾凇白霜))、青简([`backends/qingjian`](../backends/qingjian/README.md),原型)、libime([`backends/libime`](../backends/libime/README.md),原型) | 完成(范围到后端和编排:青简适配测试 6 项、libime 适配测试 6 项在 Fedora 45 容器里用真引擎通过,根工作区 `cargo test` 通过;`compose.yaml` 的四个新服务只验证了配置能解析,**没有起过容器、没有经 Gateway 打过字**;雾凇、白霜、青简、libime 没有在 CI 里;青简用样例词库,libime 用 Fedora 的 `libime-data`) |
 
 ## 构建和测试
 
 ```bash
 cargo test            # 协议 crate、万象后端(没有 librime-devel 时用模拟输入法)和 Gateway
 backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 librime
+backends/qingjian/tests/run-in-container.sh test   # 青简(原型),要联网取青简源码
+backends/libime/tests/run-in-container.sh test     # libime(原型)
 ```
 
 ## 持续集成
@@ -51,6 +54,7 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 | --- | --- | --- | --- |
 | `rust` | Linux | 协议契约、Gateway、万象后端(模拟输入法)、命令行客户端、前端核心、fcitx5 核心 | 是 |
 | `wanxiang-librime` | Linux 容器 | 万象后端对着真 `librime` | 是 |
+| `backends-extra` | Linux 容器 | 青简后端(`backends/qingjian/tests/run-in-container.sh test`,取源码后对着真 `qingjian-core`)和 libime 后端(`backends/libime/tests/run-in-container.sh test`,对着真 libime 和 `libime-data`;出现"跳过"算失败) | 是 |
 | `ibus` | Linux 容器 | 真 `ibus-daemon` 拉起真引擎进程,按键、候选、上屏 | 是 |
 | `fcitx5` | Linux 容器 | 真 fcitx5 加载插件并走完拼音场景;构建 RPM,装进干净系统后复测 | 是 |
 | `tsf-cross` | Linux 容器 | TSF 的逻辑测试,交叉编译 DLL、代理和 NSIS 安装器 | 是 |
@@ -70,7 +74,7 @@ backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 
 | --- | --- | --- |
 | [`release-draft-action.yml`](../.github/workflows/release-draft-action.yml) | 推送到 `main`、手动 | 用 `HagiCode-org/hagi-release-drafter` 按 Conventional Commits 起草下一个 `vX.Y.Z` 草稿,只起草不发布。手动运行可填 `version` 指定版本号 |
 | [`release-publish-scheduled.yml`](../.github/workflows/release-publish-scheduled.yml) | 每天太平洋时间 00:00、手动 | 夜间发布:草稿目标提交上的 `ci-pass` 成功,才把最新草稿发布(GitHub 随之创建标签),并启动 `release.yml`;没成功就留着草稿。手动运行可选 `dry_run`(只检查、不发布)和 `ignore_ci_gate`(跳过门禁) |
-| [`release.yml`](../.github/workflows/release.yml) | 夜间发布之后自动、手动(填 `tag`) | 构建 Windows 安装器、fcitx5 和 IBus 的 RPM 与 deb,把一键脚本(`DEFAULT_VERSION` 写成版本号)连同 `SHA256SUMS` 挂到发布上并核对;核对通过后推到包管理器(COPR、AUR、APT 仓库,见 [`packaging/README.md`](../packaging/README.md),缺机密就跳过),并构建 Gateway 和万象后端镜像、用一键脚本在 CI 里起一遍(内置的真实万象数据)、通过才推到 GHCR(`images` 任务,版本号和 `latest` 两个标签);不填 `tag` 只构建 |
+| [`release.yml`](../.github/workflows/release.yml) | 夜间发布之后自动、手动(填 `tag`) | 构建 Windows 安装器、fcitx5 和 IBus 的 RPM 与 deb,把一键脚本(`DEFAULT_VERSION` 写成版本号)连同 `SHA256SUMS` 挂到发布上并核对;核对通过后推到包管理器(COPR、AUR、APT 仓库、Launchpad PPA,见 [`packaging/README.md`](../packaging/README.md),缺机密就跳过;PPA 传的是源码包,orig 压缩包也挂在发布上),并构建 Gateway 和万象后端镜像、用一键脚本在 CI 里起一遍(内置的真实万象数据)、通过才推到 GHCR(`images` 任务,版本号和 `latest` 两个标签);不填 `tag` 只构建 |
 
 - 提交标题要写成 Conventional Commits(`feat(scope): …`、`fix(scope): …`):标题决定版本号和发布说明。标题里带 `skip-release-notes` 的提交不进说明、不升版本。
 - 版本号只取自标签;`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,不要为发布去改。

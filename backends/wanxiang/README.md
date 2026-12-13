@@ -84,6 +84,26 @@ podman run --rm pinshuo-mini-backend-wanxiang:local --help
 Gateway 和编排在 [`deploy/`](../../deploy/README.md):一键脚本 `pinshuo-mini.sh` 起两个容器,Gateway 配置里已经登记了 `wanxiang`(`deploy/gateway.example.toml`),数据在镜像里,要换就按上面挂目录。
 mini 的 Gateway 只接一个拼音后端,所以不需要 `pinyin_engines`。
 
+## 其他 Rime 方案:雾凇、白霜
+
+万象后端其实是"librime 加一份方案数据"。换数据目录、`--schema` 和 `--engine-id`,同一个镜像就能跑雾凇 `rime-ice`、白霜 `rime-frost`。mini 一次只接一个拼音后端,所以它们是**可替换的备选**,不是并存的多路。
+
+```bash
+# 1. 取数据(浅克隆到 ~/.local/share/pinshuo-mini/rime-ice、rime-frost;可写的专用拷贝,不进镜像)
+backends/wanxiang/scripts/prepare-rime-data.sh all        # 或 ice、frost
+
+# 2. 用 compose 起(换后端的完整步骤见 deploy/README.md):
+podman compose -f deploy/compose.yaml --profile rime-ice up -d gateway rime-ice
+```
+
+| 实例 | 引擎标识 | 方案 | 数据目录变量 | 首次部署(完整版实测) |
+| --- | --- | --- | --- | --- |
+| 万象 | `wanxiang` | `wanxiang` | `PINSHUO_WANXIANG_DIR` | 约十几秒 |
+| 白霜 | `rime-frost` | `rime_frost` | `PINSHUO_RIME_FROST_DIR` | 约 29 秒 |
+| 雾凇 | `rime-ice` | `rime_ice` | `PINSHUO_RIME_ICE_DIR` | 约 15 秒 |
+
+三个方案的许可证不同(万象 CC-BY-4.0,雾凇、白霜 GPL-3.0),雾凇和白霜的数据只在你本机,不进镜像,见 [`docs/compliance/open-source-pinyin-samples.md`](../../docs/compliance/open-source-pinyin-samples.md)。
+
 ## 手工冒烟脚本
 
 用真实万象数据在独立临时容器里跑完整 gRPC 打字冒烟测试(默认忽略,不进自动门禁):

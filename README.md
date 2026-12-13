@@ -1,83 +1,88 @@
-# 拼说mini
+# Pinshuo mini
 
-在 Linux 和 Windows 上用拼音打字的输入法,词库和方案用的是万象拼音(`rime_wanxiang`)。它是 [拼说(Pinshuo)](https://github.com/Pinshuo-org/pinshuo) 的精简版:只做拼音,走通一条最短的路径。
+English · [简体中文](README.zh-CN.md)
 
-*A trimmed-down Pinshuo: pinyin typing only, one short end-to-end path.*
+A pinyin input method for Linux and Windows, using the Wanxiang Pinyin (`rime_wanxiang`) dictionary and schema. It is a trimmed-down version of [Pinshuo](https://github.com/Pinshuo-org/pinshuo): pinyin only, one short end-to-end path.
 
-## 为什么有这个产品
+## Why it exists
 
-拼说想做的是一个"输入法引擎可以更换"的输入法:你打字用的前端(IBus、fcitx5、Windows 的 TSF)和背后出候选词的引擎分开,中间由一个统一的会话层(Gateway)连接。这样换引擎不用换前端,换前端也不用重做引擎。
+Pinshuo aims to be an input method whose engine can be swapped. The frontend you type with (IBus, fcitx5, Windows TSF) is separate from the engine that produces candidates, and a session layer called the Gateway connects them. You can change the engine without changing the frontend, and the other way round.
 
-完整版的拼说还要把拼音和语音放进同一个会话。那是一个大工程,所以先有了 拼说mini:
+The full Pinshuo also puts pinyin and voice in one session. That is a large project, so Pinshuo mini comes first:
 
-- 只做拼音,不做语音,也不做多个引擎的融合。
-- 引擎只接一个:用 `librime` 驱动万象拼音。
-- 前端覆盖三个常见的输入法框架:Linux 上的 IBus 和 fcitx5,Windows 上的 TSF。
-- 候选词用各框架自带的候选窗显示,不另外弹一个界面。
+- Pinyin only. No voice, and no mixing of several engines.
+- One engine: `librime` running Wanxiang Pinyin.
+- Frontends for IBus and fcitx5 on Linux, and TSF on Windows.
+- Candidates appear in each framework's own candidate window.
 
-它的用处是:先把"前端 ↔ Gateway ↔ 引擎"这条结构完整走通,让你能用上、能试、能反馈,再往完整版扩展。
+The goal is to get the whole "frontend ↔ Gateway ↔ engine" path working first, so people can use it, try it and give feedback before it grows into the full version.
 
-## 它是什么样的
+## Structure
 
 ```text
-你打字的应用
-   └─ 输入法框架(IBus / fcitx5 / Windows TSF)
-        └─ 拼说mini 前端
-             └─ Gateway(会话、翻页、选词、健康检查、超时降级)
-                  └─ 万象拼音后端(librime + 万象方案)
+the app you type in
+   └─ input method framework (IBus / fcitx5 / Windows TSF)
+        └─ Pinshuo mini frontend
+             └─ Gateway (session, paging, selection, health checks, timeout fallback)
+                  └─ Wanxiang Pinyin backend (librime + Wanxiang schema)
 ```
 
-- **前端**是装在系统里的输入法,你平时看到的就是它。
-- **Gateway 和万象后端**在后台以容器运行,你不用直接操作它们。
-- Gateway 带健康检查、超时降级和断线重连,后端出问题时不会让前端一直等下去。
+The frontend is the input method installed on your system. The Gateway and the Wanxiang backend run as containers in the background, and you rarely need to touch them. The Gateway has health checks, timeout fallback and reconnection, so the frontend does not hang when the backend has a problem.
 
-## 怎么使用
+## Install
 
-### Linux:一条命令装好
+### Linux: one command
 
-需要 rootless podman(Fedora 的 `sudo dnf install podman`,Debian/Ubuntu 的 `sudo apt install podman`),不需要 `podman.socket` 和 `podman compose`。
+You need rootless podman (Fedora: `sudo dnf install podman`; Debian/Ubuntu: `sudo apt install podman`). `podman.socket` and `podman compose` are not needed.
 
 ```bash
 curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
 ```
 
-想先看过再运行:从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini.sh` 和 `SHA256SUMS`,`sha256sum -c --ignore-missing SHA256SUMS` 核对后 `bash pinshuo-mini.sh install`。加 `--dry-run` 只打印会执行的命令,不改任何东西。
+To read the script first, download `pinshuo-mini.sh` and `SHA256SUMS` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases), check them with `sha256sum -c --ignore-missing SHA256SUMS`, then run `bash pinshuo-mini.sh install`. With `--dry-run` it only prints the commands and changes nothing.
 
-它依次做:检查 podman → 拉 Gateway 和万象后端的镜像并启动(**万象数据已经在镜像里**,不用另外准备;第一次启动要部署方案,可能要一两分钟)→ 按你的系统装输入法前端(Fedora 走 COPR,Debian/Ubuntu 走 APT 源,用 `sudo`,每条命令执行前都会打印)→ 把脚本装到 `~/.local/bin/pinshuo-mini`。
+The script does these things in order:
 
-- 前端选哪个:本机有 fcitx5 就装 `pinshuo-mini-fcitx5`,否则有 IBus 就装 `pinshuo-mini-ibus`;用 `--frontend fcitx5|ibus|none` 指定。Arch 的包还没有上线,只装后端。
-- 脚本**不会**重启你的输入法。装完后要让 fcitx5 或 IBus 重新加载,再添加「拼说mini」,见 [装好之后:第一次打字](#装好之后第一次打字)。
-- 之后用 `pinshuo-mini status`、`doctor`(逐项检查并给出处理办法)、`logs wanxiang -f`、`down`、`update`、`autostart on`(登录后自动启动)、`uninstall`。`install --autostart` 一步开启自启动。
-- 想用自己的万象数据(比如带个人 `*.custom.yaml` 补丁):`pinshuo-mini restart --wanxiang-dir 目录 --save`,它会盖住镜像里的数据。
-- 要从源码构建镜像:在仓库里 `deploy/pinshuo-mini.sh build`,再 `deploy/pinshuo-mini.sh install --local`。
+1. Checks podman.
+2. Pulls the Gateway and Wanxiang backend images and starts them. The Wanxiang data is already in the image. The first start deploys the schema and can take a minute or two.
+3. Installs the input method frontend for your system (COPR on Fedora, an APT repository on Debian/Ubuntu). This uses `sudo`, and every command is printed before it runs.
+4. Installs itself to `~/.local/bin/pinshuo-mini`.
 
-详细说明、选项和排查见 [`deploy/README.md`](deploy/README.md)。
+Notes:
+
+- If fcitx5 is present it installs `pinshuo-mini-fcitx5`; otherwise, if IBus is present, `pinshuo-mini-ibus`. Use `--frontend fcitx5|ibus|none` to choose. The Arch packages are not published yet, so only the backend is installed there.
+- The script does not restart your input method. After installing, reload fcitx5 or IBus and add "Pinshuo mini". See [After installing](#after-installing-your-first-keystrokes).
+- Common commands: `pinshuo-mini status`, `doctor` (checks each item and suggests fixes), `logs wanxiang -f`, `down`, `update`, `autostart on` (start at login) and `uninstall`. `install --autostart` turns on autostart in one step.
+- To use your own Wanxiang data, for example with personal `*.custom.yaml` patches, run `pinshuo-mini restart --wanxiang-dir <dir> --save`. It overrides the data in the image.
+- To build the images from source, run `deploy/pinshuo-mini.sh build` in the repository, then `deploy/pinshuo-mini.sh install --local`.
+
+For options and troubleshooting, see [`deploy/README.md`](deploy/README.md) (in Chinese).
 
 ### Windows
 
-从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 运行。安装包没有代码签名,系统可能弹出警告。Windows 的用户语言列表里需要有 zh-CN,否则输入法不会加载。Gateway 和万象后端要另外起 TCP 版,见 [`deploy/README.md`](deploy/README.md#tcp-版windows-前端用) 和 [`frontends/tsf/README.md`](frontends/tsf/README.md)。
+Download `pinshuo-mini-<version>-windows-x86_64-setup.exe` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) and run it. The installer is not code-signed, so Windows may show a warning. zh-CN must be in your language list, or the input method will not load. The Gateway and the Wanxiang backend must be started separately in their TCP variant. See [`deploy/README.md`](deploy/README.md#tcp-版windows-前端用) and [`frontends/tsf/README.md`](frontends/tsf/README.md) (both in Chinese).
 
-### 手动安装(不用脚本)
+### Manual install
 
-装好能打字需要两部分:**前端**(输入法,有安装包)和 **Gateway 加万象后端**(用容器运行)。只装前端包不能打字。
+Typing needs two parts: the frontend (installed from a package) and the Gateway plus the Wanxiang backend (run as containers). The frontend alone cannot type.
 
-**第一步:起 Gateway 和万象后端。** 需要 rootless podman。不想用脚本,可以自己拉镜像,或者用 compose(需要 `podman.socket`,还要自己准备一份万象数据,见 [`deploy/README.md`](deploy/README.md)):
+**Step 1: start the Gateway and the Wanxiang backend.** You need rootless podman. You can pull the images yourself, or use compose. Compose needs `podman.socket` and your own Wanxiang data; see [`deploy/README.md`](deploy/README.md).
 
 ```bash
 podman compose -f deploy/compose.yaml up -d
 ```
 
-前端默认连 `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`(Linux)或 `tcp:127.0.0.1:7001`(Windows,见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
+By default the frontend connects to `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock` on Linux, or `tcp:127.0.0.1:7001` on Windows (see [`frontends/tsf/README.md`](frontends/tsf/README.md)).
 
-**第二步:装前端。** 按你的系统和输入法框架选一个包:
+**Step 2: install the frontend.** Pick the package for your system and input method framework:
 
-| 系统 | fcitx5 | IBus |
+| System | fcitx5 | IBus |
 | --- | --- | --- |
-| Fedora 44、45、rawhide(x86_64) | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-fcitx5` | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-ibus` |
-| Debian 13+、Ubuntu 25.04+(amd64) | `sudo apt install pinshuo-mini-fcitx5`(先加 APT 源,见下) | `sudo apt install pinshuo-mini-ibus`(先加 APT 源,见下) |
-| Arch、Manjaro | `yay -S pinshuo-mini-fcitx5`(**暂未上线**) | `yay -S pinshuo-mini-ibus`(**暂未上线**) |
+| Fedora 44, 45, rawhide (x86_64) | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-fcitx5` | `sudo dnf copr enable newbe36524/pinshuo-mini`<br>`sudo dnf install pinshuo-mini-ibus` |
+| Debian 13+, Ubuntu 25.04+ (amd64) | `sudo apt install pinshuo-mini-fcitx5` (add the APT repository first, below) | `sudo apt install pinshuo-mini-ibus` (add the APT repository first, below) |
+| Arch, Manjaro | `yay -S pinshuo-mini-fcitx5` (not published yet) | `yay -S pinshuo-mini-ibus` (not published yet) |
 
-Debian、Ubuntu 要先加签名的 APT 源(只需一次):
+On Debian and Ubuntu, add the signed APT repository once:
 
 ```bash
 curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
@@ -85,57 +90,59 @@ echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pi
 sudo apt update
 ```
 
-发行版安装包的更多细节见 [`packaging/README.md`](packaging/README.md)。
+For more on the distribution packages, see [`packaging/README.md`](packaging/README.md).
 
-### 装好之后:第一次打字
+### After installing: your first keystrokes
 
-一键脚本和手动安装都从这里接着做。**先确认后端在跑,再启用输入法**:
+Both the one-command script and the manual install continue here. Make sure the backend is running before you enable the input method.
 
-1. **确认后端就绪**:`pinshuo-mini doctor`(手动安装的用 `podman ps` 看 `pinshuo-mini-gateway` 和 `pinshuo-mini-wanxiang` 都在运行)。看到「拼音可用」再往下。前端装上了但后端没起,输入法能切过去,却不出候选。
-2. **让输入法加载新装的前端**:
-   - **fcitx5**:新装或升级包之后,fcitx5 要重新加载插件。最稳妥的是**注销再登录**。在 KDE Wayland 上不要手动 `kill` fcitx5,会让整个桌面丢失输入;其他桌面可以用 `fcitx5 -r`。
-   - **IBus**:运行 `ibus restart`。
-   - **Windows**:见下。
-3. **把拼说mini 加进输入法列表**(只需一次):
-   - **fcitx5**:在 fcitx5 配置(`fcitx5-configtool`)里,把「Pinshuo mini」(中文界面是「拼说mini」)从右侧列表加到左侧的当前输入法里。这里没有它,说明第 2 步还没生效。
-   - **IBus**:在系统的输入法设置里添加「拼说mini」。
-   - **Windows**:在"设置 > 时间和语言 > 语言和区域 > 中文 > 键盘"里添加「拼说mini」,并保证 Gateway 的地址可达(见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
-4. **打字**:在任意文本框里切到拼说mini,输入 `nihao`,候选里应该有「你好」;再试 `zhongwen`(中文)。翻页、选词、上屏和你用惯的拼音输入法一致。
+1. **Check that the backend is ready.** Run `pinshuo-mini doctor`. For a manual install, run `podman ps` and check that both `pinshuo-mini-gateway` and `pinshuo-mini-wanxiang` are running. Continue once you see "拼音可用" (pinyin is available). If the frontend is installed but the backend is not running, you can switch to the input method but no candidates appear.
+2. **Make the input method load the new frontend.**
+   - fcitx5: after a new install or an upgrade, fcitx5 must reload its plugins. The safest way is to log out and back in. On KDE Wayland, do not `kill` fcitx5 by hand, because the whole desktop loses input. On other desktops you can use `fcitx5 -r`.
+   - IBus: run `ibus restart`.
+   - Windows: see the next step.
+3. **Add Pinshuo mini to your input method list** (once).
+   - fcitx5: in `fcitx5-configtool`, move "Pinshuo mini" (shown as "拼说mini" in a Chinese UI) from the right-hand list to the left. If it is missing from the right-hand list, the previous step has not taken effect yet.
+   - IBus: add "Pinshuo mini" in your system's input method settings.
+   - Windows: add it under Settings > Time & language > Language & region > Chinese > Keyboards, and make sure the Gateway address is reachable (see [`frontends/tsf/README.md`](frontends/tsf/README.md)).
+4. **Type.** In any text box, switch to Pinshuo mini and type `nihao`. "你好" should be among the candidates. Then try `zhongwen`. Paging, selecting and committing work like any other pinyin input method.
 
-**让它开机后自己起来**:Gateway 的 socket 在 `/run` 下,重启或重新登录后会消失,容器不会自己回来。运行一次 `pinshuo-mini autostart on`(或安装时加 `--autostart`),之后登录就会自动起后端。
+**Start at login.** The Gateway socket lives under `/run`, which is cleared on reboot or re-login, and the containers do not come back by themselves. Run `pinshuo-mini autostart on` once (or install with `--autostart`), and the backend will start at every login.
 
-### 遇到问题
+### Troubleshooting
 
-- **切到拼说mini 但没有候选词**:先运行 `pinshuo-mini doctor`,它逐项检查并告诉你怎么处理。最常见的是后端没在跑(重启后没开自启动):`pinshuo-mini up`。
-- **输入法列表里找不到「Pinshuo mini」**:前端包没装上,或 fcitx5/IBus 还没重新加载。用 `rpm -q pinshuo-mini-fcitx5`(Debian 系 `dpkg -l pinshuo-mini-fcitx5`)确认已装,再重新登录。
-- **后端启动后很快退出,`podman ps -a` 里是 OOMKilled**:内存上限太小。后端默认 2 GB(稳态约 0.8 GB,第一次部署峰值约 1 GB);如果你改小过 `PINSHUO_WANXIANG_MEMORY`,改回去。
-- **拉镜像失败**:确认能访问 `ghcr.io`。镜像是公开的,不需要登录。
-- **第一次启动慢**:要部署万象方案,约十几秒到一两分钟,`install` 和 `up` 会等到拼音可用;以后的启动很快。
-- **和完整版拼说同时装**:两者的 socket、容器、卷、输入法条目都分开,可以并存,在输入法列表里各选各的。
+- **Pinshuo mini is selected but no candidates appear.** Run `pinshuo-mini doctor`; it checks each item and suggests a fix. The usual cause is a backend that did not restart after a reboot because autostart is off. Run `pinshuo-mini up`.
+- **"Pinshuo mini" is not in the input method list.** The frontend package is not installed, or fcitx5/IBus has not reloaded. Confirm the package with `rpm -q pinshuo-mini-fcitx5` (on Debian-based systems, `dpkg -l pinshuo-mini-fcitx5`), then log out and back in.
+- **The backend exits soon after starting, and `podman ps -a` shows OOMKilled.** The memory limit is too low. The backend defaults to 2 GB (about 0.8 GB in steady state, about 1 GB at the peak of the first deployment). If you lowered `PINSHUO_WANXIANG_MEMORY`, set it back.
+- **Pulling the images fails.** Make sure `ghcr.io` is reachable. The images are public and need no login.
+- **The first start is slow.** The Wanxiang schema is being deployed, which takes from ten-odd seconds to a minute or two. `install` and `up` wait until pinyin is available. Later starts are quick.
+- **Installing alongside the full Pinshuo.** The two use separate sockets, containers, volumes and input method entries, so they can coexist. Choose each one in the input method list.
 
-更多排查见 [`deploy/README.md`](deploy/README.md#常见问题)。
+More in [`deploy/README.md`](deploy/README.md#常见问题) (in Chinese).
 
-## 目前的状态和限制
+## Status and limitations
 
-拼说mini 还在进行中,请按试用版看待:
+Pinshuo mini is under development. Treat it as a trial version.
 
-- **已在真实桌面里打过字**:Fedora 45(KDE Wayland、fcitx5)上,用 v0.3.0 的两个镜像(内置真实万象数据)加 DNF 装的 `pinshuo-mini-fcitx5`,输入拼音能出候选并上屏。其他平台的前端、Gateway 和后端在容器或 CI 里测试通过,还没有在带桌面的环境里打过字(IBus、Debian、Ubuntu、Windows)。
-- fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持。
-- RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测;Arch 的包只在容器里验证过;Windows 只构建了 x86_64。
-- `.rpm`、`.deb` 文件本身未签名,APT 仓库的元数据有签名。
-- Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
-- 一键脚本和 GHCR 镜像从 v0.3.0 起提供,两个镜像是公开的,不用登录就能拉。脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成),装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里实际装过包(0.2.0),没有在带桌面的 Debian、Ubuntu 上验证能不能打字,Ubuntu 没有测。
+- Typing has been tested on one real desktop: Fedora 45 (KDE Wayland, fcitx5), with the two v0.3.0 images (real Wanxiang data included) and `pinshuo-mini-fcitx5` installed through DNF. Typing pinyin produces candidates and commits text. For the other platforms (IBus, Debian, Ubuntu, Windows), the frontend, Gateway and backend were tested only in containers or CI, not typed on a desktop.
+- fcitx5 5.1.9 or later is required, so Ubuntu 24.04 LTS (fcitx5 5.1.7) is not supported.
+- The RPM was tested only on Fedora 45 and the deb only on Debian 13. The Arch package was verified only in a container. Windows is built for x86_64 only.
+- The `.rpm` and `.deb` files are not signed. The APT repository metadata is signed.
+- The Gateway and the Wanxiang backend have no system packages yet and run as containers (the one-command script handles this).
+- The one-command script and the GHCR images are available from v0.3.0, and both images are public. The script's commands (start and stop, status, diagnosis, generating the autostart unit) were tested on Fedora with podman 6.2. The frontend install steps were run in clean Debian 13 and Fedora 45 containers (0.2.0). Typing was not verified on Debian or Ubuntu desktops, and Ubuntu was not tested.
 
-## 想深入了解
+## Further reading
 
-- 组件怎么配合、一次打字经过哪些步骤:[`docs/architecture.md`](docs/architecture.md)
-- 实现范围、进度、构建测试、持续集成和发布流程:[`docs/development.md`](docs/development.md)
-- 部署和万象数据准备:[`deploy/README.md`](deploy/README.md)
-- 协议契约:[`protocol/README.md`](protocol/README.md)
-- 完整版的拼说:[Pinshuo-org/pinshuo](https://github.com/Pinshuo-org/pinshuo)
+The linked documents are in Chinese.
 
-## 许可证
+- How the components fit together and what happens on one keystroke: [`docs/architecture.md`](docs/architecture.md)
+- Scope, progress, build and test, CI and releases: [`docs/development.md`](docs/development.md)
+- Deployment and preparing Wanxiang data: [`deploy/README.md`](deploy/README.md)
+- Protocol contracts: [`protocol/README.md`](protocol/README.md)
+- The full Pinshuo: [Pinshuo-org/pinshuo](https://github.com/Pinshuo-org/pinshuo)
 
-拼说mini 的代码是 Apache-2.0,见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+## License
 
-万象后端镜像里内置的万象拼音数据(方案、词库、Lua 脚本、语法模型)来自 [amzxyz/rime_wanxiang](https://github.com/amzxyz/rime_wanxiang) 和 [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data),按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) 授权,与代码的许可证各自独立。署名在镜像的 `/usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE`;除删掉方案包里的图片外没有改动。
+The Pinshuo mini code is Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The Wanxiang Pinyin data bundled in the Wanxiang backend image (schema, dictionaries, Lua scripts, grammar model) comes from [amzxyz/rime_wanxiang](https://github.com/amzxyz/rime_wanxiang) and [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) and is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), separately from the code license. The attribution is in the image at `/usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE`. The data is unmodified except that the images in the schema package were removed.

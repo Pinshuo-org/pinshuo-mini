@@ -29,7 +29,7 @@
 - 安装位置(`CMAKE_INSTALL_PREFIX=/usr`):`/usr/lib64/fcitx5/libpinshuo-mini.so`、`/usr/lib64/fcitx5/libpinshuo_mini_fcitx5_core.so`、`/usr/share/fcitx5/addon/pinshuo-mini.conf`、`/usr/share/fcitx5/inputmethod/pinshuo-mini.conf`、`/usr/share/icons/hicolor/scalable/apps/pinshuo-mini.svg`。
 - 插件库的 RPATH 是 `$ORIGIN`,所以它在 fcitx5 的库目录里找得到旁边的核心库。
 - 装好后让 fcitx5 重新加载插件:注销再登录最稳妥(KDE Wayland 上不要手动 kill fcitx5);其他桌面可用 `fcitx5 -r`。然后在 fcitx5 配置里把「Pinshuo mini」加进输入法列表。
-- 前端只负责输入界面,要有 Gateway 和万象后端在运行才出候选:`pinshuo-mini doctor` 检查,见 [`../../README.md`](../../README.md#装好之后第一次打字)。已在 Fedora 45(KDE Wayland)的真实桌面里打过字。
+- 前端只负责输入界面,要有 Gateway 和万象后端在运行才出候选:`pinshuo-mini doctor` 检查,见 [`../../README.zh-CN.md`](../../README.zh-CN.md#装好之后第一次打字)。已在 Fedora 45(KDE Wayland)的真实桌面里打过字。
 
 ## Gateway 地址
 

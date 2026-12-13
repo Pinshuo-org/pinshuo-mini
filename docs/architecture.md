@@ -2,6 +2,8 @@
 
 拼说mini 的组件关系和一次打字的调用过程。图用 Mermaid 写,GitHub 上直接渲染。
 
+换后端(雾凇、白霜、青简、libime)只是 Gateway 配置里登记的那一个后端不同,Gateway 和协议不变,见 [`deploy/README.md`](../deploy/README.md#换后端)。
+
 依据:`protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md`、`deploy/compose.yaml`。改了这些之后,这里要同步。
 
 ## 1. 架构图
@@ -28,7 +30,7 @@ flowchart LR
 
     subgraph ctr["容器编排 deploy/compose.yaml(rootless podman)"]
         GW["Gateway<br/>gateway/<br/>会话 / 组合状态 / 分页 / 路由 / 健康检查 / 降级"]
-        BE["万象后端<br/>backends/wanxiang<br/>EngineService"]
+        BE["拼音后端(一次一个)<br/>默认万象 backends/wanxiang<br/>备选:雾凇、白霜、青简、libime<br/>EngineService"]
         RIME["librime<br/>手写 FFI"]
         DATA[("万象方案数据<br/>只读挂载")]
         USER[("wanxiang-user 卷<br/>build/ 与用户词库")]
@@ -45,7 +47,7 @@ flowchart LR
     ATSF -.-> CORE
     CORE -->|"ClientService (gRPC)<br/>gateway.sock"| GW
     CLI -->|"ClientService (gRPC)<br/>gateway.sock"| GW
-    GW -->|"EngineService (gRPC)<br/>wanxiang.sock"| BE
+    GW -->|"EngineService (gRPC)<br/>&lt;后端id&gt;.sock"| BE
     BE --> RIME
     RIME --- DATA
     RIME --- USER
@@ -60,7 +62,7 @@ flowchart LR
 | 边界 | 协议 | 传输 | 说明 |
 | --- | --- | --- | --- |
 | 前端 ↔ Gateway | `pinshuo.client.v1.ClientService` | Unix socket `gateway.sock`(Windows 用宿主回环 TCP,见 `deploy/compose.tcp.yaml`) | 会话、能力快照、按键、翻页、选词、重置。业务错误放在响应的 `error` 里,不用 gRPC 状态 |
-| Gateway ↔ 后端 | `pinshuo.engine.v1.EngineService` | Unix socket `wanxiang.sock`(也可以是 TCP) | 能力声明、健康检查、按键、选词、重置 |
+| Gateway ↔ 后端 | `pinshuo.engine.v1.EngineService` | Unix socket `<后端id>.sock`,默认 `wanxiang.sock`(也可以是 TCP) | 能力声明、健康检查、按键、选词、重置 |
 | 后端 ↔ 输入法 | `librime` C API | 进程内 FFI | 驱动万象方案 |
 
 各框架的适配层只做框架一侧的事,事件映射和适配层要实现的接口(`UiHost`、`PinyinHost`)见 `frontends/core/README.md`:

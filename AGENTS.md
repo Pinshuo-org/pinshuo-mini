@@ -7,11 +7,12 @@
 - `protocol/`:两份 gRPC 契约。`client/client.proto` 是前端 ↔ Gateway,`engine/engine.proto` 是 Gateway ↔ 拼音后端。契约先于实现:改动时,同一个提交里同步更新用到它的组件和说明。字段号和名字与完整版一致(见 `protocol/README.md`)。
 - `crates/pinshuo-proto/`:协议的 Rust crate,`build.rs` 从 `protocol/` 生成客户端和服务端桩。
 - `gateway/`:Gateway 核心,包括配置、后端登记、能力发现、健康检查、超时降级、会话。
-- `backends/wanxiang/`:万象拼音后端,用 librime 驱动万象方案。
+- `backends/wanxiang/`:万象拼音后端,用 librime 驱动万象方案;同一个镜像换数据目录和 `--schema` 也跑雾凇、白霜(`scripts/prepare-rime-data.sh` 取数据)。
+- `backends/qingjian/`、`backends/libime/`:青简(GPL-3.0-or-later,原型)和 libime(LGPL 动态链接,原型)后端,各是独立的 Cargo 工作区、独立的镜像,不在根工作区里。青简源码按 `QINGJIAN_REF` 检出到 `backends/qingjian-src`,已忽略,不提交。mini 一次只接一个拼音后端,换后端见 `deploy/README.md`。许可证核对在 `docs/compliance/open-source-pinyin-samples.md`。
 - `frontends/core/`:框架无关的前端核心。`frontends/ibus/`(纯 Rust)、`frontends/fcitx5/`(Rust cdylib 加 C++ 薄壳)是 Linux 前端。`frontends/tsf/` 是 Windows 前端,是独立的 Cargo 工作区,不在根工作区里。
 - `tools/pinshuo-cli/`:测试和冒烟用的命令行客户端,不是产品前端。
 - `deploy/`:一键脚本 `pinshuo-mini.sh`(用户日常用它)、compose 编排(开发和冒烟)、示例配置和 `smoke.sh`。
-- `packaging/`:COPR、AUR、APT、deb 打包。
+- `packaging/`:COPR、AUR、APT、Launchpad PPA、deb 打包。PPA 用的 `debian/` 和 Debian 13 的 deb 共用 `packaging/deb/debian/`,改它之后两条都要跑:`packaging/deb/build-deb.sh` 和 `packaging/deb/build-ppa-source.sh` 加 `packaging/deb/test-ppa.sh`。
 - `.github/workflows/`:GitHub 上的 CI 和发布。`.gitea/workflows/sync-main.yml` 把 `main` 同步到 GitHub。
 
 ## 构建与测试
@@ -27,6 +28,8 @@ cargo test --locked -p pinshuo-gateway    # 单个 crate 同理
 
 ```bash
 backends/wanxiang/tests/run-in-container.sh test    # 真 librime
+backends/qingjian/tests/run-in-container.sh test    # 青简(原型),要联网取源码
+backends/libime/tests/run-in-container.sh test      # libime(原型),出现"跳过"算失败
 frontends/ibus/tests/run-in-container.sh all        # 真 ibus-daemon
 frontends/fcitx5/tests/run-in-container.sh all      # 真 fcitx5;package 为 RPM 打包检查
 frontends/tsf/tests/run-in-container.sh all         # Linux 逻辑测试、Windows 目标交叉编译、NSIS 安装器
@@ -48,6 +51,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 
 ## 陷阱
 
+- 青简、libime 后端不在根工作区,根的 `cargo test` 不含它们:青简要 Rust 1.100(Fedora 45 容器),libime 要 `libime-devel` 和 `fcitx5-devel`(宿主机没有时测试打印"跳过"并通过,不算验证过)。命令是各自的 `tests/run-in-container.sh test`(CI 的 `backends-extra` 任务跑它们)。青简的镜像按 GPL-3.0-or-later 分发,不要把雾凇词库放进去。
 - 后端镜像默认会下载约 400 MB 的万象数据。只想验证代码、不要数据时加 `--build-arg WANXIANG_DATA=none`(compose 的本地构建默认就是这样)。
 - GHCR 的包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。
 - `target/`、`frontends/tsf/target/`、`frontends/tsf/dist/`、`packaging/dist/` 是构建产物,已被忽略,不要提交。
