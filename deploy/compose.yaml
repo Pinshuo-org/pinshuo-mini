@@ -1,4 +1,4 @@
-# 拼说mini 容器编排(rootless podman compose):万象拼音后端 + Gateway。
+# 拼说mini 容器编排(默认按 rootless podman compose 写,docker compose 用环境变量切换,见下):万象拼音后端 + Gateway。
 #
 # 日常用请看 deploy/pinshuo-mini.sh(一键脚本,不需要 podman.socket,镜像里有万象数据)。这个文件用于开发和冒烟(deploy/smoke.sh)。
 # 启动、停止和冒烟见 deploy/README.md。这里只说明挂载和默认值:
@@ -13,16 +13,18 @@
 # - Gateway 配置 PINSHUO_GATEWAY_CONFIG(默认 ./gateway.example.toml)只读挂到 /etc/pinshuo/gateway.toml。
 #
 # 项目名固定为 pinshuo-mini,容器名、镜像名也带 mini,和完整版的 pinshuo-gateway、pinshuo-backend-wanxiang 不冲突。
-# 失败重启,内存上限 memswap 与之相等,日志 k8s-file 驱动、单文件 10 MB。万象后端的内存上限是 2g(PINSHUO_WANXIANG_MEMORY),见服务里的注释。
+# 失败重启,内存上限 memswap 与之相等,日志默认 k8s-file 驱动、单文件 10 MB。
+# 用 docker 时设 PINSHUO_USERNS_MODE=(空)、PINSHUO_USER="$(id -u):$(id -g)"(rootless docker 用 0:0)、PINSHUO_LOG_DRIVER=json-file、PINSHUO_LOG_MAX_SIZE=10m,
+# 并先把 socket 目录建好;细节见 deploy/README.md 的"用 docker 跑 compose"。万象后端的内存上限是 2g(PINSHUO_WANXIANG_MEMORY),见服务里的注释。
 
 name: pinshuo-mini
 
 x-runtime: &runtime
   restart: on-failure
   logging:
-    driver: k8s-file
+    driver: ${PINSHUO_LOG_DRIVER:-k8s-file}
     options:
-      max-size: 10mb
+      max-size: ${PINSHUO_LOG_MAX_SIZE:-10mb}
 
 services:
   wanxiang:
@@ -41,7 +43,8 @@ services:
     memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
@@ -86,7 +89,8 @@ services:
     memswap_limit: 1g
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     entrypoint:
@@ -117,7 +121,8 @@ services:
     memswap_limit: 1g
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     entrypoint:
@@ -153,7 +158,8 @@ services:
     memswap_limit: 512m
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     entrypoint:
@@ -184,7 +190,8 @@ services:
     memswap_limit: 512m
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     entrypoint:
@@ -212,7 +219,8 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 拼说mini 一键部署脚本(Linux,rootless podman;不需要 podman.socket 和 podman compose)。
+# 拼说mini 一键部署脚本(Linux,rootless podman 或 docker;不需要 podman.socket、podman compose 和 docker compose)。
 #
 # 一条命令装好(输入法前端 + Gateway + 万象后端,万象数据已在镜像里):
 #   curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
@@ -15,7 +15,7 @@
 #   down        停止并删除两个容器,保留用户词库(卷)
 #   restart     down 再 up
 #   status      容器和 Gateway 的状态;拼音可用时退出码 0
-#   logs [gateway|wanxiang] [podman logs 的选项,例如 -f]
+#   logs [gateway|wanxiang] [容器运行时 logs 的选项,例如 -f]
 #   doctor      逐项检查环境、容器、Gateway、前端,并给出处理办法
 #   update      拉新镜像并重建容器(前端用发行版的包管理器更新)
 #   build       从源码构建镜像(要在仓库里运行,标签 :local);之后用 --local 启动
@@ -24,6 +24,7 @@
 #   version     脚本和镜像的版本
 #
 # 选项:
+#   --runtime podman|docker       用哪个容器运行时。默认:有 podman 就用它,没有再用 docker;两个都装了想用 docker 就指定
 #   --frontend fcitx5|ibus|none   装哪个前端。默认:本机有 fcitx5 就用它,否则有 IBus 就用 IBus,都没有就只装后端
 #   --version X.Y.Z|latest        镜像标签(默认见 DEFAULT_VERSION;发布里的脚本已经写成发布的版本号)
 #   --wanxiang-dir DIR            用自己的万象数据(只读挂载),盖住镜像里的。里面要有 <方案>.schema.yaml
@@ -32,14 +33,14 @@
 #   --local                       用本机构建的镜像(pinshuo-mini-*:local),不拉取
 #   --autostart                   install 时同时开启登录后自动启动
 #   --purge                       uninstall 时同时删用户词库和镜像
-#   --save                        把 --version、--wanxiang-dir、--schema、--gateway-config、--local 记进配置
+#   --save                        把 --runtime、--version、--wanxiang-dir、--schema、--gateway-config、--local 记进配置
 #                                 (install 和 update 总会记)
 #   --no-wait                     up 之后不等 Gateway 就绪
 #   --dry-run                     只打印会执行的改动命令(拉镜像、起容器、装包、写文件),不执行
 #   -h, --help                    显示本说明
 #
 # 环境变量(都有默认值):
-#   PINSHUO_VERSION  PINSHUO_REGISTRY(默认 ghcr.io/pinshuo-org)  PINSHUO_GATEWAY_IMAGE  PINSHUO_WANXIANG_IMAGE
+#   PINSHUO_RUNTIME(podman 或 docker)  PINSHUO_VERSION  PINSHUO_REGISTRY(默认 ghcr.io/pinshuo-org)  PINSHUO_GATEWAY_IMAGE  PINSHUO_WANXIANG_IMAGE
 #   PINSHUO_RUN_DIR(socket 目录,默认 $XDG_RUNTIME_DIR/pinshuo-mini)  PINSHUO_WAIT_SECONDS(等就绪,默认 240)
 #   PINSHUO_WANXIANG_MEMORY(万象后端的内存上限,默认 2g)
 #   PINSHUO_WANXIANG_DATA(build 时用,bundled 或 none)
@@ -48,6 +49,8 @@
 #   - 不碰输入法进程。装好前端后,要你自己重启 fcitx5 或 IBus 并添加输入法(见最后打印的提示)。
 #   - 只用 sudo 装/卸发行版的包(Fedora 的 COPR、Debian/Ubuntu 的 APT 源),每条命令执行前都会打印。
 #   - 容器、卷、socket 目录都带 pinshuo-mini 前缀,和完整版拼说分开,可以同时运行。
+#   - podman 和 docker 各有自己的容器和卷,互不相通:换运行时之前先用旧的 down,用户词库不会跟着搬过去。
+#   - docker 要求当前用户能直接用(在 docker 组里,或用 rootless docker),不要 sudo 运行本脚本。
 #   - Windows 不用这个脚本:用发布里的安装包,再按 deploy/README.md 起 TCP 版。
 
 set -euo pipefail
@@ -94,6 +97,10 @@ act() {
     "$@"
   fi
 }
+# 同 act,但执行时丢掉标准输出(podman run 会打印容器 ID);--dry-run 时照常打印命令。
+act_q() {
+  if [ "$DRY_RUN" = 1 ]; then act "$@"; else "$@" >/dev/null; fi
+}
 # 要 root 的命令:打印出来再用 sudo 执行。
 priv() {
   if [ "$DRY_RUN" = 1 ]; then
@@ -116,14 +123,14 @@ priv() {
 
 # ---------- 配置 ----------
 
-CFG_VERSION="" CFG_WANXIANG_DIR="" CFG_GATEWAY_CONFIG="" CFG_SCHEMA="" CFG_LOCAL=""
+CFG_VERSION="" CFG_WANXIANG_DIR="" CFG_GATEWAY_CONFIG="" CFG_SCHEMA="" CFG_LOCAL="" CFG_RUNTIME=""
 
 load_config() {
   [ -f "$CONFIG_FILE" ] || return 0
   local k v
   while IFS='=' read -r k v; do
     case "$k" in
-      VERSION|WANXIANG_DIR|GATEWAY_CONFIG|SCHEMA|LOCAL) printf -v "CFG_$k" '%s' "$v" ;;
+      VERSION|WANXIANG_DIR|GATEWAY_CONFIG|SCHEMA|LOCAL|RUNTIME) printf -v "CFG_$k" '%s' "$v" ;;
     esac
   done <"$CONFIG_FILE"
 }
@@ -138,11 +145,14 @@ save_config() {
     echo "GATEWAY_CONFIG=$GATEWAY_CONFIG"
     echo "SCHEMA=$SCHEMA"
     echo "LOCAL=$LOCAL"
+    echo "RUNTIME=${RT:-$RUNTIME_SETTING}"
   } >"$CONFIG_FILE"
 }
 
 # 优先级:命令行 > 环境变量 > 配置文件 > 默认值。命令行在 parse_args 之后再覆盖。
 resolve_settings() {
+  RUNTIME_SETTING="${OPT_RUNTIME:-${PINSHUO_RUNTIME:-$CFG_RUNTIME}}"
+  case "$RUNTIME_SETTING" in ""|podman|docker) ;; *) die "容器运行时只能是 podman 或 docker,收到: $RUNTIME_SETTING" ;; esac
   VERSION="${OPT_VERSION:-${PINSHUO_VERSION:-${CFG_VERSION:-$DEFAULT_VERSION}}}"
   WANXIANG_DIR="${OPT_WANXIANG_DIR:-${PINSHUO_WANXIANG_DIR:-$CFG_WANXIANG_DIR}}"
   GATEWAY_CONFIG="${OPT_GATEWAY_CONFIG:-${PINSHUO_GATEWAY_CONFIG:-$CFG_GATEWAY_CONFIG}}"
@@ -176,19 +186,60 @@ need_linux() {
   [ "$(uname -s)" = Linux ] || die "这个脚本只支持 Linux。Windows 请用发布里的安装包,再按 deploy/README.md 起 TCP 版。"
 }
 
-need_podman() {
-  need_linux
-  [ "$(id -u)" != 0 ] || die "不要用 root 运行:容器用 rootless podman,前端需要 sudo 的地方脚本会自己调用。"
-  command -v podman >/dev/null 2>&1 || die "没有找到 podman。Fedora: sudo dnf install podman;Debian/Ubuntu: sudo apt install podman。"
-  local major
-  major=$(podman --version | sed -n 's/^podman version \([0-9]*\)\..*/\1/p')
-  [ "${major:-0}" -ge 4 ] || die "podman 版本太旧($(podman --version)),需要 4.x 以上。"
-  [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ] \
-    || die "podman 不是 rootless 模式。请用普通用户运行,并确认 /etc/subuid、/etc/subgid 里有这个用户。"
+# 容器运行时:RT 是命令名(podman 或 docker),RT_ROOTLESS 是 1 表示 rootless,0 表示守护进程以 root 运行(只有 docker 会)。
+RT="" RT_ROOTLESS=1
+
+detect_runtime() {
+  case "$RUNTIME_SETTING" in
+    podman|docker) RT="$RUNTIME_SETTING" ;;
+    *)
+      if command -v podman >/dev/null 2>&1; then RT=podman
+      elif command -v docker >/dev/null 2>&1; then RT=docker
+      else die "没有找到 podman 或 docker。Fedora: sudo dnf install podman;Debian/Ubuntu: sudo apt install podman。"
+      fi
+      ;;
+  esac
 }
 
-container_running() { [ "$(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null || true)" = true ]; }
-container_exists() { podman container exists "$1" 2>/dev/null; }
+runtime_install_hint() {
+  case "$RT" in
+    podman) echo "Fedora: sudo dnf install podman;Debian/Ubuntu: sudo apt install podman" ;;
+    *) echo "安装方法见 https://docs.docker.com/engine/install/ ;装好后要让当前用户能用,或改用 rootless docker" ;;
+  esac
+}
+
+need_runtime() {
+  need_linux
+  [ "$(id -u)" != 0 ] || die "不要用 root 运行:容器用 rootless podman 或当前用户的 docker,前端需要 sudo 的地方脚本会自己调用。"
+  detect_runtime
+  command -v "$RT" >/dev/null 2>&1 || die "没有找到 $RT。$(runtime_install_hint)。"
+  case "$RT" in
+    podman)
+      local major
+      major=$(podman --version | sed -n 's/^podman version \([0-9]*\)\..*/\1/p')
+      [ "${major:-0}" -ge 4 ] || die "podman 版本太旧($(podman --version)),需要 4.x 以上。"
+      [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ] \
+        || die "podman 不是 rootless 模式。请用普通用户运行,并确认 /etc/subuid、/etc/subgid 里有这个用户。"
+      RT_ROOTLESS=1
+      ;;
+    docker)
+      if docker --version 2>/dev/null | grep -qi podman; then
+        die "这里的 docker 命令是 podman 的兼容外壳(podman-docker)。用 --runtime podman。"
+      fi
+      docker info >/dev/null 2>&1 \
+        || die "连不上 docker:守护进程没有运行,或当前用户没有权限(加入 docker 组后重新登录,或改用 rootless docker)。"
+      case "$(docker info --format '{{.SecurityOptions}}' 2>/dev/null)" in
+        *rootless*) RT_ROOTLESS=1 ;;
+        *) RT_ROOTLESS=0 ;;
+      esac
+      ;;
+  esac
+}
+
+container_running() { [ "$("$RT" inspect -f '{{.State.Running}}' "$1" 2>/dev/null || true)" = true ]; }
+container_exists() { "$RT" container inspect "$1" >/dev/null 2>&1; }
+volume_exists() { "$RT" volume inspect "$1" >/dev/null 2>&1; }
+image_exists() { "$RT" image inspect "$1" >/dev/null 2>&1; }
 
 # ---------- 镜像 ----------
 
@@ -197,16 +248,16 @@ cmd_pull() {
   step "拉取镜像(版本 $VERSION)"
   local img
   for img in "$BACKEND_IMAGE" "$GATEWAY_IMAGE"; do
-    act podman pull "$img" || die "拉取 $img 失败:没有网络、版本不存在,或这个包还没有公开。可以在仓库里 deploy/pinshuo-mini.sh build,再加 --local 使用本机镜像。"
+    act "$RT" pull "$img" || die "拉取 $img 失败:没有网络、版本不存在,或这个包还没有公开。可以在仓库里 deploy/pinshuo-mini.sh build,再加 --local 使用本机镜像。"
   done
 }
 
 have_images() {
-  podman image exists "$BACKEND_IMAGE" && podman image exists "$GATEWAY_IMAGE"
+  image_exists "$BACKEND_IMAGE" && image_exists "$GATEWAY_IMAGE"
 }
 
 cmd_build() {
-  need_podman
+  need_runtime
   if [ -z "$SELF" ] || [ ! -f "$SELF" ]; then die "build 要从仓库里的 deploy/pinshuo-mini.sh 运行。"; fi
   local repo
   repo=$(cd -- "$(dirname -- "$SELF")/.." && pwd)
@@ -215,8 +266,8 @@ cmd_build() {
   fi
   local data="${PINSHUO_WANXIANG_DATA:-bundled}"
   step "构建镜像(万象数据: $data)"
-  act podman build -f "$repo/backends/wanxiang/Containerfile" --build-arg "WANXIANG_DATA=$data" -t "$BACKEND_IMAGE_NAME:local" "$repo"
-  act podman build -f "$repo/gateway/Containerfile" -t "$GATEWAY_IMAGE_NAME:local" "$repo"
+  act "$RT" build -f "$repo/backends/wanxiang/Containerfile" --build-arg "WANXIANG_DATA=$data" -t "$BACKEND_IMAGE_NAME:local" "$repo"
+  act "$RT" build -f "$repo/gateway/Containerfile" -t "$GATEWAY_IMAGE_NAME:local" "$repo"
   say "构建完成。用本机镜像启动: pinshuo-mini.sh up --local"
 }
 
@@ -228,21 +279,21 @@ stop_and_remove() {
   local c
   for c in "$GATEWAY_CONTAINER" "$BACKEND_CONTAINER"; do
     if container_exists "$c"; then
-      act podman stop -t 10 "$c" >/dev/null 2>&1 || true
-      act podman rm -f "$c" >/dev/null
+      act "$RT" stop -t 10 "$c" >/dev/null 2>&1 || true
+      act_q "$RT" rm -f "$c"
     fi
   done
 }
 
 cmd_down() {
-  need_podman
+  need_runtime
   step "停止容器"
   stop_and_remove
   say "已停止。用户词库保留在卷 $USER_VOLUME 里。"
 }
 
 gateway_status() {
-  podman exec "$GATEWAY_CONTAINER" pinshuo-cli --address "unix:$GATEWAY_SOCKET_IN_CONTAINER" status 2>&1
+  "$RT" exec "$GATEWAY_CONTAINER" pinshuo-cli --address "unix:$GATEWAY_SOCKET_IN_CONTAINER" status 2>&1
 }
 
 wait_ready() {
@@ -254,7 +305,7 @@ wait_ready() {
     for c in "$BACKEND_CONTAINER" "$GATEWAY_CONTAINER"; do
       if ! container_running "$c"; then
         warn "容器 $c 没有在运行。最近的日志:"
-        podman logs --tail 20 "$c" >&2 2>&1 || true
+        "$RT" logs --tail 20 "$c" >&2 2>&1 || true
         return 1
       fi
     done
@@ -271,7 +322,7 @@ wait_ready() {
 }
 
 cmd_up() {
-  need_podman
+  need_runtime
   step "启动 Gateway 和万象后端"
   if container_running "$GATEWAY_CONTAINER" && container_running "$BACKEND_CONTAINER"; then
     say "两个容器已经在运行。"
@@ -285,33 +336,50 @@ cmd_up() {
   fi
   stop_and_remove
   act mkdir -p -m 0700 "$RUN_DIR"
-  podman volume exists "$USER_VOLUME" 2>/dev/null || act podman volume create "$USER_VOLUME" >/dev/null
+  if ! volume_exists "$USER_VOLUME"; then
+    act_q "$RT" volume create "$USER_VOLUME"
+    # 守护进程以 root 运行的 docker:容器以你的 uid 运行,新卷默认属于镜像里的 uid 1000,不是你时要改过来。
+    if [ "$RT" = docker ] && [ "$RT_ROOTLESS" = 0 ] && [ "$(id -u)" != 1000 ]; then
+      act docker run --rm --user 0:0 --entrypoint chown -v "$USER_VOLUME:/v" "$BACKEND_IMAGE" "$(id -u):$(id -g)" /v
+    fi
+  fi
 
-  local common=(--detach --restart on-failure --security-opt label=disable --userns 'keep-id:uid=1000,gid=1000'
-    --stop-signal SIGINT --log-driver k8s-file --log-opt max-size=10mb -v "$RUN_DIR:/run/pinshuo")
+  # 两个运行时的差别都在这里:
+  # - podman(rootless)用 keep-id 把你的用户映射成容器里的 uid 1000,socket 和卷的属主因此对得上。
+  # - docker 没有 keep-id:守护进程以 root 运行时让容器直接以你的 uid:gid 运行;rootless docker 里容器的 root 就是你,所以用 0:0。
+  local common=(--detach --restart on-failure --security-opt label=disable --stop-signal SIGINT -v "$RUN_DIR:/run/pinshuo")
+  case "$RT" in
+    podman) common+=(--userns 'keep-id:uid=1000,gid=1000' --log-driver k8s-file --log-opt max-size=10mb) ;;
+    docker)
+      common+=(--log-driver json-file --log-opt max-size=10m --log-opt max-file=1)
+      if [ "$RT_ROOTLESS" = 1 ]; then common+=(--user 0:0); else common+=(--user "$(id -u):$(id -g)"); fi
+      ;;
+  esac
   # 启动前删掉上次留下的 socket:崩溃或强杀时进程不会删它,留着会让下次启动失败。
-  local backend_entry='["/bin/sh","-c","rm -f /run/pinshuo/wanxiang.sock && exec /usr/local/bin/pinshuo-backend-wanxiang \"$@\"","pinshuo-backend-wanxiang"]'
-  local gateway_entry='["/bin/sh","-c","rm -f /run/pinshuo/gateway.sock && exec /usr/local/bin/pinshuo-gateway \"$@\"","pinshuo-gateway"]'
+  # 入口统一用 /bin/sh -c(docker 的 --entrypoint 只收一个字符串,不收 JSON 数组),参数跟在镜像名后面。
+  local backend_script='rm -f /run/pinshuo/wanxiang.sock && exec /usr/local/bin/pinshuo-backend-wanxiang "$@"'
+  local gateway_script='rm -f /run/pinshuo/gateway.sock && exec /usr/local/bin/pinshuo-gateway "$@"'
 
   local backend=("${common[@]}" --name "$BACKEND_CONTAINER" --init --memory "$BACKEND_MEMORY" --memory-swap "$BACKEND_MEMORY"
-    -v "$USER_VOLUME:/var/lib/pinshuo/wanxiang" --entrypoint "$backend_entry")
+    -v "$USER_VOLUME:/var/lib/pinshuo/wanxiang" --entrypoint /bin/sh)
   # 不挂目录时用镜像里的万象数据;挂了就盖住它。
   [ -n "$WANXIANG_DIR" ] && backend+=(-v "$WANXIANG_DIR:/var/lib/pinshuo/wanxiang-data:ro")
-  backend+=("$BACKEND_IMAGE" --listen unix:/run/pinshuo/wanxiang.sock --engine-id wanxiang --schema "$SCHEMA"
+  backend+=("$BACKEND_IMAGE" -c "$backend_script" pinshuo-backend-wanxiang
+    --listen unix:/run/pinshuo/wanxiang.sock --engine-id wanxiang --schema "$SCHEMA"
     --user-data-dir /var/lib/pinshuo/wanxiang --shared-data-dir /var/lib/pinshuo/wanxiang-data)
 
-  local gateway=("${common[@]}" --name "$GATEWAY_CONTAINER" --memory 256m --memory-swap 256m --entrypoint "$gateway_entry")
+  local gateway=("${common[@]}" --name "$GATEWAY_CONTAINER" --memory 256m --memory-swap 256m --entrypoint /bin/sh)
   [ -n "$GATEWAY_CONFIG" ] && gateway+=(-v "$GATEWAY_CONFIG:/etc/pinshuo/gateway.toml:ro")
-  gateway+=("$GATEWAY_IMAGE" --config /etc/pinshuo/gateway.toml)
+  gateway+=("$GATEWAY_IMAGE" -c "$gateway_script" pinshuo-gateway --config /etc/pinshuo/gateway.toml)
 
-  act podman run "${backend[@]}" >/dev/null
-  act podman run "${gateway[@]}" >/dev/null
+  act_q "$RT" run "${backend[@]}"
+  act_q "$RT" run "${gateway[@]}"
   [ "$DRY_RUN" = 1 ] || say "容器已启动。"
   wait_ready
 }
 
 cmd_restart() {
-  need_podman
+  need_runtime
   # 先确认镜像拿得到,再停容器:拉不到时不要把正在运行的容器停掉。
   if ! have_images; then
     [ "$LOCAL" = 1 ] && die "本机没有 $GATEWAY_IMAGE_NAME:local 和 $BACKEND_IMAGE_NAME:local。先运行: pinshuo-mini.sh build"
@@ -322,13 +390,13 @@ cmd_restart() {
 }
 
 cmd_status() {
-  need_podman
+  need_runtime
   local c ok=1
   for c in "$BACKEND_CONTAINER" "$GATEWAY_CONTAINER"; do
     if container_running "$c"; then
-      printf '%-26s 运行中  %s\n' "$c" "$(podman inspect -f '{{.ImageName}}' "$c")"
+      printf '%-26s 运行中  %s\n' "$c" "$("$RT" inspect -f '{{.Config.Image}}' "$c")"
     elif container_exists "$c"; then
-      printf '%-26s 已停止(%s)\n' "$c" "$(podman inspect -f '{{.State.Status}}' "$c")"
+      printf '%-26s 已停止(%s)\n' "$c" "$("$RT" inspect -f '{{.State.Status}}' "$c")"
       ok=0
     else
       printf '%-26s 不存在\n' "$c"
@@ -346,17 +414,17 @@ cmd_status() {
 }
 
 cmd_logs() {
-  need_podman
+  need_runtime
   local which="${1:-}"
   case "$which" in
-    gateway) shift; podman logs "$@" "$GATEWAY_CONTAINER" ;;
-    wanxiang|backend) shift; podman logs "$@" "$BACKEND_CONTAINER" ;;
-    *) podman logs "$@" "$GATEWAY_CONTAINER"; echo "---- wanxiang ----"; podman logs "$@" "$BACKEND_CONTAINER" ;;
+    gateway) shift; "$RT" logs "$@" "$GATEWAY_CONTAINER" ;;
+    wanxiang|backend) shift; "$RT" logs "$@" "$BACKEND_CONTAINER" ;;
+    *) "$RT" logs "$@" "$GATEWAY_CONTAINER"; echo "---- wanxiang ----"; "$RT" logs "$@" "$BACKEND_CONTAINER" ;;
   esac
 }
 
 cmd_update() {
-  need_podman
+  need_runtime
   [ "$LOCAL" = 1 ] && die "本机构建的镜像用 build 更新,不用 update。"
   cmd_pull
   step "用新镜像重建容器"
@@ -520,7 +588,7 @@ cmd_autostart() {
       mkdir -p "$UNIT_DIR"
       cat >"$UNIT_FILE" <<EOF
 [Unit]
-Description=拼说mini:Gateway 和万象后端(rootless podman 容器)
+Description=拼说mini:Gateway 和万象后端(podman 或 docker 容器)
 Documentation=$REPO_URL
 
 [Service]
@@ -564,10 +632,10 @@ OPT_PURGE=0
 OPT_SAVE=0
 
 cmd_install() {
-  need_podman
+  need_runtime
   [ "$DRY_RUN" = 1 ] && say "(--dry-run:下面只打印命令,不执行)"
   step "环境"
-  say "podman: $(podman --version),rootless;镜像版本: $([ "$LOCAL" = 1 ] && echo 本机构建 || echo "$VERSION")"
+  say "$RT: $("$RT" --version)$([ "$RT_ROOTLESS" = 1 ] && echo ',rootless');镜像版本: $([ "$LOCAL" = 1 ] && echo 本机构建 || echo "$VERSION")"
   install_self
   cmd_up
   save_config
@@ -581,15 +649,15 @@ cmd_install() {
 }
 
 cmd_uninstall() {
-  need_podman
+  need_runtime
   step "卸载"
   stop_and_remove
   cmd_autostart off
   act rm -f "$BIN"
   act rm -rf "$CONFIG_DIR"
   if [ "$OPT_PURGE" = 1 ]; then
-    podman volume exists "$USER_VOLUME" 2>/dev/null && act podman volume rm -f "$USER_VOLUME" >/dev/null
-    act podman rmi -f "$GATEWAY_IMAGE" "$BACKEND_IMAGE" >/dev/null 2>&1 || true
+    volume_exists "$USER_VOLUME" && act_q "$RT" volume rm -f "$USER_VOLUME"
+    act "$RT" rmi -f "$GATEWAY_IMAGE" "$BACKEND_IMAGE" >/dev/null 2>&1 || true
     say "已删除用户词库卷和镜像。"
   else
     say "保留了用户词库卷 $USER_VOLUME 和镜像。要一起删: pinshuo-mini uninstall --purge"
@@ -624,10 +692,19 @@ hint() { printf '         → %s\n' "$*"; }
 cmd_doctor() {
   need_linux
   echo "环境"
-  check "podman 已安装" command -v podman || hint "Fedora: sudo dnf install podman;Debian/Ubuntu: sudo apt install podman"
-  if command -v podman >/dev/null 2>&1; then
-    check "podman 是 rootless" test "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true \
-      || hint "用普通用户运行,并确认 /etc/subuid、/etc/subgid 里有这个用户"
+  # 两个都没装时 detect_runtime 会退出;doctor 要报告而不是退出。
+  if [ -n "$RUNTIME_SETTING" ] || command -v podman >/dev/null 2>&1 || command -v docker >/dev/null 2>&1; then detect_runtime; else RT=podman; fi
+  check "容器运行时已安装($RT)" command -v "$RT" || hint "$(runtime_install_hint);要用另一个运行时就加 --runtime podman 或 --runtime docker"
+  if command -v "$RT" >/dev/null 2>&1; then
+    case "$RT" in
+      podman)
+        check "podman 是 rootless" test "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true \
+          || hint "用普通用户运行,并确认 /etc/subuid、/etc/subgid 里有这个用户"
+        ;;
+      docker)
+        check "能连上 docker 守护进程" docker info || hint "守护进程没有运行,或当前用户没有权限(加入 docker 组后重新登录,或改用 rootless docker)"
+        ;;
+    esac
   fi
   check "不是 root 用户" test "$(id -u)" != 0 || hint "用普通用户运行"
   check "socket 目录存在($RUN_DIR)" test -d "$RUN_DIR" || hint "pinshuo-mini up 会创建它;重启后它会消失,需要重新 up(autostart on 可以自动做)"
@@ -665,7 +742,7 @@ cmd_doctor() {
 
 # ---------- 参数 ----------
 
-OPT_VERSION="" OPT_WANXIANG_DIR="" OPT_GATEWAY_CONFIG="" OPT_SCHEMA="" OPT_LOCAL=""
+OPT_RUNTIME="" OPT_VERSION="" OPT_WANXIANG_DIR="" OPT_GATEWAY_CONFIG="" OPT_SCHEMA="" OPT_LOCAL=""
 CMD="" ARGS=()
 
 usage() {
@@ -679,10 +756,12 @@ usage() {
 
 parse_args() {
   while [ "$#" -gt 0 ]; do
-    # logs 后面的参数原样交给 podman logs(例如 -f、--tail 50)。
+    # logs 后面的参数原样交给容器运行时的 logs(例如 -f、--tail 50)。
     if [ "$CMD" = logs ]; then ARGS+=("$@"); break; fi
     case "$1" in
       -h|--help) usage; exit 0 ;;
+      --runtime) [ "$#" -ge 2 ] || die "--runtime 缺少参数"; OPT_RUNTIME="$2"; shift 2 ;;
+      --runtime=*) OPT_RUNTIME="${1#*=}"; shift ;;
       --frontend) [ "$#" -ge 2 ] || die "--frontend 缺少参数"; OPT_FRONTEND="$2"; shift 2 ;;
       --frontend=*) OPT_FRONTEND="${1#*=}"; shift ;;
       --version) [ "$#" -ge 2 ] || die "--version 缺少参数"; OPT_VERSION="${2#v}"; shift 2 ;;

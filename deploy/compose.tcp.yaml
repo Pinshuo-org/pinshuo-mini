@@ -1,4 +1,4 @@
-# 拼说mini 容器编排,TCP 版(rootless podman compose):万象拼音后端 + Gateway,Gateway 经宿主的回环 TCP 端口提供服务。
+# 拼说mini 容器编排,TCP 版(默认按 rootless podman compose 写;同样的环境变量可切到 docker,见 compose.yaml 开头,但 TCP 版没在 docker 下跑过):万象拼音后端 + Gateway,Gateway 经宿主的回环 TCP 端口提供服务。
 #
 # 什么时候用:前端不能经 Unix socket 连 Gateway 时,主要是 Windows(TSF 前端只能连 `tcp:127.0.0.1:端口`)。
 # Windows 上的 podman 在一个 Linux 虚拟机里跑,宿主的目录(`PINSHUO_RUN_DIR`)挂不进去,也没有 Unix socket 可共享,
@@ -17,9 +17,9 @@ name: pinshuo-mini
 x-runtime: &runtime
   restart: on-failure
   logging:
-    driver: k8s-file
+    driver: ${PINSHUO_LOG_DRIVER:-k8s-file}
     options:
-      max-size: 10mb
+      max-size: ${PINSHUO_LOG_MAX_SIZE:-10mb}
 
 services:
   wanxiang:
@@ -38,7 +38,8 @@ services:
     memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
@@ -77,7 +78,8 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     stop_signal: SIGINT
-    userns_mode: "keep-id:uid=1000,gid=1000"
+    userns_mode: "${PINSHUO_USERNS_MODE-keep-id:uid=1000,gid=1000}"
+    user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
     # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,
