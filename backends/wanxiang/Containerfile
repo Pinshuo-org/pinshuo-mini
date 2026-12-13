@@ -9,7 +9,8 @@
 # /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE。想用自己的数据:运行时把目录只读挂到同一个路径,盖住内置的。
 # 不要内置数据(只要二进制,更快、更小):--build-arg WANXIANG_DATA=none。
 # 用户词库和部署产物放在可写的卷里(/var/lib/pinshuo/wanxiang),不写进数据目录。
-# 基础镜像用 Fedora 45:它自带 librime 1.16、librime-lua、librime-octagram,和万象 LTS 需要的一致。
+# 构建和包来源用 Fedora 45:它自带 librime 1.16、librime-lua、librime-octagram,和万象 LTS 需要的一致。
+# 运行镜像不带完整的 Fedora 基础层(约 199 MB),只用 dnf --installroot 装进最小根文件系统,再从 scratch 起。
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
 # 内置万象数据:bundled(默认)或 none。
@@ -37,8 +38,8 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
     --mount=type=cache,id=pinshuo-mini-target-wanxiang,target=/src/target,sharing=locked \
-    cargo build --release --locked -p pinshuo-backend-wanxiang \
-    && install -D -m 0755 target/release/pinshuo-backend-wanxiang /out/pinshuo-backend-wanxiang
+    cargo build --profile container --locked -p pinshuo-backend-wanxiang \
+    && install -D -m 0755 target/container/pinshuo-backend-wanxiang /out/pinshuo-backend-wanxiang
 
 # ---- 万象数据阶段(WANXIANG_DATA=bundled):下载上游发布,核对校验和,整理成数据目录 ----
 # 方案包:amzxyz/rime_wanxiang 的发布 rime-wanxiang-base.zip(基础版,方案、词典、Lua)。
@@ -91,8 +92,8 @@ RUN mkdir -p /out/data /out/licenses
 
 FROM wanxiang-data-${WANXIANG_DATA} AS wanxiang-data
 
-# ---- 运行阶段:二进制加 librime 及其插件,加内置数据,非 root 运行 ----
-FROM ${BASE_IMAGE}
+# ---- 最小根文件系统:只装运行需要的包(不拉弱依赖,不装文档),再清掉软件源缓存 ----
+FROM ${BASE_IMAGE} AS rootfs
 # package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
 # 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
 ARG FEDORA_CACHE=auto
@@ -102,13 +103,23 @@ RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o 
         '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
         > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
     fi
-RUN dnf -y --setopt=retries=10 install librime librime-lua librime-octagram \
-    && dnf clean all \
-    && rm -rf /var/cache/dnf /var/cache/libdnf5
+# 包:librime 及两个插件(依赖的 glibc、libstdc++ 等由它们带进来),加 bash 和 coreutils-single(compose 和一键脚本的入口命令要 sh 和 rm)。
+# releasever 取自基础镜像,--build-arg BASE_IMAGE 换成别的 Fedora 版本时也对得上。
+RUN dnf -y --installroot=/rootfs --use-host-config --releasever="$(. /etc/os-release && echo "$VERSION_ID")" \
+      --setopt=retries=10 --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      install librime librime-lua librime-octagram bash coreutils-single \
+    && dnf --installroot=/rootfs --use-host-config clean all \
+    && rm -rf /rootfs/var/cache /rootfs/var/log/* /rootfs/var/lib/dnf /rootfs/usr/share/locale \
+    && echo 'pinshuo:x:1000:1000::/home/pinshuo:/usr/sbin/nologin' >> /rootfs/etc/passwd \
+    && echo 'pinshuo:x:1000:' >> /rootfs/etc/group \
+    && install -d -o 1000 -g 1000 -m 0755 /rootfs/home/pinshuo \
+    && install -d -o 1000 -g 1000 -m 0700 /rootfs/run/pinshuo \
+    && install -d -o 1000 -g 1000 -m 0755 /rootfs/var/lib/pinshuo/wanxiang
 
-RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --shell /usr/sbin/nologin pinshuo \
-    && install -d -o pinshuo -g pinshuo -m 0700 /run/pinshuo \
-    && install -d -o pinshuo -g pinshuo -m 0755 /var/lib/pinshuo/wanxiang
+# ---- 运行阶段:最小根文件系统加 librime 及其插件,加内置数据,非 root 运行 ----
+FROM scratch
+COPY --from=rootfs /rootfs/ /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 # 数据层放在二进制之前:只改代码时,这一层(约 400 MB)不变,重建和更新都不用重新传。
 COPY --from=wanxiang-data /out/data/ /var/lib/pinshuo/wanxiang-data/
