@@ -3,6 +3,7 @@
 # 平台和输入法框架:
 #   Linux    Rust 工作区(协议、万象后端的模拟输入法、Gateway、命令行客户端、前端核心、fcitx5 核心)
 #            万象后端 + 真 librime(Fedora 45 容器)
+#            青简、libime 后端 + 真引擎(Fedora 45 容器,原型;雾凇、白霜是万象后端换数据,不单测)
 #            IBus   真 ibus-daemon 拉起真引擎进程(Fedora 45 容器)
 #            fcitx5 真 fcitx5 加载插件并走完拼音场景,再构建 RPM、装进干净系统后复测(Fedora 45 容器)
 #            编排冒烟 Gateway + 万象后端两个容器,用 pinshuo-cli 走一条完整路径(Unix socket 和宿主回环 TCP 各一遍)
@@ -72,6 +73,21 @@ jobs:
       - uses: ./.github/actions/podman-setup
       - name: 容器里的真 librime 测试
         run: backends/wanxiang/tests/run-in-container.sh test
+
+  backends-extra:
+    name: ${{ matrix.backend }} backend (real engine)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [qingjian, libime]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: 容器里的真引擎适配测试(不含雾凇、白霜:它们是万象后端换数据,数据只在本机)
+        run: backends/${{ matrix.backend }}/tests/run-in-container.sh test
 
   ibus:
     name: ibus (real ibus-daemon)
@@ -375,7 +391,7 @@ jobs:
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script]
+    needs: [rust, wanxiang-librime, backends-extra, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script]
     runs-on: ubuntu-24.04
     steps:
       - name: 检查必须通过的任务

@@ -14,10 +14,12 @@
 #   SHA256SUMS                                     所有安装包和脚本的校验和
 # 不在发布里,但发布之后会推到 GHCR:Gateway 和万象后端镜像(见下面的 images 任务;后端镜像里带万象数据)。
 #
-# 发布之后(verify 通过之后)推到包管理器,三个任务各自在缺少配置时跳过,不让整个发布失败:
+# 发布之后(verify 通过之后)推到包管理器,四个任务各自在缺少配置时跳过,不让整个发布失败:
 #   copr       让 Fedora COPR 从标签构建 RPM         需要机密 COPR_CONFIG(copr-cli 的配置文件内容),变量 COPR_PROJECT(owner/project)
 #   aur        更新 AUR 包 pinshuo-mini-fcitx5 和 pinshuo-mini-ibus   需要机密 AUR_SSH_PRIVATE_KEY
 #   apt-repo   重建并签名 APT 仓库,发布到 GitHub Pages  需要机密 APT_GPG_PRIVATE_KEY(可选 APT_GPG_PASSPHRASE),并在仓库设置里把 Pages 的来源设为 GitHub Actions
+#   ppa        把 Debian 源码包签名后传到 Launchpad PPA,由 Launchpad 为每个 Ubuntu 系列构建  需要机密 PPA_GPG_PRIVATE_KEY(可选 PPA_GPG_PASSPHRASE),变量 PPA_TARGET(ppa:账号/名字)、PPA_SERIES(系列代号,空格分隔)
+#              源码包的 orig 压缩包(带 vendor/)也挂在发布上(pinshuo-mini_<版本>.orig.tar.xz):重传同一版本时必须用同一份,否则 Launchpad 拒收。
 # 一次性的准备见 packaging/README.md。
 #
 # 版本号:一律取自标签。Cargo.toml 和 CMake 里的 0.1.0 只是占位,不要为了发布去改。
@@ -31,6 +33,11 @@ on:
       tag:
         description: 已有发布对应的标签 vX.Y.Z;留空则只构建、不碰发布
         required: false
+        type: string
+      ppa_revision:
+        description: PPA 源码包的修订号(版本号 X.Y.Z-1~系列N 里的 N);同一版本要重传到 PPA 时加一,默认 1
+        required: false
+        default: "1"
         type: string
 
 permissions:
@@ -507,3 +514,78 @@ jobs:
       - id: deploy
         if: steps.cfg.outputs.enabled == 'true'
         uses: actions/deploy-pages@v4
+
+  # 把 Debian 源码包(带 vendor/,Launchpad 的构建没有网络)签名后传到 PPA。源码包在 Ubuntu 26.04 容器里生成
+  # (packaging/deb/build-ppa-source.sh);这里的流程在本机用 packaging/deb/test-ppa.sh 验证过:离线构建、装、冒烟、卸。
+  # 上传成功只表示 Launchpad 收下了;能不能构建成功,要看 PPA 页面上的构建记录(Launchpad 也会给密钥的邮箱发信)。
+  ppa:
+    name: upload to the Launchpad PPA
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+      PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+      PPA_TARGET: ${{ vars.PPA_TARGET }}
+      PPA_SERIES: ${{ vars.PPA_SERIES }}
+      PPA_REVISION: ${{ inputs.ppa_revision }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 检查配置
+        id: cfg
+        run: |
+          if [ -z "$PPA_GPG_PRIVATE_KEY" ] || [ -z "$PPA_TARGET" ] || [ -z "$PPA_SERIES" ]; then
+            echo "::notice::PPA_GPG_PRIVATE_KEY, PPA_TARGET or PPA_SERIES is not set; skipping the PPA upload (see packaging/README.md)."
+            echo "enabled=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          free-disk: "false"
+      # 发布上已经有这个版本的 orig 就用它(逐字节相同),没有就生成,并在上传前挂到发布上。
+      - name: 生成源码包
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          orig="pinshuo-mini_${VERSION}.orig.tar.xz"
+          mkdir -p packaging/dist/ppa
+          gh release download "$TAG" --dir packaging/dist/ppa --pattern "$orig" --clobber 2>/dev/null || echo "no $orig on the release yet"
+          args=()
+          if [ -f "packaging/dist/ppa/$orig" ]; then args=(--orig "packaging/dist/ppa/$orig"); fi
+          packaging/deb/build-ppa-source.sh --version "$VERSION" --series "$PPA_SERIES" --revision "${PPA_REVISION:-1}" "${args[@]}"
+          if [ "${#args[@]}" = 0 ]; then gh release upload "$TAG" "packaging/dist/ppa/$orig"; fi
+      - name: 签名并上传
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq --no-install-recommends devscripts dput gnupg >/dev/null
+          export GNUPGHOME="$RUNNER_TEMP/gnupg-ppa"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s' "$PPA_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          pass=()
+          if [ -n "$PPA_GPG_PASSPHRASE" ]; then
+            (umask 077; printf '%s' "$PPA_GPG_PASSPHRASE" >"$RUNNER_TEMP/ppa-pass")
+            pass=(--passphrase-file "$RUNNER_TEMP/ppa-pass")
+          fi
+          packaging/deb/upload-ppa.sh --ppa "$PPA_TARGET" --key "$key" --dir packaging/dist/ppa "${pass[@]}"
+      - uses: actions/upload-artifact@v4
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          name: ppa-source-packages
+          path: packaging/dist/ppa/*
+          retention-days: 30
+          if-no-files-found: error
