@@ -114,7 +114,7 @@ sudo apt update
 
 - **切到拼说mini 但没有候选词**:先运行 `pinshuo-mini doctor`,它会逐项检查并给出处理办法。最常见的原因是重启后后端没起(没开自启动),运行 `pinshuo-mini up` 即可。
 - **输入法列表里找不到「Pinshuo mini」**:前端包没装上,或 fcitx5/IBus 还没重新加载。用 `rpm -q pinshuo-mini-fcitx5`(Debian 系用 `dpkg -l pinshuo-mini-fcitx5`)确认已安装,再重新登录。
-- **后端启动后很快退出,`podman ps -a` 显示 OOMKilled**:内存上限太小。后端默认 2 GB(稳态约 0.8 GB,第一次部署峰值约 1 GB)。如果改小过 `PINSHUO_WANXIANG_MEMORY`,改回去。
+- **后端启动后很快退出,`podman ps -a` 显示 OOMKilled**:内存上限太小。后端默认 2 GB(第一次部署词典时峰值约 0.8 到 1 GB,部署完成后稳态约 150 MB)。上限低于部署峰值时,第一次启动就会被杀。如果改小过 `PINSHUO_WANXIANG_MEMORY`,改回去。
 - **拉镜像失败**:确认能访问 `ghcr.io`。镜像是公开的,不用登录。
 - **第一次启动慢**:要部署万象方案,需要十几秒到一两分钟。`install` 和 `up` 会等到拼音可用,以后的启动很快。
 - **和完整版拼说同时装**:两者的 socket、容器、卷和输入法条目都是分开的,可以并存,在输入法列表里各选各的。

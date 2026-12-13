@@ -114,7 +114,7 @@ Both the one-command script and the manual install continue here. Make sure the 
 
 - **Pinshuo mini is selected but no candidates appear.** Run `pinshuo-mini doctor`; it checks each item and suggests a fix. The usual cause is a backend that did not restart after a reboot because autostart is off. Run `pinshuo-mini up`.
 - **"Pinshuo mini" is not in the input method list.** The frontend package is not installed, or fcitx5/IBus has not reloaded. Confirm the package with `rpm -q pinshuo-mini-fcitx5` (on Debian-based systems, `dpkg -l pinshuo-mini-fcitx5`), then log out and back in.
-- **The backend exits soon after starting, and `podman ps -a` shows OOMKilled.** The memory limit is too low. The backend defaults to 2 GB (about 0.8 GB in steady state, about 1 GB at the peak of the first deployment). If you lowered `PINSHUO_WANXIANG_MEMORY`, set it back.
+- **The backend exits soon after starting, and `podman ps -a` shows OOMKilled.** The memory limit is too low. The backend defaults to 2 GB (the first deployment compiles the dictionaries and peaks at about 0.8 to 1 GB; after that it uses about 150 MB). A limit below the deployment peak gets the container killed on its first start. If you lowered `PINSHUO_WANXIANG_MEMORY`, set it back.
 - **Pulling the images fails.** Make sure `ghcr.io` is reachable. The images are public and need no login.
 - **The first start is slow.** The Wanxiang schema is being deployed, which takes from ten-odd seconds to a minute or two. `install` and `up` wait until pinyin is available. Later starts are quick.
 - **Installing alongside the full Pinshuo.** The two use separate sockets, containers, volumes and input method entries, so they can coexist. Choose each one in the input method list.

@@ -33,7 +33,7 @@ services:
         WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
-    # 真实万象数据下稳态约 0.8 GB(语法模型进匿名内存),部署时峰值约 1 GB;512m 会被 OOM 杀掉(实测)。测试方案用不了这么多。
+    # 真实万象数据下,部署(第一次启动编译词典)时内存峰值约 0.8 到 1 GB,部署完成后稳态约 150 MB;上限低于部署峰值,512m 会在第一次部署时被 OOM 杀掉(实测)。测试方案用不了这么多。
     mem_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true

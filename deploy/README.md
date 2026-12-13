@@ -37,7 +37,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 脚本做的和不做的:
 
-- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。万象后端的内存上限是 2 GB(`PINSHUO_WANXIANG_MEMORY` 改):真实万象数据下稳态约 0.8 GB、部署峰值约 1 GB,512 MB 会被 OOM 杀掉(`OOMKilled`,实测);Gateway 是 256 MB。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
+- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。万象后端的内存上限是 2 GB(`PINSHUO_WANXIANG_MEMORY` 改):第一次启动要部署万象方案(编译词典),真实万象数据下内存峰值约 0.8 到 1 GB;部署完成后稳态只有约 150 MB(`podman stats`,后端匿名内存约 50 MB)。上限低于部署峰值(例如 512 MB)时,第一次启动会被 OOM 杀掉(`OOMKilled`,实测);已部署好的数据在 256 MB 上限下也能正常打字(2026-12-12 在同版本 librime 上实测)。Gateway 是 256 MB。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
 - **镜像**:`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang` 和 `…/pinshuo-mini-gateway`,标签是版本号(发布时同时打 `latest`)。`PINSHUO_REGISTRY`、`PINSHUO_GATEWAY_IMAGE`、`PINSHUO_WANXIANG_IMAGE` 可以改。
 - **万象数据**:在后端镜像的 `/var/lib/pinshuo/wanxiang-data`(版本、来源、许可证见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。`--wanxiang-dir` 把你的目录只读挂到同一个路径,盖住它;`--schema` 改方案标识。个人 `*.custom.yaml` 补丁放进你自己的数据目录里。
 - **Gateway 配置**:镜像里是 [`gateway.example.toml`](gateway.example.toml);`--gateway-config` 换成自己的文件。
@@ -222,5 +222,5 @@ deploy/smoke.sh ~/.local/share/pinshuo-mini/wanxiang   # 真实万象数据
 - 装好前端、后端也在跑,但切到拼说mini 没有候选:先 `pinshuo-mini doctor`。它检查 podman、容器、`gateway.sock`、拼音能力和前端包,并给出处理办法。前端连 Gateway 是惰性的,第一次按键才建立连接,所以后端晚于前端启动也没关系。
 - 重启或重新登录后不能用了:socket 目录在 `/run` 下,重启后会消失,容器也不会自己回来。`pinshuo-mini up` 再起一次,或 `pinshuo-mini autostart on` 一劳永逸。
 - fcitx5 里找不到「Pinshuo mini」:包装上之后 fcitx5 要重新加载(注销再登录最稳;KDE Wayland 上不要 kill fcitx5),然后在 fcitx5 配置里把它加进输入法列表。
-- 后端容器反复重启、状态是 `OOMKilled`:内存上限低于 1 GB。默认是 2 GB,检查有没有把 `PINSHUO_WANXIANG_MEMORY` 改小。
+- 后端容器反复重启、状态是 `OOMKilled`:内存上限低于部署峰值(约 1 GB)。默认是 2 GB,检查有没有把 `PINSHUO_WANXIANG_MEMORY` 改小。部署完成后(部署产物在用户词库卷里)稳态远低于这个数,所以通常只在第一次启动,或用 `down -v` 删掉卷之后才会撞上限。
 - 拉镜像报 403 或 unauthorized:镜像应该是公开的。自己 fork 或换了 `PINSHUO_REGISTRY` 时,确认那边的包也设成了 Public(GHCR 的包默认私有,见 [`docs/development.md`](../docs/development.md))。
