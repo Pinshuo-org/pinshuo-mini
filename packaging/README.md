@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | Fedora COPR | Fedora | [`rpm/pinshuo-mini.spec`](rpm/pinshuo-mini.spec)、[`../.copr/Makefile`](../.copr/Makefile)、[`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | 发布后 `release.yml` 的 `copr` 任务 |
 | Arch AUR | Arch、Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD)、[`arch/PKGBUILD-ibus`](arch/PKGBUILD-ibus)(发布版);[`arch/PKGBUILD-git`](arch/PKGBUILD-git)、[`arch/PKGBUILD-ibus-git`](arch/PKGBUILD-ibus-git)(跟 main) | 发布后 `release.yml` 的 `aur` 任务(只更新发布版) |
-| APT 仓库 | Debian 13+、Ubuntu 25.04+ | [`deb/debian/`](deb/debian)、[`deb/build-deb.sh`](deb/build-deb.sh)、[`apt/build-repo.sh`](apt/build-repo.sh) | 发布时 `fcitx5-deb` 构建,之后 `apt-repo` 任务重建并签名仓库 |
-| Launchpad PPA | Ubuntu 26.04+(resolute 起) | [`deb/debian/`](deb/debian)、[`deb/build-ppa-source.sh`](deb/build-ppa-source.sh)、[`deb/upload-ppa.sh`](deb/upload-ppa.sh) | 发布后 `release.yml` 的 `ppa` 任务:传源码包,由 Launchpad 构建 |
+| APT 仓库 | Debian 13+、Ubuntu 25.04+ | [`deb/debian/`](deb/debian)、[`deb/build-deb.sh`](deb/build-deb.sh)、发布工具的 `apt-repo` | 发布时 `fcitx5-deb` 构建,之后 `apt-repo` 任务重建并签名仓库 |
+| Launchpad PPA | Ubuntu 26.04+(resolute 起) | [`deb/debian/`](deb/debian)、[`deb/build-ppa-source.sh`](deb/build-ppa-source.sh)、发布工具的 `upload-ppa` | 发布后 `release.yml` 的 `ppa` 任务:传源码包,由 Launchpad 构建 |
 
 IBus 包的目录布局(引擎、组件文件、图标)只在 [`ibus/install.sh`](ibus/install.sh) 里定义一次,rpm 的 `%install`、PKGBUILD 的 `package()`、`debian/rules` 都调它。引擎放在 Fedora 的 `/usr/libexec/`,Debian 和 Arch 的 `/usr/lib/ibus-pinshuo-mini/`;图标文件名和 fcitx5 包的不同,所以两个包同时装不冲突。
 
@@ -56,7 +56,7 @@ sudo apt update && sudo apt install pinshuo-mini-fcitx5    # 或 pinshuo-mini-ib
 ### AUR
 
 1. 注册 <https://aur.archlinux.org> 账号,把一把 SSH 公钥加到账号里。
-2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用 `publish-aur.sh` 不带 `--push` 生成的)和 `.SRCINFO`,提交、推送。IBus 包同理(AUR 包 `pinshuo-mini-ibus`,用 `publish-aur.sh --package ibus` 生成)。`-git` 包同理(把 `PKGBUILD-git`、`PKGBUILD-ibus-git` 改名为 `PKGBUILD`),它们不需要每个版本更新。
+2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用发布工具的 `publish-aur --dry-run` 生成的)和 `.SRCINFO`,提交、推送。IBus 包同理(AUR 包 `pinshuo-mini-ibus`,同样用 `publish-aur --dry-run` 生成)。`-git` 包同理(把 `PKGBUILD-git`、`PKGBUILD-ibus-git` 改名为 `PKGBUILD`),它们不需要每个版本更新。
 3. 把私钥存为仓库机密 `AUR_SSH_PRIVATE_KEY`。之后每次发布由 `release.yml` 更新。
 
 ### APT 仓库
@@ -68,7 +68,7 @@ sudo apt update && sudo apt install pinshuo-mini-fcitx5    # 或 pinshuo-mini-ib
    gpg --armor --export-secret-keys <指纹>      # 存为仓库机密 APT_GPG_PRIVATE_KEY
    ```
 
-   有口令时另存为 `APT_GPG_PASSPHRASE`。公钥由 `build-repo.sh` 一并发布(`pinshuo-archive-keyring.gpg`),换密钥会让所有用户重新导入,所以密钥要长期保管。
+   有口令时另存为 `APT_GPG_PASSPHRASE`。公钥由 `apt-repo` 一并发布(`pinshuo-archive-keyring.gpg`),换密钥会让所有用户重新导入,所以密钥要长期保管。
 2. 仓库设置 → Pages → Source 选 **GitHub Actions**。
 3. 仓库网址默认是 `https://pinshuo-org.github.io/pinshuo-mini`;要换成自己的域名,改 `release.yml` 的 `--base-url`(只影响首页的安装说明)并在 Pages 里设自定义域名。
 
@@ -106,8 +106,10 @@ packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 容器:dpkg-buildpack
 packaging/apt/test-in-container.sh             # 用上一步的 deb 建仓库,并在干净容器里按说明 apt install;未知密钥的仓库必须被拒绝
 packaging/deb/build-ppa-source.sh --version 0.1.0 --series resolute   # Ubuntu 26.04 容器:生成 PPA 的源码包(orig 带 vendor/),不签名
 packaging/deb/test-ppa.sh                      # 照 Launchpad 的样子:解开上一步的源码包,装构建依赖,无网络构建,装、冒烟、卸
-packaging/deb/upload-ppa.sh --ppa ppa:账号/名字 --key <指纹> --dir packaging/dist/ppa --dry-run   # 签名并让 dput 模拟上传(去掉 --dry-run 才真的传)
-packaging/arch/publish-aur.sh --package ibus --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz   # 不带 --push:只生成 PKGBUILD 和 .SRCINFO
+# 下面两条用发布工具(仓库 Pinshuo-org/pinshuo-release-kit,本机克隆到本仓库旁边,下面记作 $KIT)
+$KIT/bin/release upload-ppa --ppa ppa:账号/名字 --key <指纹> --dir packaging/dist/ppa --source pinshuo-mini --dry-run   # 签名并让 dput 模拟上传(去掉 --dry-run 才真的传)
+$KIT/bin/release publish-aur --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz --work packaging/dist/aur \
+    --package pinshuo-mini-ibus=packaging/arch/PKGBUILD-ibus --dry-run   # 只生成 PKGBUILD 和 .SRCINFO,不推
 ```
 
 产物都在 `packaging/dist/`(已被 `.gitignore` 忽略)。

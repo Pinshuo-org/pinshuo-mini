@@ -55,7 +55,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_KIT_REF: 38056d672962638b2bac3bdfb49e7ed430495ec5
+  RELEASE_KIT_REF: 0c237c5ca711598fb91bb0142008e40a55073d58
 
 # 同一个标签排队,不互相覆盖资产。
 concurrency:
@@ -467,7 +467,12 @@ jobs:
           persist-credentials: false
       # 缺 AUR_SSH_PRIVATE_KEY 时跳过(见 packaging/README.md)。
       - name: 更新 AUR
-        run: .release-kit/bin/release publish-aur --script packaging/arch/publish-aur.sh --version "$VERSION" --package fcitx5 --package ibus
+        run: |
+          .release-kit/bin/release publish-aur --version "$VERSION" --work packaging/dist/aur \
+            --source-url 'https://github.com/Pinshuo-org/pinshuo-mini/archive/refs/tags/v{version}.tar.gz' \
+            --package pinshuo-mini-fcitx5=packaging/arch/PKGBUILD \
+            --package pinshuo-mini-ibus=packaging/arch/PKGBUILD-ibus \
+            --git-name "Pinshuo release" --git-email noreply@pinshuo.hagicode.com
 
   apt-repo:
     name: publish the APT repository
@@ -517,8 +522,12 @@ jobs:
           pass=()
           if [ -n "$GPG_PASSPHRASE_FILE" ]; then pass=(--passphrase-file "$GPG_PASSPHRASE_FILE"); fi
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          packaging/apt/build-repo.sh --debs debs --out site --key "$GPG_KEY" \
-            --base-url "https://${owner}.github.io/${GITHUB_REPOSITORY#*/}" "${pass[@]}"
+          .release-kit/bin/release apt-repo --debs debs --out site --key "$GPG_KEY" \
+            --pool pinshuo-mini --origin Pinshuo --list-name pinshuo \
+            --base-url "https://${owner}.github.io/${GITHUB_REPOSITORY#*/}" \
+            --note 'Debian 13 and Ubuntu 25.04 or later (needs fcitx5 5.1.9 or newer), amd64.' \
+            --install 'sudo apt install pinshuo-mini-fcitx5   # fcitx5' \
+            --install '# or: sudo apt install pinshuo-mini-ibus   # IBus' "${pass[@]}"
       - uses: actions/configure-pages@v5
         if: steps.cfg.outputs.enabled == 'true'
       - uses: actions/upload-pages-artifact@v3
@@ -592,7 +601,7 @@ jobs:
           . "$RUNNER_TEMP/gpg-ppa.env"
           pass=()
           if [ -n "$GPG_PASSPHRASE_FILE" ]; then pass=(--passphrase-file "$GPG_PASSPHRASE_FILE"); fi
-          packaging/deb/upload-ppa.sh --ppa "$PPA_TARGET" --key "$GPG_KEY" --dir packaging/dist/ppa "${pass[@]}"
+          .release-kit/bin/release upload-ppa --ppa "$PPA_TARGET" --key "$GPG_KEY" --dir packaging/dist/ppa --source pinshuo-mini "${pass[@]}"
       - uses: actions/upload-artifact@v4
         if: steps.cfg.outputs.enabled == 'true'
         with:

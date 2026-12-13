@@ -13,7 +13,7 @@
 #
 # 产物(都在 DIR 里):pinshuo-mini_X.Y.Z.orig.tar.xz(源码加 vendor/),以及每个系列的
 #   pinshuo-mini_X.Y.Z-1~<系列>N.dsc、.debian.tar.xz、_source.changes、_source.buildinfo。
-# 签名和上传用 packaging/deb/upload-ppa.sh;在本机验证用 packaging/deb/test-ppa.sh。
+# 签名和上传用发布工具的 upload-ppa(release.yml 的 ppa 任务);在本机验证用 packaging/deb/test-ppa.sh。
 #
 # 为什么和 build-deb.sh 分开:Launchpad 的构建没有网络,也不能用 rustup,所以依赖要放进源码包(vendor/),
 # Rust 只能用 Ubuntu 自己的 cargo。依赖里最高的 rust-version 是 1.92(glib),所以 Build-Depends 加 cargo (>= 1.92):
@@ -96,7 +96,7 @@ podman run --rm --network=host --security-opt label=disable \
                 echo
                 echo " -- $maint  $(date -R -u)"
             } >debian/changelog
-            # -d:不检查构建依赖(这里只做源码包);-sa:一定带上 orig;-us -uc:不签名,由 upload-ppa.sh 签。
+            # -d:不检查构建依赖(这里只做源码包);-sa:一定带上 orig;-us -uc:不签名,由 upload-ppa 签。
             dpkg-buildpackage -S -d -sa -us -uc >"$work/build-$s.log" 2>&1 || { tail -40 "$work/build-$s.log"; exit 1; }
             cd "$work"
             cp pinshuo-mini_"$ver".dsc pinshuo-mini_"$ver".debian.tar.xz pinshuo-mini_"$ver"_source.changes pinshuo-mini_"$ver"_source.buildinfo /out/

@@ -2,12 +2,19 @@
 # 验证 APT 仓库:用一次性的 GPG 密钥给 packaging/dist/deb 里的 .deb 建仓库,再在干净的 Debian 13 容器里
 # 按安装说明加源、apt update、apt install,并确认没有签名的仓库会被拒绝、被改过的 Release 会被拒绝。宿主只需要 podman。
 #   packaging/apt/test-in-container.sh   (先跑 packaging/deb/build-deb.sh)
+# 建仓库用 pinshuo-release-kit 的 apt-repo;在哪找它:环境变量 RELEASE_KIT_DIR,否则 .release-kit/(工作流的检出位置),
+# 否则和本仓库并排的 ../pinshuo-release-kit。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+kit=${RELEASE_KIT_DIR:-}
+for d in "$root/.release-kit" "$root/../pinshuo-release-kit"; do
+    if [ -z "$kit" ] && [ -x "$d/bin/release" ]; then kit=$d; fi
+done
+[ -x "$kit/bin/release" ] || { echo "pinshuo-release-kit not found: set RELEASE_KIT_DIR to its checkout" >&2; exit 1; }
 [ -n "$(ls "$root"/packaging/dist/deb/*.deb 2>/dev/null)" ] || { echo "no deb in packaging/dist/deb: run packaging/deb/build-deb.sh first" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp -r "$root/packaging/apt" "$work/apt"
+cp -r "$kit" "$work/kit"
 cp -r "$root/packaging/dist/deb" "$work/debs"
 
 podman run --rm --network=host --security-opt label=disable -v "$work:/w" -e DEBIAN_FRONTEND=noninteractive \
@@ -16,7 +23,8 @@ podman run --rm --network=host --security-opt label=disable -v "$work:/w" -e DEB
         export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
         gpg --batch --quiet --passphrase "" --quick-generate-key "Pinshuo test <test@example.invalid>" rsa3072 sign never
         key=$(gpg --batch --list-keys --with-colons | awk -F: "/^fpr/ {print \$10; exit}")
-        /w/apt/build-repo.sh --debs /w/debs --out /w/repo --key "$key" --base-url http://127.0.0.1:8099 >/dev/null
+        /w/kit/bin/release apt-repo --debs /w/debs --out /w/repo --key "$key" --base-url http://127.0.0.1:8099 \
+            --pool pinshuo-mini --origin Pinshuo --list-name pinshuo --note "test" >/dev/null
         gpg --batch --verify /w/repo/dists/stable/InRelease >/dev/null 2>&1 && echo "PASS InRelease verifies"
         gpg --batch --verify /w/repo/dists/stable/Release.gpg /w/repo/dists/stable/Release >/dev/null 2>&1 && echo "PASS Release.gpg verifies"
         grep -q "^Architectures: amd64" /w/repo/dists/stable/Release && echo "PASS Release lists amd64"

@@ -1,7 +1,7 @@
 # Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
 # 拼说mini 的 IBus 前端,发布版(AUR 包 pinshuo-mini-ibus)。
 # 跟 main 走的版本见 PKGBUILD-ibus-git(AUR 包 pinshuo-mini-ibus-git)。
-# 上传到 AUR 时把这个文件改名为 PKGBUILD;publish-aur.sh --package ibus 会做这件事。
+# 上传到 AUR 时把这个文件改名为 PKGBUILD;发布工具的 publish-aur 会做这件事。
 pkgname=pinshuo-mini-ibus
 pkgver=0.1.0
 pkgrel=1
