@@ -5,7 +5,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| [`pinshuo-mini.sh`](pinshuo-mini.sh) | **一键脚本(日常用这个)**:拉镜像、起容器、装前端、诊断、更新、自启动;不需要 `podman.socket` 和 compose,万象数据在镜像里 |
+| [`pinshuo-mini.sh`](pinshuo-mini.sh) | **一键脚本(日常用这个)**:拉镜像、起容器、装前端、诊断、更新、自启动;podman 或 docker 都行,不需要 `podman.socket` 和 compose,万象数据在镜像里 |
 | [`compose.yaml`](compose.yaml) | 开发和冒烟用的编排:两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
 | [`gateway.example.toml`](gateway.example.toml) | Gateway 配置示例,每个配置项都列出并写了注释。compose 默认挂载它 |
 | `gateway.<后端>.example.toml` | 换后端用的 Gateway 配置,只写必填项:`rime-ice`、`rime-frost`、`qingjian`、`libime`,见[换后端](#换后端) |
@@ -24,12 +24,12 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 | 命令 | 做什么 |
 | --- | --- |
-| `install` | 检查 podman → 拉镜像并启动(等拼音就绪)→ 装前端 → 把脚本装到 `~/.local/bin/pinshuo-mini` → 记下配置。`--frontend fcitx5\|ibus\|none`、`--autostart`、`--dry-run` |
+| `install` | 检查容器运行时(podman 或 docker)→ 拉镜像并启动(等拼音就绪)→ 装前端 → 把脚本装到 `~/.local/bin/pinshuo-mini` → 记下配置。`--frontend fcitx5\|ibus\|none`、`--autostart`、`--dry-run` |
 | `frontend` | 只装输入法前端(`--frontend fcitx5\|ibus`):已有后端、或重装前端时用。root 运行时不用 sudo |
 | `up` / `down` / `restart` | 启动、停止并删除容器(用户词库在卷里,保留)、重启。已经在运行时 `up` 什么也不做 |
 | `status` | 容器状态加 `pinshuo-cli status`;拼音可用时退出码 0 |
-| `doctor` | 逐项检查 podman、socket、容器、Gateway、前端包,失败项给出处理办法 |
-| `logs [gateway\|wanxiang] [选项]` | `podman logs`,选项原样传给它,例如 `logs wanxiang -f` |
+| `doctor` | 逐项检查容器运行时、socket、容器、Gateway、前端包,失败项给出处理办法 |
+| `logs [gateway\|wanxiang] [选项]` | 容器运行时的 `logs`,选项原样传给它,例如 `logs wanxiang -f`(全局选项如 `--runtime` 要写在 `logs` 前面) |
 | `update` | 拉新镜像并重建容器。前端用包管理器更新(脚本会提示命令) |
 | `build` | 在仓库里从源码构建镜像,标签 `:local`;再用 `--local` 启动。`PINSHUO_WANXIANG_DATA=none` 不内置万象数据 |
 | `autostart on\|off\|status` | 登录后自动启动:写一个 systemd 用户服务 `pinshuo-mini.service`,启动时运行 `pinshuo-mini up`。socket 目录在 `/run` 下,重启后会消失,所以需要它 |
@@ -37,12 +37,18 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 脚本做的和不做的:
 
-- **容器**:`podman run`,参数和 [`compose.yaml`](compose.yaml) 一致(`keep-id:uid=1000,gid=1000`、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。万象后端的内存上限是 2 GB(`PINSHUO_WANXIANG_MEMORY` 改):第一次启动要部署万象方案(编译词典),真实万象数据下内存峰值约 0.8 到 1 GB;部署完成后稳态只有约 150 MB(`podman stats`,后端匿名内存约 50 MB)。上限低于部署峰值(例如 512 MB)时,第一次启动会被 OOM 杀掉(`OOMKilled`,实测);已部署好的数据在 256 MB 上限下也能正常打字(2026-12-12 在同版本 librime 上实测)。Gateway 是 256 MB。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
+- **容器运行时**:有 podman 就用 podman,没有再用 docker;两个都装了想用 docker,加 `--runtime docker`(或 `PINSHUO_RUNTIME=docker`,`--save`、`install`、`update` 会把选择记进配置)。两者各有自己的容器和卷,**不会共享用户词库**,而且用的是同一个 socket 目录,所以**同一时间只跑一个**:换运行时之前先用旧的 `down`。
+  - podman(rootless):`--userns keep-id:uid=1000,gid=1000`,把你的用户映射成容器里的 uid 1000,socket 和卷的属主因此对得上;日志驱动 `k8s-file`。
+  - docker 没有 `keep-id`。守护进程以 root 运行时(常见的 docker 组用法),容器以你的 `uid:gid` 运行,这样宿主上的前端才连得上容器创建的 socket;新建的用户词库卷默认属于 uid 1000,不是你时脚本会用后端镜像里的 `chown` 改成你。rootless docker 里容器的 root 就是你,所以用 `--user 0:0`。日志驱动 `json-file`,单文件 10 MB。
+  - 脚本不要求 root;docker 要求当前用户能直接用(在 `docker` 组里,或用 rootless docker)。注意:docker 组等同于 root 权限,这是 docker 本身的性质。
+  - 入口统一写成 `--entrypoint /bin/sh` 加 `-c`(docker 的 `--entrypoint` 只收一个字符串,不收 JSON 数组),podman 下行为相同。
+- **容器**:`podman run` 或 `docker run`,参数和 [`compose.yaml`](compose.yaml) 一致(用户映射按上面的运行时处理、内存上限、`SIGINT` 停止、启动前删旧 socket、卷 `pinshuo-mini_wanxiang-user`)。万象后端的内存上限是 2 GB(`PINSHUO_WANXIANG_MEMORY` 改):第一次启动要部署万象方案(编译词典),真实万象数据下内存峰值约 0.8 到 1 GB;部署完成后稳态只有约 150 MB(`podman stats`,后端匿名内存约 50 MB)。上限低于部署峰值(例如 512 MB)时,第一次启动会被 OOM 杀掉(`OOMKilled`,实测);已部署好的数据在 256 MB 上限下也能正常打字(2026-12-12 在同版本 librime 上实测)。Gateway 是 256 MB。容器名、卷名和 compose 的相同,所以**脚本和 compose 只用一种**。
 - **镜像**:`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang` 和 `…/pinshuo-mini-gateway`,标签是版本号(发布时同时打 `latest`)。`PINSHUO_REGISTRY`、`PINSHUO_GATEWAY_IMAGE`、`PINSHUO_WANXIANG_IMAGE` 可以改。
 - **万象数据**:在后端镜像的 `/var/lib/pinshuo/wanxiang-data`(版本、来源、许可证见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。`--wanxiang-dir` 把你的目录只读挂到同一个路径,盖住它;`--schema` 改方案标识。个人 `*.custom.yaml` 补丁放进你自己的数据目录里。
 - **Gateway 配置**:镜像里是 [`gateway.example.toml`](gateway.example.toml);`--gateway-config` 换成自己的文件。
-- **配置**:`install`、`update` 或加了 `--save` 时,把 `--version`、`--wanxiang-dir`、`--schema`、`--gateway-config`、`--local` 记进 `~/.config/pinshuo-mini/config`(只认这几个键),`up`、`restart`、自启动沿用。
+- **配置**:`install`、`update` 或加了 `--save` 时,把 `--runtime`、`--version`、`--wanxiang-dir`、`--schema`、`--gateway-config`、`--local` 记进 `~/.config/pinshuo-mini/config`(只认这几个键),`up`、`restart`、自启动沿用。
 - **sudo 只用在装前端包**(root 直接运行,例如在容器里):Fedora 是 `dnf copr enable` 加 `dnf install`,Debian、Ubuntu 是加 APT 源加 `apt-get install`。不认识的发行版或 Arch 只装后端并说明原因。
+- **实测范围(2026-12-12,Fedora)**:podman 6.2.1(rootless)和 docker 29.10.2(守护进程以 root 运行,用户 uid 是 1000)都用本机构建的镜像跑过 `up`、`status`、`logs`、`doctor`、`restart`、`down`,拼音候选正常;docker 下用户词库卷的 `chown` 步骤(uid 不是 1000 的情形)只单独验证了卷能写,没有用别的 uid 完整跑过;**没有验证**:rootless docker、`docker build`(`build` 命令在 docker 下)、Debian 和 Ubuntu 上的 docker、podman-docker 外壳(脚本检测到会让你改用 `--runtime podman`)。
 - **不碰输入法进程**:不重启 fcitx5 或 IBus(在 KDE Wayland 上直接杀掉 fcitx5 会让桌面丢失输入),装好后打印要你自己做的步骤。
 - **实测过的前端安装**:在干净的 Debian 13 和 Fedora 45 容器里(root,`frontend --frontend fcitx5`)加 APT 源或 COPR、装上 `pinshuo-mini-fcitx5` 0.2.0,Debian 上又装了 `pinshuo-mini-ibus`,重复运行不出错。容器里没有桌面,所以没有验证打字。**真实桌面的验证**:Fedora 45(KDE Wayland、fcitx5)上,用 v0.3.0 的两个公开镜像(脚本 `install --frontend none`,拉镜像不用登录)加 DNF 装的 `pinshuo-mini-fcitx5`,能打字出候选。
 - **不支持**:Windows(用安装包加 [TCP 版](#tcp-版windows-前端用))、非 x86_64 的前端包、root 用户。
@@ -51,11 +57,11 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 ## compose 编排(开发和冒烟)
 
-下面是 `compose.yaml` 的用法。它需要 `podman.socket`,而且挂载你自己准备的万象数据目录;本地构建的镜像默认不内置万象数据(`PINSHUO_WANXIANG_BUNDLE=bundled` 才内置)。
+下面是 `compose.yaml` 的用法。默认按 podman 写,需要 `podman.socket`;用 docker 见[用 docker 跑 compose](#用-docker-跑-compose)。它还要挂载你自己准备的万象数据目录;本地构建的镜像默认不内置万象数据(`PINSHUO_WANXIANG_BUNDLE=bundled` 才内置)。
 
 ## 前置条件
 
-- rootless podman,用户是 uid 1000(`compose.yaml` 里的 `keep-id:uid=1000,gid=1000` 依赖它)。
+- rootless podman,用户是 uid 1000(`compose.yaml` 里的 `keep-id:uid=1000,gid=1000` 依赖它)。用 docker 见下一节。
 - `podman compose` 需要用户态 podman socket。本仓库不替你启用它:
 
   ```bash
@@ -64,6 +70,24 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
   不想启用就换成别的编排方式;compose 文件本身不依赖它(`podman compose config` 不需要 socket)。
 - 万象数据(见下文)。没有的话冒烟会用后端自带的测试方案,但不能用于日常输入。
+
+### 用 docker 跑 compose
+
+`compose.yaml` 里 podman 专有的几项都能用环境变量改掉,不用 `podman.socket`,用 `docker compose`(`compose.tcp.yaml` 用同样的变量,但没在 docker 下跑过):
+
+| 变量 | podman 默认 | 用 docker 时 |
+| --- | --- | --- |
+| `PINSHUO_USERNS_MODE` | `keep-id:uid=1000,gid=1000` | 设成空(`PINSHUO_USERNS_MODE=`),docker 没有 keep-id |
+| `PINSHUO_USER` | 空(不指定) | 守护进程以 root 运行时设成 `$(id -u):$(id -g)`;rootless docker 设成 `0:0` |
+| `PINSHUO_LOG_DRIVER` | `k8s-file` | `json-file` |
+| `PINSHUO_LOG_MAX_SIZE` | `10mb` | `10m` |
+
+```bash
+PINSHUO_USERNS_MODE= PINSHUO_USER="$(id -u):$(id -g)" PINSHUO_LOG_DRIVER=json-file PINSHUO_LOG_MAX_SIZE=10m \
+  docker compose -f deploy/compose.yaml up -d
+```
+
+注意:具名卷 `wanxiang-user` 由 docker 按镜像里的属主(uid 1000)创建,你的 uid 不是 1000 时先改属主,否则后端写不进去:`docker run --rm --user 0:0 --entrypoint chown -v pinshuo-mini_wanxiang-user:/v pinshuo-mini-backend-wanxiang:local "$(id -u):$(id -g)" /v`。socket 目录 `PINSHUO_RUN_DIR` 要先存在、属于你(不然 docker 会以 root 创建它)。实测:docker 29.10.2 加 Compose v5.8.1(守护进程以 root 运行,uid 1000),`up` 后拼音 `ni` 出候选;`smoke.sh` 和 `smoke-image.sh` 仍然只用 podman。
 
 ## 和完整版拼说的区别
 
@@ -219,7 +243,7 @@ deploy/smoke.sh ~/.local/share/pinshuo-mini/wanxiang   # 真实万象数据
 - `podman compose` 报连接错误:没有启用 `podman.socket`,见前置条件。
 - Gateway 一直报拼音不可用:后端没起来或数据没挂对。看 `podman logs pinshuo-mini-wanxiang`;没有 `wanxiang.schema.yaml` 时后端会报找不到方案。
 - 启动时报 socket 已存在:compose 启动时会先删掉旧 socket,正常不会出现。如果出现,说明不是通过 compose 启动的(例如手动 `podman run` 且没有删除旧文件),先 `down`,再删除 `$PINSHUO_RUN_DIR/*.sock`。
-- 装好前端、后端也在跑,但切到拼说mini 没有候选:先 `pinshuo-mini doctor`。它检查 podman、容器、`gateway.sock`、拼音能力和前端包,并给出处理办法。前端连 Gateway 是惰性的,第一次按键才建立连接,所以后端晚于前端启动也没关系。
+- 装好前端、后端也在跑,但切到拼说mini 没有候选:先 `pinshuo-mini doctor`。它检查容器运行时(podman 或 docker)、容器、`gateway.sock`、拼音能力和前端包,并给出处理办法。前端连 Gateway 是惰性的,第一次按键才建立连接,所以后端晚于前端启动也没关系。
 - 重启或重新登录后不能用了:socket 目录在 `/run` 下,重启后会消失,容器也不会自己回来。`pinshuo-mini up` 再起一次,或 `pinshuo-mini autostart on` 一劳永逸。
 - fcitx5 里找不到「Pinshuo mini」:包装上之后 fcitx5 要重新加载(注销再登录最稳;KDE Wayland 上不要 kill fcitx5),然后在 fcitx5 配置里把它加进输入法列表。
 - 后端容器反复重启、状态是 `OOMKilled`:内存上限低于部署峰值(约 1 GB)。默认是 2 GB,检查有没有把 `PINSHUO_WANXIANG_MEMORY` 改小。部署完成后(部署产物在用户词库卷里)稳态远低于这个数,所以通常只在第一次启动,或用 `down -v` 删掉卷之后才会撞上限。

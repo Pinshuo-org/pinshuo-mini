@@ -35,7 +35,7 @@
 
 ### Linux:一条命令
 
-需要 rootless podman(Fedora:`sudo dnf install podman`;Debian/Ubuntu:`sudo apt install podman`)。不需要 `podman.socket` 和 `podman compose`。
+需要一个容器运行时:rootless podman(Fedora:`sudo dnf install podman`;Debian/Ubuntu:`sudo apt install podman`),或者 docker(守护进程在运行,当前用户不用 `sudo` 就能用,或者用 rootless docker)。不需要 `podman.socket`、`podman compose` 和 `docker compose`。两个都装了时脚本用 podman;想用 docker 就加 `--runtime docker`。podman 和 docker 的容器、卷互不相通,换运行时之前先用旧的运行 `down`。
 
 ```bash
 curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
@@ -45,7 +45,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 脚本依次做这几件事:
 
-1. 检查 podman。
+1. 检查容器运行时(podman 或 docker)。
 2. 拉取 Gateway 和万象后端的镜像并启动。万象数据已在镜像里,不用另外准备;第一次启动要部署方案,可能要一两分钟。
 3. 按你的系统装输入法前端(Fedora 用 COPR,Debian/Ubuntu 用 APT 源),需要 `sudo`,每条命令执行前都会打印。
 4. 把脚本装到 `~/.local/bin/pinshuo-mini`。
@@ -70,11 +70,13 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 能打字需要两部分:前端(有安装包)和 Gateway 加万象后端(用容器运行)。只装前端不能打字。
 
-**第一步:起 Gateway 和万象后端。** 需要 rootless podman。可以自己拉镜像,也可以用 compose(需要 `podman.socket`,还要自己准备万象数据,见 [`deploy/README.md`](deploy/README.md)):
+**第一步:起 Gateway 和万象后端。** 需要 rootless podman 或 docker。可以自己拉镜像,也可以用 compose(用 podman 时需要 `podman.socket`,两种运行时都要自己准备万象数据,见 [`deploy/README.md`](deploy/README.md)):
 
 ```bash
 podman compose -f deploy/compose.yaml up -d
 ```
+
+compose 文件默认按 podman 写。用 docker 时设置 [`deploy/README.md`](deploy/README.md) 里说明的变量(`PINSHUO_USERNS_MODE`、`PINSHUO_USER`、`PINSHUO_LOG_DRIVER`、`PINSHUO_LOG_MAX_SIZE`),再用 `docker compose`。
 
 前端默认连 `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`(Linux)或 `tcp:127.0.0.1:7001`(Windows,见 [`frontends/tsf/README.md`](frontends/tsf/README.md))。
 

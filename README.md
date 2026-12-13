@@ -35,7 +35,7 @@ The frontend is the input method installed on your system. The Gateway and the W
 
 ### Linux: one command
 
-You need rootless podman (Fedora: `sudo dnf install podman`; Debian/Ubuntu: `sudo apt install podman`). `podman.socket` and `podman compose` are not needed.
+You need a container runtime: rootless podman (Fedora: `sudo dnf install podman`; Debian/Ubuntu: `sudo apt install podman`) or docker (the daemon running, and your user allowed to use it without `sudo`, or rootless docker). `podman.socket`, `podman compose` and `docker compose` are not needed. If both are installed the script uses podman; add `--runtime docker` to use docker. podman and docker keep separate containers and volumes, so run `down` with the old one before switching.
 
 ```bash
 curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/pinshuo-mini.sh | bash -s -- install
@@ -45,7 +45,7 @@ To read the script first, download `pinshuo-mini.sh` and `SHA256SUMS` from [Rele
 
 The script does these things in order:
 
-1. Checks podman.
+1. Checks the container runtime (podman or docker).
 2. Pulls the Gateway and Wanxiang backend images and starts them. The Wanxiang data is already in the image. The first start deploys the schema and can take a minute or two.
 3. Installs the input method frontend for your system (COPR on Fedora, an APT repository on Debian/Ubuntu). This uses `sudo`, and every command is printed before it runs.
 4. Installs itself to `~/.local/bin/pinshuo-mini`.
@@ -70,11 +70,13 @@ Download `pinshuo-mini-<version>-windows-x86_64-setup.exe` from [Releases](https
 
 Typing needs two parts: the frontend (installed from a package) and the Gateway plus the Wanxiang backend (run as containers). The frontend alone cannot type.
 
-**Step 1: start the Gateway and the Wanxiang backend.** You need rootless podman. You can pull the images yourself, or use compose. Compose needs `podman.socket` and your own Wanxiang data; see [`deploy/README.md`](deploy/README.md).
+**Step 1: start the Gateway and the Wanxiang backend.** You need rootless podman or docker. You can pull the images yourself, or use compose. With podman, compose needs `podman.socket`; in both cases you provide your own Wanxiang data; see [`deploy/README.md`](deploy/README.md).
 
 ```bash
 podman compose -f deploy/compose.yaml up -d
 ```
+
+The compose files default to podman. With docker, set the variables described in [`deploy/README.md`](deploy/README.md) (`PINSHUO_USERNS_MODE`, `PINSHUO_USER`, `PINSHUO_LOG_DRIVER`, `PINSHUO_LOG_MAX_SIZE`) and use `docker compose`.
 
 By default the frontend connects to `$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock` on Linux, or `tcp:127.0.0.1:7001` on Windows (see [`frontends/tsf/README.md`](frontends/tsf/README.md)).
 
