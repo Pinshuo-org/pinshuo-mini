@@ -317,6 +317,9 @@ wait_ready() {
     waited=$((waited + 2))
   done
   warn "等了 ${WAIT_SECONDS} 秒,拼音还没有就绪。看日志: pinshuo-mini logs wanxiang"
+  # 超时时把后端最近的日志直接打出来:后端失败的原因(例如用户数据目录不可写)只写在它的 stderr 里。
+  warn "后端最近的日志:"
+  "$RT" logs --tail 40 "$BACKEND_CONTAINER" >&2 2>&1 || true
   gateway_status >&2 || true
   return 1
 }

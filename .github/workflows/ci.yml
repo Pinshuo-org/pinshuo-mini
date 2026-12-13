@@ -409,6 +409,19 @@ jobs:
           set -euo pipefail
           export PINSHUO_RUNTIME=docker PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg"
           args=(--local --wanxiang-dir "$PWD/backends/wanxiang/tests/data" --schema mini)
+          # 任何一步失败时(ERR 陷阱)打出诊断:后端日志、用户数据卷的属主、后端容器的用户和状态。
+          diagnose() {
+            set +e
+            echo "::group::失败诊断:后端日志"
+            docker logs --tail 120 pinshuo-mini-wanxiang 2>&1
+            echo "::endgroup::"
+            echo "::group::失败诊断:用户数据卷和容器用户"
+            docker inspect pinshuo-mini-wanxiang --format 'container user={{.Config.User}} state={{.State.Status}} restarts={{.RestartCount}}' 2>&1
+            image=$(docker inspect pinshuo-mini-wanxiang --format '{{.Config.Image}}' 2>/dev/null)
+            docker run --rm --entrypoint /bin/sh -v pinshuo-mini_wanxiang-user:/v "$image" -c 'id; ls -ln /v; ls -ln /v/build 2>&1' 2>&1
+            echo "::endgroup::"
+          }
+          trap diagnose ERR
           deploy/pinshuo-mini.sh up "${args[@]}"
           deploy/pinshuo-mini.sh status "${args[@]}"
           out=$(docker exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock type ni)
