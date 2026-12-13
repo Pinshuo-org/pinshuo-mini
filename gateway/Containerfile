@@ -6,7 +6,8 @@
 # 镜像里有二进制、示例配置(/etc/pinshuo/gateway.toml)和命令行客户端 pinshuo-cli(诊断用:
 # `podman exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock status`)。运行时由 deploy/compose.yaml 挂载真正用的配置,
 # 以及和万象后端共享的 /run/pinshuo 目录(前端经 gateway.sock 连接;Windows 用的 TCP 版见 deploy/compose.tcp.yaml,端口只映射到宿主回环)。
-# 基础镜像和 backends/wanxiang/Containerfile 一致(Fedora 45),用同一套 Rust 工具链。
+# 构建用 Fedora 45(和 backends/wanxiang/Containerfile 一致,同一套 Rust 工具链)。运行镜像不带完整的 Fedora 基础层(约 199 MB),
+# 只用 dnf --installroot 装进最小根文件系统:glibc、libgcc,加静态的 busybox(入口命令要 sh 和 rm,不装 bash),再从 scratch 起。
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
 
@@ -33,15 +34,44 @@ COPY . .
 # 缓存必须写 id:不写时以挂载路径为键,会和同一台机器上完整版拼说(同样挂 /src/target)共用一份缓存,拿到它编译过的协议 crate。
 RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
     --mount=type=cache,id=pinshuo-mini-target-gateway,target=/src/target,sharing=locked \
-    cargo build --release --locked -p pinshuo-gateway -p pinshuo-cli \
-    && install -D -m 0755 target/release/pinshuo-gateway /out/pinshuo-gateway \
-    && install -D -m 0755 target/release/pinshuo-cli /out/pinshuo-cli
+    cargo build --profile container --locked -p pinshuo-gateway -p pinshuo-cli \
+    && install -D -m 0755 target/container/pinshuo-gateway /out/pinshuo-gateway \
+    && install -D -m 0755 target/container/pinshuo-cli /out/pinshuo-cli
 
-# ---- 运行阶段:最小运行时 + 非 root 用户 ----
-FROM ${BASE_IMAGE}
-RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --shell /usr/sbin/nologin pinshuo \
-    && install -d -o pinshuo -g pinshuo -m 0700 /run/pinshuo \
-    && install -d -m 0755 /etc/pinshuo
+# ---- 最小根文件系统:只装运行需要的包(不拉弱依赖,不装文档),再清掉软件源缓存 ----
+FROM ${BASE_IMAGE} AS rootfs
+# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
+# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+ARG FEDORA_CACHE=auto
+RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
+      mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
+        'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/releases/$releasever/Everything/$basearch/os/ https://dl.fedoraproject.org/pub/fedora/linux/releases/$releasever/Everything/$basearch/os/' '' \
+        '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
+        > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
+    fi
+# Rust 程序不用 iconv、locale 源文件、glibc 自带的命令行工具、bash(依赖带进来的,sh 用 busybox)和 libmvec(Gateway 不链接它):删掉。
+# 解析主机名用的 libnss_files、libnss_dns 留着。包数据库(rpmdb)也删了,省约 4 MB,代价是镜像扫描工具认不出里面的 Fedora 包版本。
+# zchunk=False 的原因同构建阶段。releasever 取自基础镜像,--build-arg BASE_IMAGE 换成别的 Fedora 版本时也对得上。
+RUN dnf -y --installroot=/rootfs --use-host-config --releasever="$(. /etc/os-release && echo "$VERSION_ID")" \
+      --setopt=retries=10 --setopt=zchunk=False --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      install glibc libgcc busybox \
+    && dnf --installroot=/rootfs --use-host-config clean all \
+    && rm -rf /rootfs/var/cache /rootfs/var/log/* /rootfs/var/lib/dnf /rootfs/usr/share/locale \
+    && rm -rf /rootfs/usr/lib64/gconv /rootfs/usr/share/i18n /rootfs/usr/lib/locale /rootfs/usr/share/zoneinfo \
+    && for f in iconv iconvconfig localedef locale getent getconf ldd pldd sprof tzselect zdump gencat makedb pcprofiledump; do rm -f /rootfs/usr/bin/$f /rootfs/usr/sbin/$f; done \
+    && rm -rf /rootfs/usr/bin/bash /rootfs/usr/bin/ldconfig /rootfs/usr/lib64/libncurses* /rootfs/usr/lib64/libtinfo* /rootfs/usr/lib64/libmvec.so* \
+    && rm -rf /rootfs/usr/lib/sysimage /rootfs/var/lib/rpm \
+    && ln -sf busybox /rootfs/usr/bin/sh && ln -sf busybox /rootfs/usr/bin/rm \
+    && echo 'pinshuo:x:1000:1000::/home/pinshuo:/usr/sbin/nologin' >> /rootfs/etc/passwd \
+    && echo 'pinshuo:x:1000:' >> /rootfs/etc/group \
+    && install -d -o 1000 -g 1000 -m 0755 /rootfs/home/pinshuo \
+    && install -d -o 1000 -g 1000 -m 0700 /rootfs/run/pinshuo \
+    && install -d -m 0755 /rootfs/etc/pinshuo
+
+# ---- 运行阶段:最小根文件系统 + 非 root 用户 ----
+FROM scratch
+COPY --from=rootfs /rootfs/ /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
 COPY --from=build /out/pinshuo-gateway /usr/local/bin/pinshuo-gateway
 COPY --from=build /out/pinshuo-cli /usr/local/bin/pinshuo-cli
