@@ -88,6 +88,12 @@ jobs:
       - uses: ./.github/actions/podman-setup
       - name: 容器里的真引擎适配测试(不含雾凇、白霜:它们是万象后端换数据,数据只在本机)
         run: backends/${{ matrix.backend }}/tests/run-in-container.sh test
+      - name: 构建最终镜像并冒烟(后端加 Gateway 两个容器,输入 ni)
+        run: |
+          set -euo pipefail
+          podman build -f backends/${{ matrix.backend }}/Containerfile -t pinshuo-mini-backend-${{ matrix.backend }}:ci .
+          podman build -f gateway/Containerfile -t pinshuo-mini-gateway:ci .
+          deploy/smoke-image.sh ${{ matrix.backend }} pinshuo-mini-backend-${{ matrix.backend }}:ci pinshuo-mini-gateway:ci
 
   ibus:
     name: ibus (real ibus-daemon)

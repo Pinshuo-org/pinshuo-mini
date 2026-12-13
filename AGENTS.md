@@ -53,7 +53,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 
 - 青简、libime 后端不在根工作区,根的 `cargo test` 不含它们:青简要 Rust 1.100(Fedora 45 容器),libime 要 `libime-devel` 和 `fcitx5-devel`(宿主机没有时测试打印"跳过"并通过,不算验证过)。命令是各自的 `tests/run-in-container.sh test`(CI 的 `backends-extra` 任务跑它们)。青简的镜像按 GPL-3.0-or-later 分发,不要把雾凇词库放进去。
 - 后端镜像默认会下载约 400 MB 的万象数据。只想验证代码、不要数据时加 `--build-arg WANXIANG_DATA=none`(compose 的本地构建默认就是这样)。
-- GHCR 的包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。
+- GHCR 的包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。青简、libime 两个后端镜像也在 `release.yml` 的 `images` 任务里发布,是新包,第一次发布后同样要公开。青简镜像按 GPL-3.0-or-later 分发:改 `backends/qingjian/Containerfile` 时保留镜像里的 `LICENSE` 和 `SOURCE`,`SOURCE` 要写对 `QINGJIAN_REF`。
 - `target/`、`frontends/tsf/target/`、`frontends/tsf/dist/`、`packaging/dist/` 是构建产物,已被忽略,不要提交。
 - `frontends/tsf` 的容器测试会 `cargo fetch`(读写挂载,可能更新 `Cargo.lock`)。提交前检查 `Cargo.lock` 的差异。
 - 中转库(Gitea)不跑 CI。工作流都带 `github.server_url == 'https://github.com'` 判断。

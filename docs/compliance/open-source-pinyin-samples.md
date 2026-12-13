@@ -13,3 +13,12 @@ mini 引入的几个开源拼音后端(雾凇、白霜、青简、libime;完整�
 | `libime` | 引擎(C++),加 Fedora 的 `libime-data`(系统词库 `sc.dict`、语言模型 `zh_CN.lm`) | LGPL-2.1-or-later(`libime-data` 见发行版包的许可证声明) | `backends/libime`,独立工作区;镜像里装发行版的 `libime`、`libime-data` 包,动态链接,不改、不静态链接、不自带数据 | 动态链接不传染,适配代码仍是 Apache-2.0。镜像附 libime 的许可证文本(发行版包自带 `/usr/share/licenses/libime*`)。若改成静态链接或自己改 libime,就要提供重新链接的办法和对应源码。`libime-data` 的词库许可证发布前要再按它的包元数据核对一遍 |
 
 镜像里自带的青简样例词库来自青简仓库的 `assets/sample/`,随它的 GPL-3.0-or-later,只用于演示和测试。
+
+## 发布到 GHCR 时
+
+`release.yml` 的 `images` 任务把青简和 libime 的镜像也推到 GHCR(`pinshuo-mini-backend-qingjian`、`pinshuo-mini-backend-libime`)。
+
+- 青简镜像按 GPL-3.0-or-later 分发,`org.opencontainers.image.licenses` 标签写 `GPL-3.0-or-later`。镜像里的 `/usr/share/licenses/pinshuo-backend-qingjian/` 有 `LICENSE`(青简的 GPL 文本)和 `SOURCE`(对应源码:青简的提交和本仓库的 `backends/qingjian`)。对应源码一直能取到:青简的提交固定在 `QINGJIAN_REF`,本仓库的版本标签和镜像的版本标签一致。
+- libime 镜像的标签写 `Apache-2.0 AND LGPL-2.1-or-later AND MIT AND LicenseRef-Callaway-BSD`:装的是 Fedora 45 的 `libime`、`libime-data` 1.1.18,两个包的许可证元数据都是 `LGPLv2+ AND MIT AND BSD`(2026-12-12 在镜像里 `rpm -q` 核对;BSD 的具体变体包元数据没写,所以标签用 Callaway 的名字),动态链接,许可证文本在镜像的 `/usr/share/licenses/libime/`(含 `LGPL-2.1-or-later.txt`)。升级基础镜像或 `libime` 版本后要再核对一次。
+- 雾凇、白霜不发镜像:它们是万象后端换数据,数据(GPL-3.0)只在用户本机。
+- 新包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。

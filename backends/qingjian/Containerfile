@@ -36,7 +36,13 @@ RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/regist
     cargo build --release \
     && install -D -m 0755 target/release/pinshuo-backend-qingjian /out/pinshuo-backend-qingjian \
     && install -D -m 0644 ../qingjian-src/assets/sample/dict.tsv /out/dict.tsv \
-    && install -D -m 0644 ../qingjian-src/LICENSE /out/LICENSE
+    && install -D -m 0644 ../qingjian-src/LICENSE /out/LICENSE \
+    && { printf '%s\n' \
+      '这个镜像里的 pinshuo-backend-qingjian 链接了青简 Core,按 GPL-3.0-or-later 分发(许可证文本见同目录的 LICENSE)。' \
+      '对应源码:' \
+      '  青简 Core:https://github.com/qingjian-team/qingjian,提交 '"$(tr -d '[:space:]' < QINGJIAN_REF)" \
+      '  适配代码:https://github.com/Pinshuo-org/pinshuo-mini 的 backends/qingjian(镜像的 org.opencontainers.image.version 标签是对应的版本)' \
+      '青简的项目名称和 logo 不在代码授权内。镜像里的词库是青简仓库的样例词库,只用于演示和测试。'; } > /out/SOURCE
 
 # ---- 运行阶段 ----
 FROM ${BASE_IMAGE}
@@ -45,6 +51,7 @@ RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --she
 COPY --from=build /out/pinshuo-backend-qingjian /usr/local/bin/pinshuo-backend-qingjian
 COPY --from=build /out/dict.tsv /usr/share/pinshuo/qingjian/dict.tsv
 COPY --from=build /out/LICENSE /usr/share/licenses/pinshuo-backend-qingjian/LICENSE
+COPY --from=build /out/SOURCE /usr/share/licenses/pinshuo-backend-qingjian/SOURCE
 USER pinshuo
 ENTRYPOINT ["/usr/local/bin/pinshuo-backend-qingjian"]
 CMD ["--listen", "unix:/run/pinshuo/qingjian.sock", "--engine-id", "qingjian"]

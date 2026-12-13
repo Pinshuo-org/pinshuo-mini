@@ -9,6 +9,7 @@
 | [`compose.yaml`](compose.yaml) | 开发和冒烟用的编排:两个服务:`wanxiang`(后端)和 `gateway`;一个具名卷 `wanxiang-user` |
 | [`gateway.example.toml`](gateway.example.toml) | Gateway 配置示例,每个配置项都列出并写了注释。compose 默认挂载它 |
 | `gateway.<后端>.example.toml` | 换后端用的 Gateway 配置,只写必填项:`rime-ice`、`rime-frost`、`qingjian`、`libime`,见[换后端](#换后端) |
+| [`smoke-image.sh`](smoke-image.sh) | 用已构建的镜像起一个备选后端(青简、libime)加 Gateway,输入 `ni` 看候选。CI 的 `backends-extra` 和发布的 `images` 任务用 |
 | [`smoke.sh`](smoke.sh) | 冒烟:起两个容器,用 `pinshuo-cli` 走完一条完整路径,再验证后端停止和恢复 |
 
 Gateway 的镜像在 [`gateway/Containerfile`](../gateway/Containerfile),万象后端的镜像在 [`backends/wanxiang/Containerfile`](../backends/wanxiang/Containerfile)。两者都以仓库根为构建上下文。
@@ -148,7 +149,7 @@ PINSHUO_GATEWAY_CONFIG=$PWD/deploy/gateway.rime-ice.example.toml \
 - 换后端不会带走用户词库:各后端的用户词库各自存放(万象在卷里,雾凇、白霜在各自数据目录里)。
 - **一键脚本 `pinshuo-mini.sh` 只认万象后端,不加换后端选项**(决定见 [`docs/development.md`](../docs/development.md) 的 M8):青简和 libime 没有发布镜像,脚本的容器参数又要和 `compose.yaml` 保持一致、还受发布流程的 `deploy-script` 任务约束,不值得为原型扩大它。**雾凇和白霜例外,脚本已经能用**:它们就是万象后端换一份数据,所以
   `pinshuo-mini restart --wanxiang-dir ~/.local/share/pinshuo-mini/rime-ice --schema rime_ice --save`(白霜同理,`rime-frost`、`rime_frost`)。这条路径里数据目录是**只读**挂载、用户词库在卷里,和 compose 的 `rime-ice` 服务(数据目录可写)不同;用一份刚克隆、librime 没往里写过的拷贝(`prepare-rime-data.sh` 取的)。`status` 里引擎标识仍显示 `wanxiang`。这条路径用 compose 的 `wanxiang` 服务加同样的 `PINSHUO_WANXIANG_DIR`、`PINSHUO_WANXIANG_SCHEMA` 验证过,没有直接跑脚本。
-- 青简和 libime 是原型;适配测试在 CI 的 `backends-extra` 任务里。雾凇、白霜是万象后端换数据,不单独进 CI(数据在本机)。换了后端先用 `pinshuo-cli` 冒烟(见下)。
+- 青简和 libime 是原型。发布的镜像在 `ghcr.io/pinshuo-org/pinshuo-mini-backend-qingjian` 和 `…-libime`(标签是版本号或 `latest`),不想本地构建就设 `PINSHUO_QINGJIAN_IMAGE`、`PINSHUO_LIBIME_IMAGE` 指到它们;一键脚本仍不起它们。适配测试和最终镜像的冒烟(`deploy/smoke-image.sh`)在 CI 的 `backends-extra` 任务里。雾凇、白霜是万象后端换数据,不单独进 CI(数据在本机)。换了后端先用 `pinshuo-cli` 冒烟(见下)。
 - 许可证:雾凇、白霜(GPL-3.0)的数据只在你本机,不进镜像;青简镜像按 GPL-3.0-or-later 分发。见 [`docs/compliance/open-source-pinyin-samples.md`](../docs/compliance/open-source-pinyin-samples.md)。
 
 ## TCP 版(Windows 前端用)

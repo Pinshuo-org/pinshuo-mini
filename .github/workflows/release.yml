@@ -12,7 +12,8 @@
 #   pinshuo-mini-ibus-<版本>-1.x86_64.rpm          IBus 前端的 RPM(packaging/rpm 的 spec,Fedora 45 容器里构建、检查、装、卸;fcitx5 的 RPM 用上面 CMake 打的那份)。
 #   pinshuo-mini.sh                                一键部署脚本(deploy/pinshuo-mini.sh,DEFAULT_VERSION 写成发布的版本号)
 #   SHA256SUMS                                     所有安装包和脚本的校验和
-# 不在发布里,但发布之后会推到 GHCR:Gateway 和万象后端镜像(见下面的 images 任务;后端镜像里带万象数据)。
+# 不在发布里,但发布之后会推到 GHCR:Gateway、万象后端、青简后端(GPL-3.0-or-later)和 libime 后端的镜像(见下面的 images 任务;
+# 万象后端镜像里带万象数据,青简和 libime 是原型)。
 #
 # 发布之后(verify 通过之后)推到包管理器,四个任务各自在缺少配置时跳过,不让整个发布失败:
 #   copr       让 Fedora COPR 从标签构建 RPM         需要机密 COPR_CONFIG(copr-cli 的配置文件内容),变量 COPR_PROJECT(owner/project)
@@ -362,6 +363,18 @@ jobs:
             --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \
             -t "ghcr.io/${owner}/pinshuo-mini-gateway:${VERSION}" .
+          # 备选拼音后端(原型)。青简链接了 GPL-3.0-or-later 的青简 Core,镜像按它分发,
+          # 镜像里附许可证文本和对应源码说明(/usr/share/licenses/pinshuo-backend-qingjian/);libime 动态链接发行版包(包的许可证是 LGPLv2+ AND MIT AND BSD,镜像里的 /usr/share/licenses/libime 有文本)。
+          podman build -f backends/qingjian/Containerfile \
+            --label "org.opencontainers.image.source=${src}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
+            -t "ghcr.io/${owner}/pinshuo-mini-backend-qingjian:${VERSION}" .
+          podman build -f backends/libime/Containerfile \
+            --label "org.opencontainers.image.source=${src}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.licenses=Apache-2.0 AND LGPL-2.1-or-later AND MIT AND LicenseRef-Callaway-BSD" \
+            -t "ghcr.io/${owner}/pinshuo-mini-backend-libime:${VERSION}" .
           podman images
       # 脚本按 PINSHUO_REGISTRY 和 PINSHUO_VERSION 找镜像;本机已有同名镜像,所以不会去拉。
       - name: 冒烟(一键脚本,内置的真实万象数据)
@@ -372,13 +385,20 @@ jobs:
           deploy/pinshuo-mini.sh status
           podman exec pinshuo-mini-gateway pinshuo-cli --address unix:/run/pinshuo/gateway.sock type ni
           deploy/pinshuo-mini.sh down
+      # 青简和 libime:各起后端容器加 Gateway 容器,在 Gateway 里输入 ni,候选里要有"你"。
+      - name: 冒烟(青简、libime 后端镜像)
+        run: |
+          set -euo pipefail
+          for id in qingjian libime; do
+            deploy/smoke-image.sh "$id" "${REGISTRY}/pinshuo-mini-backend-${id}:${VERSION}" "${REGISTRY}/pinshuo-mini-gateway:${VERSION}"
+          done
       - name: 登录并推送
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for name in pinshuo-mini-backend-wanxiang pinshuo-mini-gateway; do
+          for name in pinshuo-mini-backend-wanxiang pinshuo-mini-gateway pinshuo-mini-backend-qingjian pinshuo-mini-backend-libime; do
             podman push "${REGISTRY}/${name}:${VERSION}"
             podman tag "${REGISTRY}/${name}:${VERSION}" "${REGISTRY}/${name}:latest"
             podman push "${REGISTRY}/${name}:latest"
