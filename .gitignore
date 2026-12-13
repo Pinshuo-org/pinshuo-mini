@@ -11,3 +11,6 @@ packaging/dist/
 /backends/qingjian/target/
 # libime 后端(backends/libime)的构建产物。
 /backends/libime/target/
+
+# 发布工作流检出的发布工具(pinshuo-release-kit),不属于源码包
+/.release-kit/
