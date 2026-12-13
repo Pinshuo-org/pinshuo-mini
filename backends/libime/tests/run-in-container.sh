@@ -14,7 +14,7 @@ repo=$(cd "$here/../../.." && pwd)
 image=${PINSHUO_LIBIME_TOOLCHAIN_IMAGE:-pinshuo-mini-libime-toolchain:local}
 mode=${1:-test}
 
-podman build --target toolchain -t "$image" -f "$repo/backends/libime/Containerfile" "$repo" >&2
+podman build --build-arg "FEDORA_CACHE=${FEDORA_CACHE:-auto}" --target toolchain -t "$image" -f "$repo/backends/libime/Containerfile" "$repo" >&2
 
 run() {
   podman run --rm \

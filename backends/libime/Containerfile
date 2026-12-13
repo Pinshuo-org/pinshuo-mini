@@ -28,8 +28,8 @@ FROM toolchain AS build
 WORKDIR /src
 COPY . .
 WORKDIR /src/backends/libime
-RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/backends/libime/target,sharing=locked \
+RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=pinshuo-mini-target-libime,target=/src/backends/libime/target,sharing=locked \
     cargo build --release --locked \
     && install -D -m 0755 target/release/pinshuo-backend-libime /out/pinshuo-backend-libime
 

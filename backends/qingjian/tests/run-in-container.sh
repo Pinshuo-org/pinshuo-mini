@@ -7,6 +7,7 @@
 #   test   取青简源码(按 QINGJIAN_REF,已在就不联网),再 cargo test --locked(默认)
 #   shell  进到工具链容器里的 shell
 #
+# FEDORA_CACHE=off 关闭内网软件源缓存(默认 auto,连得上才用)。
 # 工具链镜像由 backends/qingjian/Containerfile 的 toolchain 阶段构建。仓库以读写挂载:
 # fetch-qingjian.sh 要把源码检出到 backends/qingjian-src(已忽略,不提交)。
 set -euo pipefail
@@ -16,7 +17,7 @@ repo=$(cd "$here/../../.." && pwd)
 image=${PINSHUO_QINGJIAN_TOOLCHAIN_IMAGE:-pinshuo-mini-qingjian-toolchain:local}
 mode=${1:-test}
 
-podman build --target toolchain -t "$image" -f "$repo/backends/qingjian/Containerfile" "$repo" >&2
+podman build --build-arg "FEDORA_CACHE=${FEDORA_CACHE:-auto}" --target toolchain -t "$image" -f "$repo/backends/qingjian/Containerfile" "$repo" >&2
 
 run() {
   podman run --rm \
