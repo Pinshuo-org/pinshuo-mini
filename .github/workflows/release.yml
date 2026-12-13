@@ -317,10 +317,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      # 期望的资产清单在本仓库的 .release/assets.expect,只检出这一个目录。
+      # 期望的资产清单在本仓库的 .release/assets.expect,只检出这一个目录。取运行这个工作流的提交,不取标签:
+      # 为加入这个文件之前的旧标签重跑(补资产)时,标签里没有它。
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.sha }}
           sparse-checkout: .release
           persist-credentials: false
       - name: 取发布工具
@@ -372,13 +373,21 @@ jobs:
           ref: ${{ env.RELEASE_KIT_REF }}
           path: .release-kit
           persist-credentials: false
-      # 镜像清单(名字、Containerfile、许可证)在 .release/images.conf。
+      # 镜像清单(名字、Containerfile、许可证)在 .release/images.conf。同样取运行这个工作流的提交,
+      # 不取标签:为旧标签重跑时,标签里没有这个文件;Containerfile 仍取自标签。
+      - name: 取镜像清单
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .release
+          path: .release-config
+          persist-credentials: false
       - name: 构建镜像
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "REGISTRY=ghcr.io/${owner}" >>"$GITHUB_ENV"
-          .release-kit/bin/release images build --manifest .release/images.conf --version "$VERSION" \
+          .release-kit/bin/release images build --manifest .release-config/.release/images.conf --version "$VERSION" \
             --registry "ghcr.io/${owner}" --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
       # 脚本按 PINSHUO_REGISTRY 和 PINSHUO_VERSION 找镜像;本机已有同名镜像,所以不会去拉。
       - name: 冒烟(一键脚本,内置的真实万象数据)
@@ -400,7 +409,7 @@ jobs:
         env:
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .release-kit/bin/release images push --manifest .release/images.conf --version "$VERSION" --registry "$REGISTRY" --login-host ghcr.io
+        run: .release-kit/bin/release images push --manifest .release-config/.release/images.conf --version "$VERSION" --registry "$REGISTRY" --login-host ghcr.io
 
   copr:
     name: trigger the COPR build
