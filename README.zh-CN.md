@@ -121,16 +121,30 @@ sudo apt update
 
 更多排查见 [`deploy/README.md`](deploy/README.md#常见问题)。
 
+## 其他引擎
+
+拼说mini 一次只接一个拼音后端,默认是万象。仓库里还提供:
+
+- **雾凇和白霜**:同一个后端镜像换一份数据。`pinshuo-mini restart --wanxiang-dir <目录> --schema rime_ice --save` 即可切换(白霜用 `rime_frost`)。
+- **青简和 libime**:两个原型后端,各有独立的镜像(`ghcr.io/pinshuo-org` 下的 `pinshuo-mini-backend-qingjian`、`pinshuo-mini-backend-libime`)。一键脚本不会起它们,要用 compose 换。青简按 GPL-3.0-or-later 分发。
+
+步骤和许可证说明见 [`deploy/README.md`](deploy/README.md#换后端)。
+
 ## 状态和限制
 
-拼说mini 还在开发中,请当作试用版。
+拼说mini 还在开发中,请当作试用版。最新版本见 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases)。
 
-- 真实桌面里打过字的只有一套:Fedora 45(KDE Wayland、fcitx5),用 v0.3.0 的两个镜像(内置真实万象数据)和 DNF 装的 `pinshuo-mini-fcitx5`,输入拼音能出候选并上屏。其他平台(IBus、Debian、Ubuntu、Windows)的前端、Gateway 和后端只在容器或 CI 里测过,没有在带桌面的环境里打过字。
+- 真实桌面里打过字的只有一套:Fedora 45(KDE Wayland、fcitx5),用 v0.3.0 的两个镜像(内置真实万象数据)和 DNF 装的 `pinshuo-mini-fcitx5`,输入拼音能出候选并上屏。之后的版本由 CI 和容器测试覆盖。其他平台(IBus、Debian、Ubuntu、Windows)的前端、Gateway 和后端只在容器或 CI 里测过,没有在带桌面的环境里打过字。
 - fcitx5 要 5.1.9 以上,所以 Ubuntu 24.04 LTS(fcitx5 5.1.7)不支持。
-- RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测。Ubuntu PPA 的包(26.04、amd64)由 Launchpad 构建,并在干净容器里装过,但没有在桌面上打过字。Arch 的包只在容器里验证过,Windows 只构建了 x86_64。
+- RPM 只在 Fedora 45 上实测,deb 只在 Debian 13 上实测。Ubuntu PPA 的包(26.04、amd64)由 Launchpad 构建,并在干净容器里装过,但没有在桌面上打过字;PPA 在发布之后才更新,可能落后于最新版本。Arch(AUR)的包还没有上线,目前在 Arch 上只能装后端。Windows 只构建了 x86_64。
 - `.rpm` 和 `.deb` 文件本身没有签名,APT 仓库的元数据有签名。
 - Gateway 和万象后端还没有系统包,用容器运行(一键脚本会处理)。
-- 一键脚本和 GHCR 镜像从 v0.3.0 起提供,两个镜像都是公开的。脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成)。装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里装过包(0.2.0),但没有在带桌面的 Debian、Ubuntu 上验证能否打字,Ubuntu 没有测。
+- 一键脚本和公开的 GHCR 镜像从 v0.3.0 起提供。脚本的各条命令在 Fedora 上用 podman 6.2 实测过(起停、状态、诊断、自启动单元的生成)。装前端的步骤在干净的 Debian 13 和 Fedora 45 容器里装过包(记录的版本是 0.2.0),但没有在带桌面的 Debian、Ubuntu 上验证能否打字,Ubuntu 没有测。
+- Windows 上 Gateway 和后端要单独用 TCP 版起,Windows 上 podman 的端口转发还没有验证过。
+
+## 反馈与贡献
+
+遇到问题或有想法,欢迎提 [Issue](https://github.com/Pinshuo-org/pinshuo-mini/issues);安装问题请附上 `pinshuo-mini doctor` 的输出。想贡献代码或文档,先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。安全问题请按 [`SECURITY.md`](SECURITY.md) 报告。社区行为准则见 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。
 
 ## 延伸阅读
 

@@ -121,16 +121,30 @@ Both the one-command script and the manual install continue here. Make sure the 
 
 More in [`deploy/README.md`](deploy/README.md#常见问题) (in Chinese).
 
+## Other engines
+
+Pinshuo mini connects to one pinyin backend at a time, and Wanxiang is the default. The repository also provides:
+
+- **Rime-ice (雾凇) and Rime-frost (白霜)**: the same backend image with different data. `pinshuo-mini restart --wanxiang-dir <dir> --schema rime_ice --save` switches to them (`rime_frost` for Rime-frost).
+- **Qingjian (青简) and libime**: two prototype backends with their own images (`pinshuo-mini-backend-qingjian`, `pinshuo-mini-backend-libime` on `ghcr.io/pinshuo-org`). The one-command script does not start them; switch with compose. Qingjian is distributed under GPL-3.0-or-later.
+
+The steps and license notes are in [`deploy/README.md`](deploy/README.md#换后端) (in Chinese).
+
 ## Status and limitations
 
-Pinshuo mini is under development. Treat it as a trial version.
+Pinshuo mini is under development. Treat it as a trial version. The latest release is on the [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) page.
 
-- Typing has been tested on one real desktop: Fedora 45 (KDE Wayland, fcitx5), with the two v0.3.0 images (real Wanxiang data included) and `pinshuo-mini-fcitx5` installed through DNF. Typing pinyin produces candidates and commits text. For the other platforms (IBus, Debian, Ubuntu, Windows), the frontend, Gateway and backend were tested only in containers or CI, not typed on a desktop.
+- Typing has been tested on one real desktop: Fedora 45 (KDE Wayland, fcitx5), with the two images of v0.3.0 (real Wanxiang data included) and `pinshuo-mini-fcitx5` installed through DNF. Typing pinyin produces candidates and commits text. Later releases are covered by CI and container tests. For the other platforms (IBus, Debian, Ubuntu, Windows), the frontend, Gateway and backend were tested only in containers or CI, not typed on a desktop.
 - fcitx5 5.1.9 or later is required, so Ubuntu 24.04 LTS (fcitx5 5.1.7) is not supported.
-- The RPM was tested only on Fedora 45 and the deb only on Debian 13. The Ubuntu PPA package (26.04, amd64) was built by Launchpad and installed in a clean container, but not typed on a desktop. The Arch package was verified only in a container. Windows is built for x86_64 only.
+- The RPM was tested only on Fedora 45 and the deb only on Debian 13. The Ubuntu PPA package (26.04, amd64) is built by Launchpad and was installed in a clean container, but not typed on a desktop. The PPA is updated after the release is published, so it can lag behind the latest release. The Arch (AUR) packages are not published yet; on Arch only the backend can be installed for now. Windows is built for x86_64 only.
 - The `.rpm` and `.deb` files are not signed. The APT repository metadata is signed.
 - The Gateway and the Wanxiang backend have no system packages yet and run as containers (the one-command script handles this).
-- The one-command script and the GHCR images are available from v0.3.0, and both images are public. The script's commands (start and stop, status, diagnosis, generating the autostart unit) were tested on Fedora with podman 6.2. The frontend install steps were run in clean Debian 13 and Fedora 45 containers (0.2.0). Typing was not verified on Debian or Ubuntu desktops, and Ubuntu was not tested.
+- The one-command script and the public GHCR images are available since v0.3.0. The script's commands (start and stop, status, diagnosis, generating the autostart unit) were tested on Fedora with podman 6.2. The frontend install steps were run in clean Debian 13 and Fedora 45 containers (recorded with 0.2.0). Typing was not verified on Debian or Ubuntu desktops, and Ubuntu was not tested.
+- On Windows the Gateway and backend must be started separately in their TCP variant, and port forwarding from podman on Windows has not been verified.
+
+## Feedback and contributing
+
+Found a problem or have an idea? Open an [issue](https://github.com/Pinshuo-org/pinshuo-mini/issues); for installation problems, include the output of `pinshuo-mini doctor`. To contribute code or documentation, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. To report a security problem, see [`SECURITY.md`](SECURITY.md). Community conduct is described in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## Further reading
 
