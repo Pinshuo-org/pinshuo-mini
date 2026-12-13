@@ -68,6 +68,138 @@ services:
       - ${PINSHUO_WANXIANG_DIR:-${HOME}/.local/share/pinshuo-mini/wanxiang}:/var/lib/pinshuo/wanxiang-data:ro
       - wanxiang-user:/var/lib/pinshuo/wanxiang
 
+  # ---- 其他开源拼音后端(默认不启动)。mini 一次只接一个拼音后端:换后端时停掉当前的,
+  # 起选中的那个,并把 PINSHUO_GATEWAY_CONFIG 指到对应的 deploy/gateway.<id>.example.toml(见 deploy/README.md 的"换后端")。
+
+  # 雾凇(rime-ice)、白霜(rime-frost):和万象同一个镜像,只换数据目录、方案和引擎标识。
+  # 数据用 backends/wanxiang/scripts/prepare-rime-data.sh 准备(PINSHUO_RIME_ICE_DIR、PINSHUO_RIME_FROST_DIR,
+  # 默认 ~/.local/share/pinshuo-mini/rime-ice、rime-frost);目录要可写,librime 在里面生成 build/ 和用户词库。
+  # 镜像里内置的万象数据在另一个目录(wanxiang-data),这里不挂它,雾凇和白霜只用自己的数据。
+  # 内存上限 1g:白霜词库比万象大,首次部署约 29 秒。
+  rime-ice:
+    profiles:
+      - rime-ice
+    image: ${PINSHUO_WANXIANG_IMAGE:-pinshuo-mini-backend-wanxiang:local}
+    container_name: ${PINSHUO_RIME_ICE_CONTAINER:-pinshuo-mini-rime-ice}
+    <<: *runtime
+    mem_limit: 1g
+    memswap_limit: 1g
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/rime-ice.sock && exec /usr/local/bin/pinshuo-backend-wanxiang "$$@"
+      - pinshuo-backend-wanxiang
+    command:
+      - --listen
+      - unix:/run/pinshuo/rime-ice.sock
+      - --engine-id
+      - rime-ice
+      - --schema
+      - rime_ice
+      - --user-data-dir
+      - /var/lib/pinshuo/rime
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+      - ${PINSHUO_RIME_ICE_DIR:-${HOME}/.local/share/pinshuo-mini/rime-ice}:/var/lib/pinshuo/rime
+
+  rime-frost:
+    profiles:
+      - rime-frost
+    image: ${PINSHUO_WANXIANG_IMAGE:-pinshuo-mini-backend-wanxiang:local}
+    container_name: ${PINSHUO_RIME_FROST_CONTAINER:-pinshuo-mini-rime-frost}
+    <<: *runtime
+    mem_limit: 1g
+    memswap_limit: 1g
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/rime-frost.sock && exec /usr/local/bin/pinshuo-backend-wanxiang "$$@"
+      - pinshuo-backend-wanxiang
+    command:
+      - --listen
+      - unix:/run/pinshuo/rime-frost.sock
+      - --engine-id
+      - rime-frost
+      - --schema
+      - rime_frost
+      - --user-data-dir
+      - /var/lib/pinshuo/rime
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+      - ${PINSHUO_RIME_FROST_DIR:-${HOME}/.local/share/pinshuo-mini/rime-frost}:/var/lib/pinshuo/rime
+
+  # 青简(backends/qingjian,原型):qingjian-core 驱动。镜像按 GPL-3.0-or-later 分发(链接了青简 Core)。
+  # 自带青简仓库的样例词库(只够演示);真词库只读挂进 /data,再用 --dict /data/dict.qj。
+  qingjian:
+    profiles:
+      - qingjian
+    image: ${PINSHUO_QINGJIAN_IMAGE:-pinshuo-mini-backend-qingjian:local}
+    build:
+      context: ..
+      dockerfile: backends/qingjian/Containerfile
+    container_name: ${PINSHUO_QINGJIAN_CONTAINER:-pinshuo-mini-qingjian}
+    <<: *runtime
+    mem_limit: 512m
+    memswap_limit: 512m
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/qingjian.sock && exec /usr/local/bin/pinshuo-backend-qingjian "$$@"
+      - pinshuo-backend-qingjian
+    command:
+      - --listen
+      - unix:/run/pinshuo/qingjian.sock
+      - --engine-id
+      - qingjian
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+
+  # libime(backends/libime,原型):fcitx5 的拼音库驱动。镜像里是 Fedora 的 libime、libime-data(系统词库和语言模型),
+  # 动态链接;不需要挂载数据。
+  libime:
+    profiles:
+      - libime
+    image: ${PINSHUO_LIBIME_IMAGE:-pinshuo-mini-backend-libime:local}
+    build:
+      context: ..
+      dockerfile: backends/libime/Containerfile
+    container_name: ${PINSHUO_LIBIME_CONTAINER:-pinshuo-mini-libime}
+    <<: *runtime
+    mem_limit: 512m
+    memswap_limit: 512m
+    init: true
+    stop_signal: SIGINT
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    security_opt:
+      - label=disable
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /run/pinshuo/libime.sock && exec /usr/local/bin/pinshuo-backend-libime "$$@"
+      - pinshuo-backend-libime
+    command:
+      - --listen
+      - unix:/run/pinshuo/libime.sock
+      - --engine-id
+      - libime
+    volumes:
+      - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
+
   gateway:
     image: ${PINSHUO_GATEWAY_IMAGE:-pinshuo-mini-gateway:local}
     build:
@@ -75,8 +207,8 @@ services:
       dockerfile: gateway/Containerfile
     container_name: ${PINSHUO_GATEWAY_CONTAINER:-pinshuo-mini-gateway}
     <<: *runtime
-    depends_on:
-      - wanxiang
+    # 不写 depends_on:换后端时(见 README 的"换后端")只起 gateway 和选中的那个后端,不能把万象带起来。
+    # Gateway 对后端有断线重连,先后顺序无所谓;默认 `up` 仍然两个都起。
     mem_limit: 256m
     memswap_limit: 256m
     stop_signal: SIGINT

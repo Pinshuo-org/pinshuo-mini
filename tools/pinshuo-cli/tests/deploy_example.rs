@@ -71,3 +71,25 @@ fn a_misspelled_key_in_the_example_would_be_rejected_by_the_parser() {
     let with_typo = text.replace("retry_max_ms = 5000", "retry_max_mz = 5000");
     assert!(GatewayConfig::from_toml_str(&with_typo).is_err());
 }
+
+/// 换后端用的配置(deploy/gateway.<后端>.example.toml):能被 Gateway 解析,只登记一个后端,
+/// 后端 id 与套接字文件名一致(compose.yaml 里各服务的 `--listen` 是 `<id>.sock`)。
+#[test]
+fn per_backend_examples_register_exactly_one_matching_backend() {
+    for id in ["rime-ice", "rime-frost", "qingjian", "libime"] {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../deploy/gateway.{id}.example.toml"));
+        let config = GatewayConfig::load(&path)
+            .unwrap_or_else(|e| panic!("gateway.{id}.example.toml 应能被 Gateway 解析: {e}"));
+        assert_eq!(
+            config.gateway.listen,
+            ListenAddress::Unix(PathBuf::from("/run/pinshuo/gateway.sock"))
+        );
+        assert_eq!(config.backend.len(), 1, "{id}: mini 只登记一个拼音后端");
+        assert_eq!(config.backend[0].id, id);
+        assert_eq!(
+            config.backend[0].address,
+            BackendAddress::Unix(PathBuf::from(format!("/run/pinshuo/{id}.sock")))
+        );
+    }
+}

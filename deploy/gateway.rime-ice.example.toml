@@ -1,0 +1,11 @@
+# 拼说mini Gateway 配置:接 雾凇(rime-ice)。
+#
+# mini 一次只接一个拼音后端。要换后端,换这个文件(PINSHUO_GATEWAY_CONFIG)并起对应的服务,
+# 见 deploy/README.md 的"换后端"。完整的配置项和注释在 gateway.example.toml,这里只写必填项,调节项用默认值。
+
+[gateway]
+listen = "unix:/run/pinshuo/gateway.sock"
+
+[[backend]]
+id = "rime-ice"
+address = "unix:/run/pinshuo/rime-ice.sock"
