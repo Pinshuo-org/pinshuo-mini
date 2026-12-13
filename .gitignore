@@ -5,3 +5,9 @@ runtime/
 .env
 credentials.env
 packaging/dist/
+
+# 青简后端(backends/qingjian)的源码检出和构建产物。
+/backends/qingjian-src/
+/backends/qingjian/target/
+# libime 后端(backends/libime)的构建产物。
+/backends/libime/target/
