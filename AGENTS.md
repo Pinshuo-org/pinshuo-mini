@@ -58,7 +58,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 - 后端镜像默认会下载约 400 MB 的万象数据。只想验证代码、不要数据时加 `--build-arg WANXIANG_DATA=none`(compose 的本地构建默认就是这样)。
 - GHCR 的包第一次推送后是私有的,要在组织设置里手动改成公开(见 `docs/development.md`)。青简、libime 两个后端镜像也在 `release.yml` 的 `images` 任务里发布,是新包,第一次发布后同样要公开。青简镜像按 GPL-3.0-or-later 分发:改 `backends/qingjian/Containerfile` 时保留镜像里的 `LICENSE` 和 `SOURCE`,`SOURCE` 要写对 `QINGJIAN_REF`。
 - `target/`、`frontends/tsf/target/`、`frontends/tsf/dist/`、`packaging/dist/` 是构建产物,已被忽略,不要提交。
-- `frontends/tsf` 的容器测试会 `cargo fetch`(读写挂载,可能更新 `Cargo.lock`)。提交前检查 `Cargo.lock` 的差异。
+- `frontends/tsf/tests/run-in-container.sh lock` 会联网 `cargo fetch`(读写挂载,可能更新 `Cargo.lock`);其他模式只读挂载,用 `--locked`。提交前检查 `Cargo.lock` 的差异。
 - 中转库(Gitea)不跑 CI。工作流都带 `github.server_url == 'https://github.com'` 判断。
 - 推送 `main` 之后,`sync-main` 会快进同步到 GitHub。不要给本仓库加推送镜像,也不要强推。
 - TSF 桌面测试要求用户的语言列表里有 zh-CN。没有的话 DLL 不加载,测试会假失败。
