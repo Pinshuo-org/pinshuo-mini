@@ -55,7 +55,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_KIT_REF: 0c237c5ca711598fb91bb0142008e40a55073d58
+  RELEASE_KIT_REF: dc556c4a75e1b855a97fdcbc60fe797a466c2fee
 
 # Runs for the same tag queue up so they do not overwrite each other's assets.
 concurrency:
