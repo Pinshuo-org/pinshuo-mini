@@ -1,13 +1,13 @@
-/* 拼说mini 的 fcitx5 前端核心(libpinshuo_mini_fcitx5_core.so,Rust cdylib)的 C ABI。手写,与 src/lib.rs 里的 #[no_mangle] 一一对应。
+/* C ABI of the Pinshuo mini fcitx5 frontend core (libpinshuo_mini_fcitx5_core.so, Rust cdylib). Hand-written, one-to-one with the #[no_mangle] functions in src/lib.rs.
  *
- * 分工:这个库管全部逻辑(Gateway 地址和连接、拼音状态机、修饰键判断、线程和超时);C++ 壳(../src)只把 fcitx5 的对象翻成
- * 下面的调用和回调:按键进来、预编辑和候选窗画出去、上屏、定时器、回到主线程。
+ * Division of labor: this library handles all the logic (Gateway address and connection, pinyin state machine, modifier checks, threads and timeouts); the C++ shell (../src) only turns fcitx5 objects into
+ * the calls and callbacks below: keys come in; the preedit and candidate window are drawn out; commit, timers and return to the main thread.
  *
- * 线程:除 PinshuoHost.poster_post 和 poster_free 外,所有调用和回调都在 fcitx5 的主线程上。
- * panic 不会越过 ABI:每个入口都用 catch_unwind 兜住,出错时返回 0 / NULL 并往 stderr 写一行(只有函数名)。
+ * Threads: apart from PinshuoHost.poster_post and poster_free, all calls and callbacks run on fcitx5's main thread.
+ * Panics do not cross the ABI: every entry point is wrapped in catch_unwind; on error it returns 0 / NULL and writes one line to stderr (function name only).
  *
- * 字符串都是 NUL 结尾的 UTF-8,只在调用期间有效(接收方要保留就自己复制)。
- * 日志、报错里没有拼音、预编辑、候选和上屏文字。
+ * Strings are NUL-terminated UTF-8, valid only for the duration of the call (the receiver copies them if it needs to keep them).
+ * Logs and errors contain no pinyin, preedit, candidate or commit text.
  */
 #ifndef PINSHUO_MINI_FCITX5_H
 #define PINSHUO_MINI_FCITX5_H
@@ -19,70 +19,70 @@
 extern "C" {
 #endif
 
-typedef struct PinshuoMini PinshuoMini; /* 一个插件:到 Gateway 的连接加壳的回调表 */
-typedef struct PinshuoIc PinshuoIc;     /* 一个输入上下文里的拼音 */
-typedef struct PinshuoTask PinshuoTask; /* 要在主线程上运行的任务:壳拿到后恰好调一次 pinshuo_task_free;运行(pinshuo_task_run)可有可无,最多一次 */
+typedef struct PinshuoMini PinshuoMini; /* A plugin: the connection to the Gateway plus the shell's callback table */
+typedef struct PinshuoIc PinshuoIc;     /* The pinyin for one input context */
+typedef struct PinshuoTask PinshuoTask; /* A task to run on the main thread: the shell calls pinshuo_task_free exactly once after it gets the task; running it (pinshuo_task_run) is optional, at most once */
 
-/* 要画的预编辑和候选窗。show 为 0 时清空(其余字段忽略);用户看到的预编辑带下划线。 */
+/* The preedit and candidate window to draw. When show is 0 it is cleared (other fields ignored); the preedit the user sees is underlined. */
 typedef struct PinshuoView {
     int show;
     const char *preedit;
-    int cursor; /* 预编辑里的字节偏移;-1 表示不设置光标 */
+    int cursor; /* Byte offset in the preedit; -1 means no cursor is set */
     uint32_t n_candidates;
-    const char *const *candidates; /* 当前页,n_candidates 项 */
-    int highlight;                 /* 高亮行,已限制在 [0, n_candidates) 内 */
-    int n_labels;                  /* 选择键标签 1..n_labels */
+    const char *const *candidates; /* Current page, n_candidates entries */
+    int highlight;                 /* Highlighted row, clamped to [0, n_candidates) */
+    int n_labels;                  /* Selection key labels 1..n_labels */
 } PinshuoView;
 
-/* 壳实现的回调。ic 是壳在创建上下文时给的 ic_user(壳里的每输入上下文对象)。 */
+/* Callbacks implemented by the shell. ic is the ic_user the shell gave when it created the context (the shell's per-input-context object). */
 typedef struct PinshuoHost {
     void (*render)(void *ic, const PinshuoView *view);
     void (*commit)(void *ic, const char *text);
-    /* 一次性定时器:delay_us 微秒后在主线程运行 task(壳拿到 task 的所有权,见 PinshuoTask)。返回句柄;核心用 cancel_timer 销毁(触发过也要)。
-     * 精度必须是 1 微秒:fcitx5 的 addTimeEvent 精度参数给 0 时,80 毫秒的定时器实测在约 200 毫秒才触发。 */
+    /* One-shot timer: runs task on the main thread after delay_us microseconds (the shell takes ownership of task, see PinshuoTask). Returns a handle; the core destroys it with cancel_timer (also after it has fired).
+     * Precision must be 1 microsecond: with a precision argument of 0 to fcitx5's addTimeEvent, an 80 ms timer was measured to fire only after about 200 ms. */
     void *(*start_timer)(void *ic, uint64_t delay_us, PinshuoTask *task);
     void (*cancel_timer)(void *timer);
-    /* 主线程上创建一个"回到这个输入上下文的主线程"的投递器(持有输入上下文的弱引用)。 */
+    /* Created on the main thread: a poster that "returns to the main thread for this input context" (holds a weak reference to the input context). */
     void *(*poster_new)(void *ic);
-    /* 任意线程:把 task 交到主线程。输入上下文已销毁或调度器已拆除时壳不运行、只释放 task。 */
+    /* Any thread: hands task to the main thread. If the input context has been destroyed or the scheduler torn down, the shell does not run it and only releases task. */
     void (*poster_post)(void *poster, PinshuoTask *task);
     void (*poster_free)(void *poster);
-    /* level:0 信息,1 警告,2 错误。内容只有方法名、状态码、错误码,没有拼音、候选和上屏文字。 */
+    /* level: 0 info, 1 warning, 2 error. The content has only method names, status codes and error codes; no pinyin, candidate or commit text. */
     void (*log)(int level, const char *msg);
 } PinshuoHost;
 
-/* ---- 插件 ---------------------------------------------------------------------------------------------------- */
+/* ---- Plugin ---------------------------------------------------------------------------------------------------- */
 
-/* 解析 Gateway 地址(环境变量 PINSHUO_MINI_GATEWAY,再配置文件 $XDG_CONFIG_HOME/pinshuo-mini/frontend.toml,再
- * unix:$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock),建立(惰性的)连接,登记壳的回调表(内容被复制)。
- * 地址缺失或无效时返回 NULL,原因写进 err(NUL 结尾,截断);不用别的地址凑合。Gateway 没起来不影响返回。 */
+/* Parses the Gateway address (environment variable PINSHUO_MINI_GATEWAY, then config file $XDG_CONFIG_HOME/pinshuo-mini/frontend.toml, then
+ * unix:$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock), sets up the (lazy) connection and registers the shell's callback table (its contents are copied).
+ * If the address is missing or invalid, returns NULL and writes the reason into err (NUL-terminated, truncated); it does not fall back to another address. A Gateway that is not running does not affect the return. */
 PinshuoMini *pinshuo_mini_new(const PinshuoHost *host, char *err, size_t err_len);
-/* 向 Gateway 查一次能力(受调用截止时间限制),结果写进 out:成功返回 1("pinyin=available" 或 "pinyin=unavailable ..."),
- * 失败返回 0(一句说明)。 */
+/* Queries the Gateway's capabilities once (bounded by the call deadline) and writes the result into out: returns 1 on success ("pinyin=available" or "pinyin=unavailable ..."),
+ * returns 0 on failure (with a one-line explanation). */
 int pinshuo_mini_capabilities(PinshuoMini *mini, char *out, size_t out_len);
-/* 关闭:之后核心不再调用壳的任何回调(包括 poster_post 和 poster_free),并等正在进行的投递全部返回。
- * 壳必须在拆除调度器和卸载壳库之前调用,且这之前要先销毁所有输入上下文里的 PinshuoIc。 */
+/* Close: afterwards the core calls none of the shell's callbacks (including poster_post and poster_free), and waits for all deliveries in progress to return.
+ * The shell must call this before tearing down the scheduler and unloading the shell library, and must destroy every PinshuoIc in all input contexts before that. */
 void pinshuo_mini_close(PinshuoMini *mini);
 void pinshuo_mini_free(PinshuoMini *mini);
 
-/* ---- 拼音 ---------------------------------------------------------------------------------------------------- */
+/* ---- Pinyin ---------------------------------------------------------------------------------------------------- */
 
-/* ic_user:回调的第一个参数。 */
+/* ic_user: the first argument of the callbacks. */
 PinshuoIc *pinshuo_ic_new(PinshuoMini *mini, void *ic_user);
-/* 销毁:组合还在就先 PinyinReset,再关闭会话。 */
+/* Destroy: if a composition is still open, PinyinReset first, then close the session. */
 void pinshuo_ic_free(PinshuoIc *ic);
-/* 一个按键。sym 是键符号,raw_states 是原始修饰键位(与 fcitx5 的 KeyState 相同:Shift 1、Ctrl 4、Alt 8、Super 64 等;
- * 带 Shift、Ctrl、Alt、Super、Hyper、Meta 的键交还应用,CapsLock 和 NumLock 不算)。
- * 返回 1:键已处理(壳要 filterAndAccept);0:交还应用。抬起事件返回 0。 */
+/* One key press. sym is the key symbol; raw_states is the raw modifier bits (same as fcitx5's KeyState: Shift 1, Ctrl 4, Alt 8, Super 64, and so on;
+ * keys with Shift, Ctrl, Alt, Super, Hyper or Meta go back to the application; CapsLock and NumLock do not count).
+ * Returns 1: the key was handled (the shell calls filterAndAccept); 0: returned to the application. A release event returns 0. */
 int pinshuo_ic_key(PinshuoIc *ic, uint32_t sym, uint32_t raw_states, int is_release);
-/* 鼠标点中候选窗的第 row 行(页内下标)。 */
+/* Mouse click on row `row` of the candidate window (index within the page). */
 void pinshuo_ic_pick(PinshuoIc *ic, int row);
-/* 应用重置了输入框:组合中就 PinyinReset 并清空,会话保留。 */
+/* The application reset the input box: if composing, PinyinReset and clear; the session is kept. */
 void pinshuo_ic_reset(PinshuoIc *ic);
-/* 焦点离开或不再是当前输入法:组合中先 PinyinReset,再 CloseSession,清空预编辑和候选。下一次输入时重新打开会话。 */
+/* Focus left, or this is no longer the current input method: while composing, PinyinReset first, then CloseSession, clearing the preedit and candidates. The session is reopened on the next input. */
 void pinshuo_ic_release(PinshuoIc *ic);
 
-/* ---- 任务 ---------------------------------------------------------------------------------------------------- */
+/* ---- Task ---------------------------------------------------------------------------------------------------- */
 
 void pinshuo_task_run(PinshuoTask *task);
 void pinshuo_task_free(PinshuoTask *task);

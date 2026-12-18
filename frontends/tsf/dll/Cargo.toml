@@ -1,6 +1,6 @@
 [package]
 name = "pinshuo-mini-tsf-dll"
-description = "拼说mini 的 TSF 文本服务 DLL(薄,只依赖系统库),经命名管道连代理进程。"
+description = "The TSF text service DLL of Pinshuo mini (thin, depends only on system libraries), connects to the proxy process over a named pipe."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ name = "pinshuo_mini_tsf"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(windows)'.dependencies]
-# DLL 的 Windows 模块才用到线协议;Linux 上只编译纯逻辑(keys、text),不需要它。
+# Only the Windows modules of the DLL use the wire protocol; on Linux only the pure logic (keys, text) is compiled, and it does not need it.
 pinshuo-mini-tsf-ipc = { path = "../ipc" }
 windows-core = "0.101"
 windows = { version = "0.101", features = [

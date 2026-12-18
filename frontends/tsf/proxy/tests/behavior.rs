@@ -1,5 +1,5 @@
-//! 代理的行为测试:真的 `Server` 加真的 tonic 假 Gateway,线协议客户端扮演 DLL。传输是回环 TCP(命名管道的部分见 `winpipe.rs`)。
-//! 每个测试对应 README 里"测试"一节列的一条场景。
+//! Proxy behavior tests: a real `Server` plus a fake Gateway on real tonic, with a wire-protocol client playing the DLL. Transport is loopback TCP (for the named pipe part see `winpipe.rs`).
+//! Each test matches one scenario listed in the README's "Build and test" section.
 
 mod common;
 
@@ -25,11 +25,11 @@ fn typing_shows_preedit_and_the_first_page_and_a_digit_commits() {
     assert!(eaten);
     assert_eq!(last_render(&effects), render("ni", 0, &NI_PAGE_1));
 
-    // 数字 1:先上屏,后清空预编辑和候选。
+    // Digit 1: commit first, then clear preedit and candidates.
     let (effects, eaten) = c.key(digit(1));
     assert!(eaten);
     assert_eq!(effects, vec![FromProxy::Commit("你".into()), FromProxy::Render(RenderState::default())]);
-    assert_eq!(h.gateway.session_count(), 1, "一条连接一个 Gateway 会话");
+    assert_eq!(h.gateway.session_count(), 1, "one Gateway session per connection");
 }
 
 #[test]
@@ -59,13 +59,13 @@ fn page_down_shows_the_next_page_and_a_digit_picks_from_it() {
 fn a_digit_beyond_the_page_is_swallowed_without_a_request() {
     let h = Harness::start();
     let mut c = h.connect();
-    c.type_keys(&[K_H, K_A, K_O]); // 只有 5 个候选,第 9 个不存在
+    c.type_keys(&[K_H, K_A, K_O]); // only 5 candidates; there is no 9th
     let before = h.gateway.calls("PinyinSelect");
     let (effects, eaten) = c.key(digit(9));
-    assert!(eaten, "数字被吞掉");
-    assert!(effects.is_empty(), "没有任何效果:{effects:?}");
-    assert_eq!(h.gateway.calls("PinyinSelect"), before, "不发请求");
-    // 组合不变:空格仍然上屏第一个候选
+    assert!(eaten, "the digit is swallowed");
+    assert!(effects.is_empty(), "no effects at all: {effects:?}");
+    assert_eq!(h.gateway.calls("PinyinSelect"), before, "no request is sent");
+    // composition unchanged: space still commits the first candidate
     let (effects, _) = c.key(K_SPACE);
     assert_eq!(commits(&effects), vec!["好"]);
 }
@@ -89,7 +89,7 @@ fn mouse_pick_commits_the_row() {
     let (effects, eaten) = c.request(&ToProxy::PickRow(2));
     assert!(eaten);
     assert_eq!(commits(&effects), vec!["妮"]);
-    // 超出当前页的行什么也不做
+    // a row beyond the current page does nothing
     c.type_keys(&[K_N, K_I]);
     let (effects, _) = c.request(&ToProxy::PickRow(7));
     assert!(commits(&effects).is_empty());
@@ -99,7 +99,7 @@ fn mouse_pick_commits_the_row() {
 fn releases_and_modifier_chords_are_handed_back_without_a_request() {
     let h = Harness::start();
     let mut c = h.connect();
-    c.type_keys(&[K_N]); // 有组合时也一样
+    c.type_keys(&[K_N]); // same while composing
     let before = h.gateway.calls("PinyinKey");
     for mods in [MOD_CTRL, MOD_ALT, MOD_SUPER, MOD_SHIFT, MOD_SHIFT | MOD_CTRL] {
         let (effects, eaten) = c.request(&ToProxy::Key { keysym: K_I, mods, release: false, probe: false });
@@ -107,8 +107,8 @@ fn releases_and_modifier_chords_are_handed_back_without_a_request() {
         assert!(effects.is_empty());
     }
     let (_, eaten) = c.request(&ToProxy::Key { keysym: K_I, mods: 0, release: true, probe: false });
-    assert!(!eaten, "抬起事件交还应用");
-    assert_eq!(h.gateway.calls("PinyinKey"), before, "这些键都不发给 Gateway");
+    assert!(!eaten, "key-up events go back to the application");
+    assert_eq!(h.gateway.calls("PinyinKey"), before, "none of these keys are sent to the Gateway");
 }
 
 #[test]
@@ -121,30 +121,30 @@ fn without_a_composition_only_letters_start_one() {
         assert!(effects.is_empty());
     }
     assert_eq!(h.gateway.calls("PinyinKey"), 0);
-    assert_eq!(h.gateway.calls("OpenSession"), 0, "没有开始组合就不开会话");
+    assert_eq!(h.gateway.calls("OpenSession"), 0, "no session is opened before composition starts");
 }
 
 #[test]
 fn a_probe_answers_without_changing_anything() {
     let h = Harness::start();
     let mut c = h.connect();
-    // 没有组合:只有字母会被吃掉
+    // not composing: only letters are eaten
     assert!(c.probe(K_N, 0));
     assert!(!c.probe(K_SPACE, 0));
     assert!(!c.probe(digit(1), 0));
-    // 带修饰键、抬起都不会
+    // not with modifiers, and not on key-up
     for mods in [MOD_CTRL, MOD_ALT, MOD_SUPER, MOD_SHIFT] {
         assert!(!c.probe(K_N, mods));
     }
-    assert_eq!(h.gateway.calls("PinyinKey"), 0, "探测不碰 Gateway");
+    assert_eq!(h.gateway.calls("PinyinKey"), 0, "probing does not touch the Gateway");
     assert_eq!(h.gateway.calls("OpenSession"), 0);
-    // 组合中:有虚拟键的键都算吃掉;没有虚拟键的不算
+    // composing: any key with a virtual key counts as eaten; keys without one do not
     c.type_keys(&[K_N, K_I]);
     assert!(c.probe(K_SPACE, 0));
     assert!(c.probe(digit(1), 0));
     assert!(c.probe(K_PAGE_DOWN, 0));
     assert!(!c.probe(K_F1, 0));
-    // 探测之后状态没变:空格仍然上屏第一个候选
+    // state is unchanged after probing: space still commits the first candidate
     let (effects, _) = c.key(K_SPACE);
     assert_eq!(commits(&effects), vec!["你"]);
 }
@@ -156,11 +156,11 @@ fn focus_out_resets_then_closes_the_session_and_typing_starts_a_new_one() {
     c.type_keys(&[K_N, K_I]);
     let (effects, eaten) = c.request(&ToProxy::Focus { focus_in: false });
     assert!(!eaten);
-    assert_eq!(last_render(&effects), RenderState::default(), "焦点离开丢弃预编辑");
+    assert_eq!(last_render(&effects), RenderState::default(), "focus out discards the preedit");
     assert_eq!(h.gateway.calls("PinyinReset"), 1);
     assert_eq!(h.gateway.calls("CloseSession"), 1);
     assert_eq!(h.gateway.session_count(), 0);
-    // 焦点进来什么也不做;再输入就重新开会话
+    // focus in does nothing; typing again opens a new session
     let (_, eaten) = c.request(&ToProxy::Focus { focus_in: true });
     assert!(!eaten);
     c.type_keys(&[K_N, K_I]);
@@ -177,9 +177,9 @@ fn an_application_reset_clears_the_composition_but_keeps_the_session() {
     let (effects, _) = c.request(&ToProxy::Reset);
     assert_eq!(last_render(&effects), RenderState::default());
     assert_eq!(h.gateway.calls("PinyinReset"), 1);
-    assert_eq!(h.gateway.session_count(), 1, "会话保留");
+    assert_eq!(h.gateway.session_count(), 1, "the session is kept");
     assert_eq!(h.gateway.calls("OpenSession"), 1);
-    // 没有组合时重置不发请求
+    // reset without a composition sends no request
     c.request(&ToProxy::Reset);
     assert_eq!(h.gateway.calls("PinyinReset"), 1);
 }
@@ -191,9 +191,9 @@ fn a_dropped_connection_resets_and_closes_its_session() {
         let mut c = h.connect();
         c.type_keys(&[K_N, K_I]);
         assert_eq!(h.gateway.session_count(), 1);
-    } // 连接断开,没有 Bye
-    assert!(wait_for(5, || h.gateway.session_count() == 0), "断开后会话被关闭");
-    assert_eq!(h.gateway.calls("PinyinReset"), 1, "组合中断开:先 Reset");
+    } // connection dropped without Bye
+    assert!(wait_for(5, || h.gateway.session_count() == 0), "the session is closed after disconnect");
+    assert_eq!(h.gateway.calls("PinyinReset"), 1, "disconnect while composing: Reset first");
     assert_eq!(h.gateway.calls("CloseSession"), 1);
 }
 
@@ -203,7 +203,7 @@ fn bye_closes_the_connection_and_the_session() {
     let mut c = h.connect();
     c.type_keys(&[K_N]);
     c.send(&ToProxy::Bye);
-    assert!(c.try_recv().is_none(), "代理关掉连接");
+    assert!(c.try_recv().is_none(), "the proxy closes the connection");
     assert!(wait_for(5, || h.gateway.session_count() == 0));
 }
 
@@ -228,9 +228,9 @@ fn the_gateway_going_away_drops_the_composition_and_hands_the_key_back_then_it_r
     c.type_keys(&[K_N, K_I]);
     h.gateway.stop();
     let (effects, eaten) = c.key(K_SPACE);
-    assert!(!eaten, "传输失败:按键交还应用");
-    assert_eq!(last_render(&effects), RenderState::default(), "丢弃本地组合");
-    // Gateway 回来(全新的,会话都没了):第一个字母重新开始组合
+    assert!(!eaten, "transport failure: the key goes back to the application");
+    assert_eq!(last_render(&effects), RenderState::default(), "the local composition is discarded");
+    // the Gateway comes back (fresh, all sessions gone): the first letter starts a new composition
     h.gateway.restart();
     assert!(wait_for(10, || {
         let (_, eaten) = c.key(K_N);
@@ -251,7 +251,7 @@ fn an_unavailable_pinyin_capability_hands_keys_back() {
     assert_eq!(last_render(&effects), RenderState::default());
     h.gateway.set_pinyin_unavailable(false);
     let (effects, eaten) = c.key(K_N);
-    assert!(eaten, "恢复后可以继续输入");
+    assert!(eaten, "input continues after recovery");
     assert_eq!(last_render(&effects).preedit, "n");
 }
 
@@ -263,7 +263,7 @@ fn a_composition_lost_on_the_gateway_is_replaced_by_the_new_result() {
     h.gateway.lose_compositions();
     let (effects, eaten) = c.key(K_H);
     assert!(eaten);
-    assert_eq!(last_render(&effects).preedit, "h", "旧的 ni 丢了,只剩新输入的字母");
+    assert_eq!(last_render(&effects).preedit, "h", "the old ni is gone; only the newly typed letter remains");
 }
 
 #[test]
@@ -272,26 +272,26 @@ fn protocol_errors_close_only_that_connection() {
     let mut good = h.connect();
     good.type_keys(&[K_N]);
 
-    // 版本不对
+    // wrong version
     let mut bad = Client::open(h.proxy);
     bad.send(&ToProxy::Hello { version: PROTOCOL_VERSION + 1, instance: 1, pid: 1 });
     assert!(bad.try_recv().is_none());
-    // 未知消息类型
+    // unknown message type
     let mut bad = Client::open(h.proxy);
     bad.send_raw(&[1, 0, 0, 0, 0x7f]);
     assert!(bad.try_recv().is_none());
-    // 方向不对:代理消息从 DLL 一侧发来
+    // wrong direction: a proxy message sent from the DLL side
     let mut bad = h.connect();
-    bad.send(&ToProxy::Bye); // 先确认这条连接是好的,再用裸字节发 KeyReply
+    bad.send(&ToProxy::Bye); // first confirm this connection works, then send KeyReply as raw bytes
     let mut bad = h.connect();
     bad.send_raw(&FromProxy::KeyReply { eaten: true }.encode());
     assert!(bad.try_recv().is_none());
-    // 超长的帧长度
+    // oversized frame length
     let mut bad = Client::open(h.proxy);
     bad.send_raw(&[0xff, 0xff, 0xff, 0x7f, 1]);
     assert!(bad.try_recv().is_none());
 
-    // 另一条连接不受影响
+    // the other connection is unaffected
     let (effects, eaten) = good.key(K_I);
     assert!(eaten);
     assert_eq!(last_render(&effects).preedit, "ni");

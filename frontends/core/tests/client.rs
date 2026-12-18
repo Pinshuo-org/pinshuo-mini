@@ -1,4 +1,4 @@
-//! `Client` 的直接调用测试:业务错误码、快照校验、协议版本、能力快照、连接地址。对着进程内的假 Gateway 跑。
+//! Direct-call tests of `Client`: business error codes, snapshot checks, protocol version, capability snapshot, connection address. Runs against the in-process fake Gateway.
 
 mod common;
 
@@ -21,14 +21,14 @@ fn a_stale_snapshot_on_select_is_refused_as_stale_candidates() {
     let typed = client.pinyin_key(&id, 0x49).unwrap(); // I
     assert_eq!(typed.preedit, "ni");
     let snapshot = typed.page.as_ref().expect("candidates").snapshot;
-    assert_eq!(snapshot, 2, "两个字母,快照号从 0 增到 2");
+    assert_eq!(snapshot, 2, "two letters, the snapshot number goes from 0 up to 2");
 
     let failure = client.pinyin_select(&id, 0, snapshot + 7).unwrap_err();
     assert_eq!(failure.kind, FailureKind::Refused);
     assert_eq!(failure.code, ErrorCode::StaleCandidates);
     assert_eq!(failure.detail, "PinyinSelect refused with ClientError code 8");
 
-    // 快照为 0 表示不校验,照常选中。
+    // Snapshot 0 means no check; the pick still succeeds.
     let chosen = client.pinyin_select(&id, 0, 0).unwrap();
     assert_eq!(chosen.commit_text, "你");
 }
@@ -41,7 +41,7 @@ fn a_candidate_index_past_the_page_is_refused_as_invalid_candidate() {
     let id = client.open_session().unwrap();
     client.pinyin_key(&id, 0x48).unwrap(); // H
     client.pinyin_key(&id, 0x41).unwrap(); // A
-    client.pinyin_key(&id, 0x4F).unwrap(); // O: "hao" 只有 5 个候选
+    client.pinyin_key(&id, 0x4F).unwrap(); // O: "hao" has only 5 candidates
 
     let failure = client.pinyin_select(&id, 5, 0).unwrap_err();
     assert_eq!(failure.code, ErrorCode::InvalidCandidate);
@@ -58,15 +58,15 @@ fn paging_reports_the_new_current_page_and_stops_at_the_ends() {
     client.pinyin_key(&id, 0x49).unwrap();
 
     let first = client.pinyin_page(&id, PageDirection::Previous).unwrap();
-    assert_eq!(first.page_index, 0, "第 1 页再往前翻还是第 1 页");
+    assert_eq!(first.page_index, 0, "paging back from page 1 stays on page 1");
     let second = client.pinyin_page(&id, PageDirection::Next).unwrap();
     assert_eq!(second.page_index, 1);
     assert_eq!(second.texts, vec!["拟", "腻", "逆", "匿", "溺"]);
     let third = client.pinyin_page(&id, PageDirection::Next).unwrap();
     assert_eq!(third.page_index, 2);
-    assert_eq!(third.texts, vec!["昵", "呢"], "第 3 页是第 11 和第 12 个候选");
+    assert_eq!(third.texts, vec!["昵", "呢"], "page 3 holds candidates 11 and 12");
     let past_end = client.pinyin_page(&id, PageDirection::Next).unwrap();
-    assert_eq!(past_end.page_index, 2, "最后一页再往后还是最后一页");
+    assert_eq!(past_end.page_index, 2, "paging past the last page stays on the last page");
     assert_eq!(past_end.page_count, 3);
     assert_eq!(past_end.total, 12);
 }
@@ -84,7 +84,7 @@ fn calls_on_a_closed_or_unknown_session_are_refused_as_unknown_session() {
     assert_eq!(failure.detail, "PinyinKey refused with ClientError code 2");
 
     let failure = client.close_session(&id).unwrap_err();
-    assert_eq!(failure.code, ErrorCode::UnknownSession, "关闭两次");
+    assert_eq!(failure.code, ErrorCode::UnknownSession, "closed twice");
     assert!(client.pinyin_reset("never-opened").unwrap_err().is_unknown_session());
     assert!(client.pinyin_page("never-opened", PageDirection::Next).unwrap_err().is_unknown_session());
 }
@@ -97,7 +97,7 @@ fn a_gateway_speaking_another_protocol_version_is_refused_at_open() {
     let client = client_for(&gw.address, "test");
 
     let failure = client.open_session().unwrap_err();
-    assert_eq!(failure.kind, FailureKind::Transport, "协议不兼容不是 Gateway 的业务拒绝");
+    assert_eq!(failure.kind, FailureKind::Transport, "a protocol mismatch is not a business refusal from the Gateway");
     assert_eq!(
         failure.detail,
         "OpenSession: Gateway speaks client protocol 2, this frontend speaks 1"

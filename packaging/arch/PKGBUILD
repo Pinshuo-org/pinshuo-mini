@@ -1,7 +1,7 @@
 # Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
-# 拼说mini 的 fcitx5 前端,发布版(AUR 包 pinshuo-mini-fcitx5)。
-# 跟 main 走的版本见 PKGBUILD-git(AUR 包 pinshuo-mini-fcitx5-git)。
-# 发布时:pkgver 改成新标签的版本、pkgrel 归 1、运行 updpkgsums、再 makepkg --printsrcinfo > .SRCINFO。
+# Pinshuo mini fcitx5 frontend, release version (AUR package pinshuo-mini-fcitx5).
+# The version that follows main is in PKGBUILD-git (AUR package pinshuo-mini-fcitx5-git).
+# At release: set pkgver to the new tag's version, set pkgrel to 1, run updpkgsums, then makepkg --printsrcinfo > .SRCINFO.
 pkgname=pinshuo-mini-fcitx5
 pkgver=0.1.0
 pkgrel=1
@@ -16,14 +16,14 @@ sha256sums=('SKIP')
 
 prepare() {
   cd "pinshuo-mini-$pkgver"
-  # 依赖由 Cargo.lock 决定;只在这一步联网,build 里离线。
+  # Dependencies are determined by Cargo.lock; only this step uses the network, build runs offline.
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
   cd "pinshuo-mini-$pkgver"
   export CARGO_NET_OFFLINE=true
-  # cargo 步骤在 CMake 里(--locked);不带测试程序和测试钩子。
+  # The cargo step is in CMake (--locked); test programs and test hooks are not included.
   cmake -S frontends/fcitx5 -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \

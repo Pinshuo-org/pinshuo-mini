@@ -1,6 +1,6 @@
 # Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
-# 拼说mini 的 fcitx5 前端,跟 main 走(AUR 包 pinshuo-mini-fcitx5-git)。
-# 上传到 AUR 时把这个文件改名为 PKGBUILD。
+# Pinshuo mini fcitx5 frontend, follows main (AUR package pinshuo-mini-fcitx5-git).
+# When uploading to AUR, rename this file to PKGBUILD.
 pkgname=pinshuo-mini-fcitx5-git
 pkgver=0.1.0.r0.g0000000
 pkgrel=1
@@ -17,7 +17,7 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd pinshuo-mini
-  # 最近的标签 vX.Y.Z 加上之后的提交数和哈希;还没有标签时用 0.1.0 加总提交数。
+  # The nearest tag vX.Y.Z plus the number of commits since and the hash; when there is no tag yet, 0.1.0 plus the total commit count.
   if tag=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null); then
     git describe --tags --match 'v[0-9]*' --long | sed -E 's/^v//; s/-([0-9]+)-g/.r\1.g/'
   else

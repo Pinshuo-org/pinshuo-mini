@@ -1,22 +1,22 @@
-//! 命令行参数(clap)和参数检查。参数检查不需要连接 Gateway:无效的拼音在发请求之前就报错。
+//! Command-line arguments (clap) and argument checks. Argument checks do not need a Gateway connection: invalid pinyin is reported before any request is sent.
 
 use clap::{Parser, Subcommand};
 
 use crate::error::CliError;
 use crate::keys;
 
-/// 环境变量名:没有写 `--address` 时用它作为 Gateway 地址。与前端用的变量名一致。
+/// Environment variable name: used as the Gateway address when `--address` is not given. Same name the frontends use.
 pub const ADDRESS_ENV: &str = "PINSHUO_GATEWAY_ADDR";
 
 #[derive(Debug, Parser)]
 #[command(
     name = "pinshuo-cli",
     version,
-    about = "拼说mini 命令行客户端:只用于测试和冒烟,不是产品前端。输出是 键=值 行,适合脚本断言。",
-    after_help = "退出码:0 成功;1 连接或请求失败;2 参数无效(未发请求);3 拼音能力不可用。"
+    about = "Pinshuo mini command-line client: for testing and smoke checks only, not a product frontend. Output is key=value lines, suitable for script assertions.",
+    after_help = "Exit codes: 0 success; 1 connection or request failed; 2 invalid arguments (no request sent); 3 pinyin capability unavailable."
 )]
 pub struct Cli {
-    /// Gateway 地址:unix:/绝对路径,或 tcp:127.0.0.1:端口。不写时读环境变量 PINSHUO_GATEWAY_ADDR
+    /// Gateway address: unix:/absolute/path, or tcp:127.0.0.1:port. When omitted, the PINSHUO_GATEWAY_ADDR environment variable is read.
     #[arg(long, value_name = "ADDR", global = true)]
     pub address: Option<String>,
 
@@ -26,41 +26,41 @@ pub struct Cli {
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Command {
-    /// 查询能力和后端状态。拼音不可用时退出码为 3
+    /// Query capability and backend status. Exit code is 3 when pinyin is unavailable.
     Status,
 
-    /// 开一个会话,逐键输入拼音,每步打印预编辑和候选页,然后关闭会话
+    /// Open a session, type pinyin key by key, print the preedit and candidate page at each step, then close the session.
     Type {
-        /// 拼音字母串,例如 ni
+        /// Pinyin letters, for example ni
         pinyin: String,
     },
 
-    /// 输入拼音后选词上屏。index 是页内下标,从 0 开始
+    /// Type pinyin, then pick a candidate to commit. index is the index on the page, starting from 0.
     Pick {
-        /// 拼音字母串,例如 ni
+        /// Pinyin letters, for example ni
         pinyin: String,
-        /// 页内下标,从 0 开始
+        /// Index on the page, starting from 0
         #[arg(long, default_value_t = 0)]
         index: u32,
     },
 
-    /// 一次完整输入:输入 → 翻到下一页 → 选词 → 重置。加 --interactive 时从标准输入逐行读命令
+    /// One full input: type → page to the next page → pick → reset. With --interactive, commands are read line by line from standard input.
     Session {
-        /// 拼音字母串(脚本化模式)
+        /// Pinyin letters (scripted mode)
         pinyin: Option<String>,
 
-        /// 翻页后页内的下标,从 0 开始(脚本化模式)
+        /// Index on the page after paging, starting from 0 (scripted mode)
         #[arg(long, default_value_t = 0)]
         index: u32,
 
-        /// 交互式:从标准输入逐行读取 type/next/prev/pick/reset/quit
+        /// Interactive: read type/next/prev/pick/reset/quit line by line from standard input
         #[arg(long)]
         interactive: bool,
     },
 }
 
 impl Command {
-    /// 发请求之前检查参数。无效时返回 [`CliError::Usage`],错误信息不回显拼音内容。
+    /// Check arguments before sending any request. Returns [`CliError::Usage`] when invalid; the error message does not echo the pinyin.
     pub fn validate(&self) -> Result<(), CliError> {
         match self {
             Command::Status => Ok(()),
@@ -71,10 +71,10 @@ impl Command {
                 ..
             } => match (pinyin, interactive) {
                 (Some(_), true) => Err(CliError::Usage(
-                    "--interactive 不接受拼音串,拼音用 type 命令输入".to_string(),
+                    "--interactive does not accept a pinyin string; type pinyin with the type command".to_string(),
                 )),
                 (None, false) => Err(CliError::Usage(
-                    "需要拼音串,或加 --interactive 从标准输入读取命令".to_string(),
+                    "a pinyin string is required, or add --interactive to read commands from standard input".to_string(),
                 )),
                 (Some(pinyin), false) => validate_pinyin(pinyin),
                 (None, true) => Ok(()),
@@ -123,6 +123,6 @@ mod tests {
         .validate()
         .unwrap_err();
         assert_eq!(err.exit_code(), 2);
-        assert_eq!(err.message(), "第 3 个字符不是 a 到 z 的字母");
+        assert_eq!(err.message(), "character 3 is not a letter from a to z");
     }
 }

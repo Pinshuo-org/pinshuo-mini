@@ -1,7 +1,7 @@
-//! 拼音控制器的按键流程测试,对着进程内的假 Gateway 跑(真的 gRPC,真的 socket)。
+//! Key-flow tests of the pinyin controller, run against the in-process fake Gateway (real gRPC, real sockets).
 //!
-//! 覆盖:输入 → 候选 → 翻页 → 选词 → 上屏 → 取消 → 退格 → 重置 → 焦点离开 → 后端错误 → 组合丢失 →
-//! Gateway 断开和重连 → 超时。断言都写具体取值。日志不得含输入内容。
+//! Covers: typing → candidates → paging → picking → commit → cancel → backspace → reset → focus loss → backend error → composition lost →
+//! Gateway disconnect and reconnect → timeout. Assertions use exact values. Logs must not contain input.
 
 mod common;
 
@@ -41,7 +41,7 @@ impl Rig {
         Self { _dir: dir, gw, host, ctl, address }
     }
 
-    /// 连续发送一串键,每个都必须被消费。
+    /// Sends a run of keys in sequence; each one must be consumed.
     fn type_all(&self, keys: &[u32]) {
         for &key in keys {
             assert!(self.ctl.key(key), "key {key:#x} should be consumed");
@@ -49,12 +49,12 @@ impl Rig {
     }
 }
 
-/// 拼音 "ni" 的第一页候选(总数 12,共 3 页)。
+/// First-page candidates for pinyin "ni" (12 in total, 3 pages).
 const NI_PAGE_1: &[&str] = &["你", "尼", "妮", "泥", "倪"];
 const NI_PAGE_2: &[&str] = &["拟", "腻", "逆", "匿", "溺"];
 
 // ---------------------------------------------------------------------------
-// 正常流程
+// Normal flow
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -76,7 +76,7 @@ fn typing_shows_candidates_then_paging_and_selecting_commits_the_right_one() {
     assert_eq!(rig.host.last_render().page, page(2, 1, 3, 12, NI_PAGE_2));
     assert_eq!(rig.gw.calls("PinyinPage"), 1);
 
-    // 第 2 页的数字 2 是 腻(页内下标 1),不是第 1 页的 尼。
+    // Digit 2 on page 2 is 腻 (index 1 on the page), not 尼 from page 1.
     assert!(rig.ctl.key(digit(2)));
     assert_eq!(*rig.host.commits.borrow(), vec!["腻".to_string()]);
     let done = rig.host.last_render();
@@ -98,7 +98,7 @@ fn space_commits_the_highlighted_candidate_and_return_commits_the_raw_preedit() 
     assert_eq!(
         *rig.host.commits.borrow(),
         vec!["好".to_string(), "ni".to_string()],
-        "回车上屏的是拼音字母本身"
+        "Enter commits the pinyin letters themselves"
     );
     assert!(!rig.ctl.composing());
 }
@@ -108,7 +108,7 @@ fn escape_cancels_without_committing() {
     let rig = Rig::unix();
     rig.type_all(&[K_N, K_I]);
     assert!(rig.ctl.key(K_ESCAPE));
-    assert!(rig.host.commits.borrow().is_empty(), "取消不上屏");
+    assert!(rig.host.commits.borrow().is_empty(), "cancel commits nothing");
     assert!(!rig.ctl.composing());
     assert_eq!(rig.host.last_render(), PinyinView::default());
 }
@@ -135,7 +135,7 @@ fn clicking_a_candidate_row_selects_it_like_a_digit() {
     assert_eq!(*rig.host.commits.borrow(), vec!["尼".to_string()]);
     assert!(!rig.ctl.composing());
 
-    // 没有组合时点击什么也不做。
+    // Clicking does nothing when there is no composition.
     rig.ctl.pick_row(0);
     assert_eq!(rig.gw.calls("PinyinSelect"), 1);
 }
@@ -143,10 +143,10 @@ fn clicking_a_candidate_row_selects_it_like_a_digit() {
 #[test]
 fn digits_beyond_the_page_are_swallowed_without_a_request() {
     let rig = Rig::unix();
-    rig.type_all(&[K_H, K_A, K_O]); // "hao" 只有 5 个候选,第 1 页满了
-    assert!(rig.ctl.key(digit(9)), "数字 9 超出本页:吞掉,返回已消费");
-    assert_eq!(rig.ctl.view().preedit, "hao", "组合不变");
-    assert_eq!(rig.gw.calls("PinyinSelect"), 0, "吞掉时不发请求");
+    rig.type_all(&[K_H, K_A, K_O]); // "hao" has only 5 candidates, so page 1 is full
+    assert!(rig.ctl.key(digit(9)), "digit 9 is beyond this page: swallowed, reported as consumed");
+    assert_eq!(rig.ctl.view().preedit, "hao", "composition unchanged");
+    assert_eq!(rig.gw.calls("PinyinSelect"), 0, "no request is sent when swallowed");
     assert!(rig.host.commits.borrow().is_empty());
 }
 
@@ -154,12 +154,12 @@ fn digits_beyond_the_page_are_swallowed_without_a_request() {
 fn digit_zero_is_not_a_select_key_and_goes_to_the_gateway() {
     let rig = Rig::unix();
     rig.type_all(&[K_H, K_A, K_O]);
-    // 数字 0 交给 Gateway;这个假 Gateway 对它回未处理,所以键交还应用,组合不变。
+    // Digit 0 goes to the Gateway; this fake Gateway answers it as unhandled, so the key is handed back to the application and the composition is unchanged.
     assert!(!rig.ctl.key(digit(0)));
     assert_eq!(rig.gw.calls("PinyinSelect"), 0);
     assert_eq!(rig.ctl.view().preedit, "hao");
     let keys = rig.gw.state.lock().unwrap().keys_received.clone();
-    assert_eq!(keys.last(), Some(&0x30), "数字 0 的虚拟键码是 0x30");
+    assert_eq!(keys.last(), Some(&0x30), "the virtual key code of digit 0 is 0x30");
 }
 
 #[test]
@@ -168,9 +168,9 @@ fn keys_outside_a_composition_are_not_sent_to_the_gateway() {
     for key in [digit(1), K_SPACE, K_RETURN, K_PAGE_DOWN, K_ESCAPE, K_BACKSPACE, 0x21 /* ! */] {
         assert!(!rig.ctl.key(key), "key {key:#x} is not ours without a composition");
     }
-    assert_eq!(rig.gw.calls("PinyinKey"), 0, "没有组合时非字母键不发请求");
-    assert_eq!(rig.gw.session_count(), 0, "也不开会话");
-    assert!(rig.host.renders.borrow().is_empty(), "没有变化就不重画");
+    assert_eq!(rig.gw.calls("PinyinKey"), 0, "non-letter keys send no request when there is no composition");
+    assert_eq!(rig.gw.session_count(), 0, "and no session is opened");
+    assert!(rig.host.renders.borrow().is_empty(), "no redraw without a change");
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn committing_the_raw_text_never_reaches_the_logs() {
 }
 
 // ---------------------------------------------------------------------------
-// 会话、重置、焦点
+// Session, reset, focus
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -204,11 +204,11 @@ fn application_reset_clears_the_gateway_and_the_view_and_the_session_stays() {
     rig.ctl.reset_by_application();
     assert_eq!(rig.gw.calls("PinyinReset"), 1);
     assert!(!rig.ctl.composing());
-    assert_eq!(rig.gw.session_count(), 1, "会话保留");
+    assert_eq!(rig.gw.session_count(), 1, "session kept");
 
     assert!(rig.ctl.key(K_H));
-    assert_eq!(rig.ctl.view().preedit, "h", "重置后从头开始");
-    assert_eq!(rig.gw.calls("OpenSession"), 1, "没有为重置再开会话");
+    assert_eq!(rig.ctl.view().preedit, "h", "starts over after reset");
+    assert_eq!(rig.gw.calls("OpenSession"), 1, "no new session opened for the reset");
 }
 
 #[test]
@@ -216,13 +216,13 @@ fn losing_focus_resets_closes_the_session_and_the_next_key_opens_a_new_one() {
     let rig = Rig::unix();
     rig.type_all(&[K_N]);
     rig.ctl.release();
-    assert_eq!(rig.gw.calls("PinyinReset"), 1, "组合中焦点离开先重置");
+    assert_eq!(rig.gw.calls("PinyinReset"), 1, "focus loss while composing resets first");
     assert_eq!(rig.gw.calls("CloseSession"), 1);
     assert_eq!(rig.gw.session_count(), 0);
     assert!(!rig.ctl.composing());
 
     assert!(rig.ctl.key(K_H));
-    assert_eq!(rig.gw.calls("OpenSession"), 2, "下一次输入重新打开会话");
+    assert_eq!(rig.gw.calls("OpenSession"), 2, "the next input reopens the session");
     assert_eq!(rig.gw.session_count(), 1);
     assert_eq!(rig.ctl.view().preedit, "h");
 }
@@ -230,36 +230,36 @@ fn losing_focus_resets_closes_the_session_and_the_next_key_opens_a_new_one() {
 #[test]
 fn releasing_without_a_composition_only_closes_the_session() {
     let rig = Rig::unix();
-    rig.type_all(&[K_N, K_ESCAPE]); // 取消后会话还开着,没有组合
+    rig.type_all(&[K_N, K_ESCAPE]); // after cancel the session is still open, with no composition
     assert_eq!(rig.gw.session_count(), 1);
     rig.ctl.release();
-    assert_eq!(rig.gw.calls("PinyinReset"), 0, "没有组合就不发重置");
+    assert_eq!(rig.gw.calls("PinyinReset"), 0, "no reset is sent without a composition");
     assert_eq!(rig.gw.calls("CloseSession"), 1);
     assert_eq!(rig.gw.session_count(), 0);
 }
 
 // ---------------------------------------------------------------------------
-// 后端错误与组合丢失
+// Backend errors and composition lost
 // ---------------------------------------------------------------------------
 
 #[test]
 fn capability_unavailable_passes_the_key_to_the_app_and_keeps_the_session() {
     let rig = Rig::unix();
     rig.type_all(&[K_N, K_I]);
-    rig.gw.set_pinyin_unavailable(true); // 后端断开:Gateway 丢了组合
-    assert!(!rig.ctl.key(K_X), "拼音不可用:按键交还应用");
-    assert!(!rig.ctl.composing(), "本地组合丢弃");
+    rig.gw.set_pinyin_unavailable(true); // backend disconnected: the Gateway lost the composition
+    assert!(!rig.ctl.key(K_X), "pinyin unavailable: the key is handed back to the application");
+    assert!(!rig.ctl.composing(), "the local composition is discarded");
     assert!(rig.host.commits.borrow().is_empty());
     assert!(
         rig.host.all_logs().contains("PinyinKey refused with ClientError code 3"),
-        "日志只写错误码: {}",
+        "the log records only the error code: {}",
         rig.host.all_logs()
     );
-    assert_eq!(rig.gw.session_count(), 1, "会话保留,不重开");
+    assert_eq!(rig.gw.session_count(), 1, "session kept, not reopened");
 
     rig.gw.set_pinyin_unavailable(false);
     assert!(rig.ctl.key(K_H));
-    assert_eq!(rig.ctl.view().preedit, "h", "恢复后 Gateway 报告组合丢失,新组合从 h 开始");
+    assert_eq!(rig.ctl.view().preedit, "h", "after recovery the Gateway reports the composition lost, and the new composition starts from h");
     assert_eq!(rig.gw.calls("OpenSession"), 1);
 }
 
@@ -271,7 +271,7 @@ fn gateway_reporting_lost_composition_restarts_the_preedit_from_the_new_key() {
 
     assert!(rig.ctl.key(K_H));
     let view = rig.host.last_render();
-    assert_eq!(view.preedit, "h", "丢失后不得显示旧的 ni");
+    assert_eq!(view.preedit, "h", "the old ni must not be shown after the loss");
     assert!(view.composing);
     assert!(rig.host.all_logs().contains("composition lost on the gateway"));
 }
@@ -280,18 +280,18 @@ fn gateway_reporting_lost_composition_restarts_the_preedit_from_the_new_key() {
 fn a_failed_select_drops_the_composition_and_hands_the_digit_to_the_app() {
     let rig = Rig::unix();
     rig.type_all(&[K_N, K_I]);
-    // Gateway 那边的组合被清掉了(快照号没变),前端还以为有组合:选词会被拒绝(INVALID_CANDIDATE)。
+    // The Gateway side cleared the composition (the snapshot number did not change), but the frontend still thinks there is one: picking is refused (INVALID_CANDIDATE).
     for session in rig.gw.state.lock().unwrap().sessions.values_mut() {
         session.preedit.clear();
     }
-    assert!(!rig.ctl.key(digit(1)), "选词失败:数字交还应用");
+    assert!(!rig.ctl.key(digit(1)), "pick failed: the digit is handed back to the application");
     assert!(rig.host.all_logs().contains("PinyinSelect refused with ClientError code 9"));
     assert!(!rig.ctl.composing());
     assert!(rig.host.commits.borrow().is_empty());
 }
 
 // ---------------------------------------------------------------------------
-// 传输层:断开、重连、超时、Gateway 晚于前端启动
+// Transport layer: disconnect, reconnect, timeout, Gateway starting after the frontend
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -299,32 +299,32 @@ fn transport_failure_passes_keys_to_the_app_and_recovers_after_the_gateway_resta
     let mut rig = Rig::unix();
     rig.type_all(&[K_N, K_I]);
 
-    rig.gw.restart(); // 停止再启动:会话全部丢失,已有连接收到 GOAWAY
-    assert!(!rig.ctl.key(K_H), "组合中 Gateway 不认得会话:键交还应用");
+    rig.gw.restart(); // stop and start again: all sessions lost, existing connections receive GOAWAY
+    assert!(!rig.ctl.key(K_H), "composing and the Gateway does not know the session: key handed back to the application");
     assert!(!rig.ctl.composing());
     assert!(
         rig.host.all_logs().contains("PinyinKey refused with ClientError code 2"),
-        "UNKNOWN_SESSION 的错误码是 2: {}",
+        "the error code of UNKNOWN_SESSION is 2: {}",
         rig.host.all_logs()
     );
 
-    // 会话 ID 已忘掉。没有组合时的字母键会重新打开会话并重试一次,第一个字母不丢。
+    // The session ID is forgotten. A letter key with no composition reopens the session and retries once, so the first letter is not lost.
     assert!(rig.ctl.key(K_N));
     assert_eq!(rig.ctl.view().preedit, "n");
-    assert_eq!(rig.gw.calls("OpenSession"), 1, "新 Gateway 上重新打开");
+    assert_eq!(rig.gw.calls("OpenSession"), 1, "reopened on the new Gateway");
 }
 
 #[test]
 fn first_letter_after_gateway_restart_is_not_lost_when_not_composing() {
     let mut rig = Rig::unix();
-    rig.type_all(&[K_N, K_ESCAPE]); // 取消后会话还开着,但没有组合
+    rig.type_all(&[K_N, K_ESCAPE]); // after cancel the session is still open, but with no composition
     assert!(!rig.ctl.composing());
 
     rig.gw.restart();
-    assert!(rig.ctl.key(K_I), "会话 ID 过期:忘掉后重开并重试,字母不交给应用");
+    assert!(rig.ctl.key(K_I), "session ID expired: forgotten, reopened and retried, the letter is not handed to the application");
     assert_eq!(rig.ctl.view().preedit, "i");
     assert_eq!(rig.gw.calls("OpenSession"), 1);
-    assert_eq!(rig.gw.calls("PinyinKey"), 2, "新 Gateway 收到两次:第一次因会话过期被拒,第二次是重试");
+    assert_eq!(rig.gw.calls("PinyinKey"), 2, "the new Gateway receives two: the first is rejected because the session expired, the second is the retry");
 }
 
 #[test]
@@ -333,16 +333,16 @@ fn gateway_down_while_composing_hands_keys_back_then_works_when_it_is_back() {
     rig.type_all(&[K_N, K_I]);
     rig.gw.stop();
 
-    assert!(!rig.ctl.key(K_H), "连不上:按键交还应用");
+    assert!(!rig.ctl.key(K_H), "cannot connect: key handed back to the application");
     assert!(!rig.ctl.composing());
     assert!(
         rig.host.all_logs().contains("PinyinKey failed with gRPC status"),
-        "传输失败只写方法名和状态码: {}",
+        "a transport failure logs only the method name and status code: {}",
         rig.host.all_logs()
     );
 
     rig.gw.restart();
-    assert!(rig.ctl.key(K_N), "Gateway 回来后不用重启前端");
+    assert!(rig.ctl.key(K_N), "the frontend does not need restarting once the Gateway is back");
     assert_eq!(rig.ctl.view().preedit, "n");
 }
 
@@ -353,11 +353,11 @@ fn a_gateway_that_is_not_up_yet_does_not_fail_at_creation() {
     let host = Rc::new(RecordingHost::default());
     let ctl = PinyinController::new(client_for(&address, "test"), host.clone());
 
-    assert!(!ctl.key(K_N), "没有 Gateway:按键交还应用,不 panic");
+    assert!(!ctl.key(K_N), "no Gateway: key handed back to the application, no panic");
     assert!(host.all_logs().contains("failed with gRPC status"));
 
     let mut gw = FakeGateway::start_tcp(port);
-    assert!(ctl.key(K_N), "Gateway 起来后同一个前端直接可用");
+    assert!(ctl.key(K_N), "the same frontend works directly once the Gateway is up");
     assert_eq!(ctl.view().preedit, "n");
     gw.stop();
 }
@@ -370,19 +370,19 @@ fn a_slow_gateway_is_bounded_by_the_call_deadline() {
     let host = Rc::new(RecordingHost::default());
     let ctl = PinyinController::new(client_with_timeout(&address, Duration::from_millis(200), "test"), host.clone());
 
-    assert!(ctl.key(K_N), "先正常开始一个组合");
+    assert!(ctl.key(K_N), "first start a composition normally");
     gw.state.lock().unwrap().key_delay = Duration::from_secs(3);
 
     let started = Instant::now();
-    assert!(!ctl.key(K_I), "超时:按键交还应用");
+    assert!(!ctl.key(K_I), "timeout: key handed back to the application");
     let waited = started.elapsed();
-    assert!(waited < Duration::from_millis(1500), "主线程最多等一个超时: {waited:?}");
-    assert!(host.all_logs().contains("PinyinKey failed with gRPC status 4"), "DEADLINE_EXCEEDED 是 4: {}", host.all_logs());
+    assert!(waited < Duration::from_millis(1500), "the main thread waits at most one timeout: {waited:?}");
+    assert!(host.all_logs().contains("PinyinKey failed with gRPC status 4"), "DEADLINE_EXCEEDED is 4: {}", host.all_logs());
     assert!(!ctl.composing());
 }
 
 // ---------------------------------------------------------------------------
-// 两种传输跑同一套流程
+// Both transports run the same flow
 // ---------------------------------------------------------------------------
 
 #[test]

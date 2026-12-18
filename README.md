@@ -60,11 +60,11 @@ Notes:
 - To use your own Wanxiang data, for example with personal `*.custom.yaml` patches, run `pinshuo-mini restart --wanxiang-dir <dir> --save`. It overrides the data in the image.
 - To build the images from source, run `deploy/pinshuo-mini.sh build` in the repository, then `deploy/pinshuo-mini.sh install --local`.
 
-For options and troubleshooting, see [`deploy/README.md`](deploy/README.md) (in Chinese).
+For options and troubleshooting, see [`deploy/README.md`](deploy/README.md).
 
 ### Windows
 
-Download `pinshuo-mini-<version>-windows-x86_64-setup.exe` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) and run it. The installer is not code-signed, so Windows may show a warning. zh-CN must be in your language list, or the input method will not load. The Gateway and the Wanxiang backend must be started separately in their TCP variant. See [`deploy/README.md`](deploy/README.md#tcp-版windows-前端用) and [`frontends/tsf/README.md`](frontends/tsf/README.md) (both in Chinese).
+Download `pinshuo-mini-<version>-windows-x86_64-setup.exe` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) and run it. The installer is not code-signed, so Windows may show a warning. zh-CN must be in your language list, or the input method will not load. The Gateway and the Wanxiang backend must be started separately in their TCP variant. See [`deploy/README.md`](deploy/README.md#tcp-version-for-the-windows-frontend) and [`frontends/tsf/README.md`](frontends/tsf/README.md).
 
 ### Manual install
 
@@ -103,13 +103,13 @@ For more on the distribution packages, see [`packaging/README.md`](packaging/REA
 
 Both the one-command script and the manual install continue here. Make sure the backend is running before you enable the input method.
 
-1. **Check that the backend is ready.** Run `pinshuo-mini doctor`. For a manual install, run `podman ps` and check that both `pinshuo-mini-gateway` and `pinshuo-mini-wanxiang` are running. Continue once you see "拼音可用" (pinyin is available). If the frontend is installed but the backend is not running, you can switch to the input method but no candidates appear.
+1. **Check that the backend is ready.** Run `pinshuo-mini doctor`. For a manual install, run `podman ps` and check that both `pinshuo-mini-gateway` and `pinshuo-mini-wanxiang` are running. Continue once you see "pinyin is available". If the frontend is installed but the backend is not running, you can switch to the input method but no candidates appear.
 2. **Make the input method load the new frontend.**
    - fcitx5: after a new install or an upgrade, fcitx5 must reload its plugins. The safest way is to log out and back in. On KDE Wayland, do not `kill` fcitx5 by hand, because the whole desktop loses input. On other desktops you can use `fcitx5 -r`.
    - IBus: run `ibus restart`.
    - Windows: see the next step.
 3. **Add Pinshuo mini to your input method list** (once).
-   - fcitx5: in `fcitx5-configtool`, move "Pinshuo mini" (shown as "拼说mini" in a Chinese UI) from the right-hand list to the left. If it is missing from the right-hand list, the previous step has not taken effect yet.
+   - fcitx5: in `fcitx5-configtool`, move "Pinshuo mini" (shown as "拼说mini" in a Chinese UI, where the name is localized) from the right-hand list to the left. If it is missing from the right-hand list, the previous step has not taken effect yet.
    - IBus: add "Pinshuo mini" in your system's input method settings.
    - Windows: add it under Settings > Time & language > Language & region > Chinese > Keyboards, and make sure the Gateway address is reachable (see [`frontends/tsf/README.md`](frontends/tsf/README.md)).
 4. **Type.** In any text box, switch to Pinshuo mini and type `nihao`. "你好" should be among the candidates. Then try `zhongwen`. Paging, selecting and committing work like any other pinyin input method.
@@ -125,16 +125,16 @@ Both the one-command script and the manual install continue here. Make sure the 
 - **The first start is slow.** The Wanxiang schema is being deployed, which takes from ten-odd seconds to a minute or two. `install` and `up` wait until pinyin is available. Later starts are quick.
 - **Installing alongside the full Pinshuo.** The two use separate sockets, containers, volumes and input method entries, so they can coexist. Choose each one in the input method list.
 
-More in [`deploy/README.md`](deploy/README.md#常见问题) (in Chinese).
+More in [`deploy/README.md`](deploy/README.md#troubleshooting).
 
 ## Other engines
 
 Pinshuo mini connects to one pinyin backend at a time, and Wanxiang is the default. The repository also provides:
 
-- **Rime-ice (雾凇) and Rime-frost (白霜)**: the same backend image with different data. `pinshuo-mini restart --wanxiang-dir <dir> --schema rime_ice --save` switches to them (`rime_frost` for Rime-frost).
-- **Qingjian (青简) and libime**: two prototype backends with their own images (`pinshuo-mini-backend-qingjian`, `pinshuo-mini-backend-libime` on `ghcr.io/pinshuo-org`). The one-command script does not start them; switch with compose. Qingjian is distributed under GPL-3.0-or-later.
+- **Rime-ice and Rime-frost**: the same backend image with different data. `pinshuo-mini restart --wanxiang-dir <dir> --schema rime_ice --save` switches to them (`rime_frost` for Rime-frost).
+- **Qingjian and libime**: two prototype backends with their own images (`pinshuo-mini-backend-qingjian`, `pinshuo-mini-backend-libime` on `ghcr.io/pinshuo-org`). The one-command script does not start them; switch with compose. Qingjian is distributed under GPL-3.0-or-later.
 
-The steps and license notes are in [`deploy/README.md`](deploy/README.md#换后端) (in Chinese).
+The steps and license notes are in [`deploy/README.md`](deploy/README.md#switching-backends).
 
 ## Status and limitations
 
@@ -153,8 +153,6 @@ Pinshuo mini is under development. Treat it as a trial version. The latest relea
 Found a problem or have an idea? Open an [issue](https://github.com/Pinshuo-org/pinshuo-mini/issues); for installation problems, include the output of `pinshuo-mini doctor`. To contribute code or documentation, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. To report a security problem, see [`SECURITY.md`](SECURITY.md). Community conduct is described in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## Further reading
-
-The linked documents are in Chinese.
 
 - How the components fit together and what happens on one keystroke: [`docs/architecture.md`](docs/architecture.md)
 - Scope, progress, build and test, CI and releases: [`docs/development.md`](docs/development.md)

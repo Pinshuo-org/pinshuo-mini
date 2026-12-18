@@ -1,9 +1,9 @@
-//! 假 Gateway:真的 tonic 服务端,实现 `ClientService`,只在回环 TCP 上监听(Windows 前端只用这一种传输)。
+//! Fake Gateway: a real tonic server implementing `ClientService`, listening only on loopback TCP (the Windows frontend only uses this transport).
 //!
-//! 拼音表只有 `ni` 和 `hao`,够测按键流程:输入、候选、翻页、选词、上屏、取消、重置。
-//! 另有故障注入:拼音不可用、响应变慢、组合丢失,以及停止后用同一地址重启(会话全部丢失)。
-//! 实现从前端核心的测试共用件(`frontends/core/tests/common/mod.rs`)精简而来(去掉 Unix socket 和适配层记录器);
-//! 它是普通库代码,所以代理的集成测试和 Windows 上的桌面测试都能用,不依赖 Unix。
+//! The pinyin table only has `ni` and `hao`, enough to test the key flow: input, candidates, paging, selection, commit, cancel, reset.
+//! Also supports fault injection: pinyin unavailable, slow responses, lost composition, and restarting on the same address after a stop (all sessions lost).
+//! Derived from the shared test helper of the frontend core (`frontends/core/tests/common/mod.rs`), trimmed down (Unix socket and adapter-layer recorder removed);
+//! it is plain library code, so both the proxy's integration tests and the Windows desktop tests can use it without depending on Unix.
 
 #![allow(dead_code)]
 
@@ -21,10 +21,10 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::Server;
 use tonic::{Request, Response, Status};
 
-/// 每页候选数(与 Gateway 的默认一致)。
+/// Candidates per page (same as the Gateway default).
 pub const PAGE_SIZE: usize = 5;
 
-/// 假拼音表:输入的拼音 → 候选。
+/// Fake pinyin table: input pinyin → candidates.
 pub fn candidates_for(preedit: &str) -> Vec<&'static str> {
     match preedit {
         "ni" => vec!["你", "尼", "妮", "泥", "倪", "拟", "腻", "逆", "匿", "溺", "昵", "呢"],
@@ -33,22 +33,22 @@ pub fn candidates_for(preedit: &str) -> Vec<&'static str> {
     }
 }
 
-/// 假 Gateway 的内部状态。
+/// Internal state of the fake Gateway.
 #[derive(Default)]
 pub struct FakeState {
     pub sessions: HashMap<String, FakeSession>,
     next_session: u64,
-    /// 拼音不可用:所有 `PinyinKey` 等拼音调用返回 `CAPABILITY_UNAVAILABLE`。
+    /// Pinyin unavailable: all pinyin calls, such as `PinyinKey`, return `CAPABILITY_UNAVAILABLE`.
     pub pinyin_unavailable: bool,
-    /// 下一次 `PinyinKey` 返回这个 `ClientErrorCode`(只一次)。
+    /// The next `PinyinKey` returns this `ClientErrorCode` (once only).
     pub refuse_next_key: Option<i32>,
-    /// 每次 `PinyinKey` 都先等这么久(测超时用)。
+    /// Every `PinyinKey` first waits this long (for timeout tests).
     pub key_delay: Duration,
-    /// 每个方法被调用的次数。
+    /// Number of times each method was called.
     pub calls: HashMap<&'static str, usize>,
-    /// 每次 `PinyinKey` 收到的虚拟键,按顺序(测分流用)。
+    /// Virtual keys received by each `PinyinKey`, in order (for routing tests).
     pub keys_received: Vec<u32>,
-    /// 协议版本(`OpenSession` 回报的值)。
+    /// Protocol version (the value reported by `OpenSession`).
     pub protocol_version: u32,
 }
 
@@ -57,7 +57,7 @@ pub struct FakeSession {
     pub preedit: String,
     pub page_index: u32,
     pub snapshot: u64,
-    /// 下一个调用时丢弃组合(模拟后端断开后 Gateway 丢了组合)。
+    /// Drop the composition on the next call (simulates the Gateway losing the composition after the backend disconnects).
     pub lose_next: bool,
 }
 
@@ -117,7 +117,7 @@ const VK_RETURN: u32 = 0x0D;
 const VK_ESCAPE: u32 = 0x1B;
 const VK_SPACE: u32 = 0x20;
 
-/// 假服务端的实现。状态放在共享的 `Mutex` 里;锁不跨 await。
+/// Implementation of the fake server. State lives in a shared `Mutex`; the lock is not held across await.
 #[derive(Clone)]
 pub struct FakeService {
     pub state: Arc<Mutex<FakeState>>,
@@ -128,7 +128,7 @@ impl FakeService {
         *self.state.lock().unwrap().calls.entry(method).or_default() += 1;
     }
 
-    /// 查找会话;不存在时返回 `UNKNOWN_SESSION` 的错误值。
+    /// Look up a session; returns the `UNKNOWN_SESSION` error value if it does not exist.
     fn with_session<T>(
         &self,
         session_id: &str,
@@ -200,7 +200,7 @@ impl ClientService for FakeService {
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
-        // 先决定故障,再查会话;锁不跨越查会话的调用。
+        // Decide the fault first, then look up the session; the lock is not held across the session lookup.
         let fault = {
             let mut state = self.state.lock().unwrap();
             if state.pinyin_unavailable {
@@ -264,7 +264,7 @@ impl ClientService for FakeService {
     }
 }
 
-/// 一个键在假会话上的结果。
+/// The result of one key on a fake session.
 fn key_on_session(session: &mut FakeSession, vk: u32) -> pb::PinyinResult {
     let lost = std::mem::take(&mut session.lose_next);
     if lost {
@@ -321,7 +321,7 @@ fn key_on_session(session: &mut FakeSession, vk: u32) -> pb::PinyinResult {
     }
 }
 
-/// 选词。`Err` 是业务错误码。
+/// Select a candidate. `Err` is a business error code.
 fn select_on_session(session: &mut FakeSession, index: u32, snapshot: u64) -> Result<pb::PinyinResult, pb::ClientErrorCode> {
     if snapshot != 0 && snapshot != session.snapshot {
         return Err(pb::ClientErrorCode::StaleCandidates);
@@ -336,7 +336,7 @@ fn select_on_session(session: &mut FakeSession, index: u32, snapshot: u64) -> Re
     Ok(result(pb::PinyinOutcome::Committed, &text, "", None, false))
 }
 
-/// 在核心的共享 tokio 运行时上启动的假 Gateway(回环 TCP)。
+/// Fake Gateway started on the core's shared tokio runtime (loopback TCP).
 pub struct FakeGateway {
     pub state: Arc<Mutex<FakeState>>,
     pub address: GatewayAddress,
@@ -345,7 +345,7 @@ pub struct FakeGateway {
 }
 
 impl FakeGateway {
-    /// `port` 为 0 时先挑一个空闲端口。
+    /// When `port` is 0, a free port is picked first.
     pub fn start(port: u16) -> Self {
         let port = if port == 0 { free_port() } else { port };
         let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
@@ -376,12 +376,12 @@ impl FakeGateway {
         Self { state, address, stop: Some(stop_tx), task: Some(task) }
     }
 
-    /// 地址的文本形式(`tcp:127.0.0.1:端口`),可以直接放进 `PINSHUO_MINI_GATEWAY`。
+    /// Text form of the address (`tcp:127.0.0.1:port`), which can be put directly into `PINSHUO_MINI_GATEWAY`.
     pub fn address_text(&self) -> String {
         self.address.to_string()
     }
 
-    /// 优雅停止:不再接受连接,已有连接收到 GOAWAY 后关闭。等它真正结束(有上限)。
+    /// Graceful stop: stop accepting connections; existing connections close after receiving GOAWAY. Waits for it to actually finish (with a limit).
     pub fn stop(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -392,21 +392,21 @@ impl FakeGateway {
         }
     }
 
-    /// 用同一个地址重新启动一个全新的 Gateway(会话、组合全部丢失)。
+    /// Restart a brand-new Gateway on the same address (sessions and composition all lost).
     pub fn restart(&mut self) {
         self.stop();
         let fresh = Arc::new(Mutex::new(FakeState::default()));
         *self = Self::spawn(self.address.clone(), fresh);
     }
 
-    /// 模拟后端断开后 Gateway 丢了组合:每个会话的下一个键结果带 `composition_lost`。
+    /// Simulates the Gateway losing the composition after the backend disconnects: each session's next key result carries `composition_lost`.
     pub fn lose_compositions(&self) {
         for session in self.state.lock().unwrap().sessions.values_mut() {
             session.lose_next = true;
         }
     }
 
-    /// 模拟拼音能力不可用(后端断开)。同时丢弃组合,与 Gateway 的行为一致。
+    /// Simulates the pinyin capability being unavailable (backend disconnected). Also drops the composition, matching the Gateway's behavior.
     pub fn set_pinyin_unavailable(&self, unavailable: bool) {
         let mut state = self.state.lock().unwrap();
         state.pinyin_unavailable = unavailable;
@@ -432,7 +432,7 @@ impl Drop for FakeGateway {
     }
 }
 
-/// 找一个空闲的回环端口。
+/// Find a free loopback port.
 pub fn free_port() -> u16 {
     StdTcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }

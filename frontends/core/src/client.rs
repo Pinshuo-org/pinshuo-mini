@@ -1,9 +1,9 @@
-//! `ClientService` 的各个调用,带截止时间,返回核心自己的类型。对应完整版的 `pinyin-client.*`(只保留拼音和能力)。
+//! The `ClientService` calls, with deadlines, returning the core's own types. Corresponds to `pinyin-client.*` in the full version (only pinyin and capabilities are kept).
 //!
-//! 每次调用都有截止时间:超时即返回 `Transport` 失败。这是主线程不会卡死的保证。
-//! 选词是唯一会让文字上屏的调用,超时给得比普通调用宽:Gateway 已经选定、后端已经提交时,前端若因等不及而放弃,上屏文字就丢了。
+//! Every call has a deadline: a timeout returns a `Transport` failure. This is what keeps the main thread from hanging.
+//! Picking a candidate is the only call that commits text, so its timeout is wider than an ordinary call: once the Gateway has picked and the backend has committed, giving up because of impatience would lose the committed text.
 //!
-//! 失败时返回的 [`CallFailure`] 的 `detail` 只含方法名与状态码或错误码,不含输入内容。
+//! The `detail` of the [`CallFailure`] returned on failure contains only the method name and the status or error code, never input.
 
 use std::time::Duration;
 
@@ -17,9 +17,9 @@ use crate::types::{
     PinyinReply,
 };
 
-/// 普通调用的默认超时。
+/// Default timeout for ordinary calls.
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_millis(700);
-/// 选词调用的默认超时。至少是普通调用的超时。
+/// Default timeout for the pick call. At least the ordinary-call timeout.
 pub const DEFAULT_SELECT_TIMEOUT: Duration = Duration::from_millis(2500);
 
 fn transport(method: &str, status: &Status) -> CallFailure {
@@ -51,7 +51,7 @@ fn outcome_of(code: i32) -> Outcome {
         Ok(pb::PinyinOutcome::Composing) => Outcome::Composing,
         Ok(pb::PinyinOutcome::Cancelled) => Outcome::Cancelled,
         Ok(pb::PinyinOutcome::Committed) => Outcome::Committed,
-        // UNSPECIFIED 不应出现(Gateway 不得返回它),按未处理交还应用,比按上屏安全。
+        // UNSPECIFIED should not appear (the Gateway must not return it); treating it as unhandled and handing the key back to the application is safer than committing.
         _ => Outcome::Unhandled,
     }
 }
@@ -86,17 +86,17 @@ fn page_direction(direction: PageDirection) -> i32 {
     }
 }
 
-/// 面向 Gateway 的客户端。一个前端进程可以有多个(每个输入上下文一个)。
+/// Client for the Gateway. A frontend process may have several (one per input context).
 pub struct Client {
     connection: Connection,
     timeout: Duration,
     select_timeout: Duration,
-    /// 写进 `OpenSession`,只用于 Gateway 的日志和状态展示,例如 `"ibus"`。
+    /// Written into `OpenSession`; used only for the Gateway's logs and status display, for example `"ibus"`.
     frontend_id: String,
 }
 
 impl Client {
-    /// `timeout` 用于普通调用;选词的超时取 `DEFAULT_SELECT_TIMEOUT` 与它中较大者。
+    /// `timeout` is used for ordinary calls; the pick timeout is the larger of `DEFAULT_SELECT_TIMEOUT` and this value.
     pub fn new(connection: Connection, timeout: Duration, frontend_id: &str) -> Self {
         Self {
             connection,
@@ -110,7 +110,7 @@ impl Client {
         pb::client_service_client::ClientServiceClient::new(self.connection.channel())
     }
 
-    /// 打开一个会话,返回 Gateway 分配的会话 ID。协议版本不一致时失败。
+    /// Opens a session and returns the session ID assigned by the Gateway. Fails when the protocol versions differ.
     pub fn open_session(&self) -> Result<String, CallFailure> {
         const METHOD: &str = "OpenSession";
         let request = Request::new(pb::OpenSessionRequest { frontend_id: self.frontend_id.clone() });
@@ -147,7 +147,7 @@ impl Client {
         }
     }
 
-    /// 拼音能力的当前快照。
+    /// Current snapshot of the pinyin capability.
     pub fn get_capabilities(&self) -> Result<Capabilities, CallFailure> {
         const METHOD: &str = "GetCapabilities";
         let request = Request::new(pb::GetCapabilitiesRequest {});
@@ -164,7 +164,7 @@ impl Client {
         })
     }
 
-    /// 发送一个虚拟键。组合中或开始组合时都用它。
+    /// Sends one virtual key. Used both while composing and when starting a composition.
     pub fn pinyin_key(&self, session_id: &str, virtual_key: u32) -> Result<PinyinReply, CallFailure> {
         const METHOD: &str = "PinyinKey";
         let request = Request::new(pb::PinyinKeyRequest {
@@ -180,7 +180,7 @@ impl Client {
         }
     }
 
-    /// 翻页(PgUp、PgDn)。返回新的当前页。
+    /// Pages (PgUp, PgDn). Returns the new current page.
     pub fn pinyin_page(
         &self,
         session_id: &str,
@@ -200,7 +200,7 @@ impl Client {
         }
     }
 
-    /// 选词:`index_in_page` 是页内下标。`snapshot` 为 0 时 Gateway 不校验快照。
+    /// Picks a candidate: `index_in_page` is the index on the page. When `snapshot` is 0 the Gateway does not check the snapshot.
     pub fn pinyin_select(
         &self,
         session_id: &str,
@@ -222,7 +222,7 @@ impl Client {
         }
     }
 
-    /// 清空预编辑和候选,让当前快照失效。
+    /// Clears the preedit and candidates, invalidating the current snapshot.
     pub fn pinyin_reset(&self, session_id: &str) -> Result<(), CallFailure> {
         const METHOD: &str = "PinyinReset";
         let request = Request::new(pb::PinyinResetRequest { session_id: session_id.to_string() });

@@ -1,12 +1,12 @@
-//! Gateway 命令行入口。加载配置、绑定前端监听、登记后端、提供前端服务,直到收到 Ctrl-C;
-//! 然后释放全部会话、删除 socket 文件。
+//! Gateway command-line entry point. Loads the configuration, binds the frontend listener, registers backends, and serves the frontend until Ctrl-C is received;
+//! then releases all sessions and deletes the socket file.
 //!
-//! 启动顺序:配置 → 注册 Ctrl-C → 绑定前端地址 → 启动 Gateway(连接后端) → 服务。
-//! 绑定在接触后端之前完成:地址被占用、socket 路径已存在、父目录缺失都在那一步报告,后端不会被连接。
-//! 输出只包含能力状态的变化、地址和错误码,不含拼音内容。
+//! Startup order: configuration -> register Ctrl-C -> bind the frontend address -> start the Gateway (connects to backends) -> serve.
+//! Binding completes before any backend is touched: an address in use, an existing socket path, or a missing parent directory are all reported at that step, and no backend is connected.
+//! Output contains only capability status changes, addresses and error codes, never pinyin content.
 //!
-//! 退出码:0 正常退出(Ctrl-C,会话已释放);1 启动失败(监听地址被占用、socket 路径已存在、父目录缺失、
-//! 后端声明冲突、信号注册失败),或关闭时出错;2 命令行或配置无效,未启动。
+//! Exit codes: 0 normal exit (Ctrl-C, sessions released); 1 startup failure (listen address in use, socket path already exists, parent directory missing,
+//! backend declaration conflict, signal registration failure), or an error during shutdown; 2 invalid command line or configuration, not started.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,10 +19,10 @@ use pinshuo_gateway::{FrontendListener, Gateway, GatewayConfig, Snapshot};
 #[command(
     name = "pinshuo-gateway",
     version,
-    about = "拼说mini Gateway:登记后端、发现能力、健康检查与降级,并提供前端服务"
+    about = "Pinshuo mini Gateway: registers backends, discovers capabilities, checks health and degrades, and serves the frontend"
 )]
 struct Cli {
-    /// 配置文件路径(TOML)。示例见 deploy/gateway.example.toml
+    /// Configuration file path (TOML). See deploy/gateway.example.toml for an example
     #[arg(long, value_name = "PATH")]
     config: PathBuf,
 }
@@ -34,7 +34,7 @@ async fn main() -> ExitCode {
     let config = match GatewayConfig::load(&cli.config) {
         Ok(config) => config,
         Err(err) => {
-            eprintln!("配置无效:{err}");
+            eprintln!("invalid configuration: {err}");
             return ExitCode::from(2);
         }
     };
@@ -42,22 +42,22 @@ async fn main() -> ExitCode {
         match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
             Ok(stream) => stream,
             Err(err) => {
-                eprintln!("注册 Ctrl-C 处理失败:{err}");
+                eprintln!("failed to register Ctrl-C handler: {err}");
                 return ExitCode::FAILURE;
             }
         };
 
     if let pinshuo_gateway::ListenAddress::Tcp(addr) = &config.gateway.listen {
         if !addr.ip().is_loopback() {
-            // 前端协议没有鉴权:这里只提醒,端口要不要暴露由部署决定(compose.tcp.yaml 只映射到宿主的 127.0.0.1)。
-            eprintln!("注意:前端监听 {addr},不是回环地址;确认容器端口只映射到宿主的 127.0.0.1");
+            // The frontend protocol has no authentication: this only warns; whether the port is exposed is decided by deployment (compose.tcp.yaml maps it only to the host's 127.0.0.1).
+            eprintln!("note: the frontend listens on {addr}, which is not a loopback address; make sure the container port is mapped only to the host's 127.0.0.1");
         }
     }
-    // 先绑定前端地址:失败时后端还没有被连接。
+    // Bind the frontend address first: on failure, no backend has been connected yet.
     let listener = match FrontendListener::bind(&config.gateway.listen).await {
         Ok(listener) => listener,
         Err(err) => {
-            eprintln!("启动失败:{err}");
+            eprintln!("startup failed: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -66,14 +66,14 @@ async fn main() -> ExitCode {
     let gateway = match Gateway::start(config).await {
         Ok(gateway) => Arc::new(gateway),
         Err(err) => {
-            eprintln!("启动失败:{err}");
-            // 绑定时创建的 socket 文件由本进程删除,不留给下次启动。
+            eprintln!("startup failed: {err}");
+            // The socket file created during binding is deleted by this process, not left for the next start.
             remove_socket_file(socket_path.as_deref());
             return ExitCode::FAILURE;
         }
     };
     eprintln!(
-        "Gateway 已启动,登记 {} 个后端",
+        "Gateway started, {} backend(s) registered",
         gateway.config().backend.len()
     );
 
@@ -83,9 +83,9 @@ async fn main() -> ExitCode {
 
     let server = listener.serve(gateway.clone());
     match (server.local_addr(), server.socket_path()) {
-        (Some(addr), _) => eprintln!("前端服务已监听 tcp:{addr}"),
-        (None, Some(path)) => eprintln!("前端服务已监听 unix:{}", path.display()),
-        (None, None) => eprintln!("前端服务已监听"),
+        (Some(addr), _) => eprintln!("frontend service listening on tcp:{addr}"),
+        (None, Some(path)) => eprintln!("frontend service listening on unix:{}", path.display()),
+        (None, None) => eprintln!("frontend service listening"),
     }
 
     loop {
@@ -100,31 +100,31 @@ async fn main() -> ExitCode {
             }
         }
     }
-    eprintln!("收到退出信号,释放会话并停止服务");
+    eprintln!("exit signal received; releasing sessions and stopping the service");
     if let Err(err) = server.shutdown().await {
-        eprintln!("关闭时出错:{err}");
+        eprintln!("error during shutdown: {err}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-/// 删除本进程创建的 socket 文件。文件已不存在时忽略。
+/// Deletes the socket file created by this process. Ignored if the file no longer exists.
 fn remove_socket_file(path: Option<&Path>) {
     if let Some(path) = path {
         let _ = std::fs::remove_file(path);
     }
 }
 
-/// 输出发生变化的能力状态。
+/// Prints capability status that has changed.
 fn report_changes(previous: Option<&Snapshot>, current: &Snapshot) {
     for status in &current.capabilities {
         let before = previous.and_then(|snapshot| snapshot.capability(status.capability));
         if before == Some(status) {
             continue;
         }
-        let route = status.route.as_deref().unwrap_or("无");
+        let route = status.route.as_deref().unwrap_or("none");
         eprintln!(
-            "能力 {}:{} 路由 {} 原因 {:?} {}",
+            "capability {}: {} route {} reason {:?} {}",
             status.capability, status.state, route, status.reason, status.detail
         );
     }

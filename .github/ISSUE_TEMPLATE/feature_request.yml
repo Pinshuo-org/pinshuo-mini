@@ -1,25 +1,24 @@
-name: Feature request / 功能建议
-description: Suggest an improvement. / 提个改进建议。
+name: Feature request
+description: Suggest an improvement.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
         Pinshuo mini is deliberately small: pinyin only, one backend at a time. Voice and multi-engine fusion belong to the full Pinshuo.
-        拼说mini 刻意保持精简:只做拼音,一次只接一个后端。语音和多引擎融合属于完整版拼说。
   - type: textarea
     id: problem
     attributes:
-      label: What problem do you want to solve? / 想解决什么问题
+      label: What problem do you want to solve?
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: What would you like to see? / 希望是什么样
+      label: What would you like to see?
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives you considered / 考虑过的其他办法
+      label: Alternatives you considered

@@ -1,7 +1,7 @@
 # Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
-# 拼说mini 的 IBus 前端,发布版(AUR 包 pinshuo-mini-ibus)。
-# 跟 main 走的版本见 PKGBUILD-ibus-git(AUR 包 pinshuo-mini-ibus-git)。
-# 上传到 AUR 时把这个文件改名为 PKGBUILD;发布工具的 publish-aur 会做这件事。
+# Pinshuo mini IBus frontend, release version (AUR package pinshuo-mini-ibus).
+# The version that follows main is in PKGBUILD-ibus-git (AUR package pinshuo-mini-ibus-git).
+# When uploading to AUR, rename this file to PKGBUILD; the publish-aur tool of the release kit does this.
 pkgname=pinshuo-mini-ibus
 pkgver=0.1.0
 pkgrel=1
@@ -16,20 +16,20 @@ sha256sums=('SKIP')
 
 prepare() {
   cd "pinshuo-mini-$pkgver"
-  # 依赖由 Cargo.lock 决定;只在这一步联网,build 里离线。
+  # Dependencies are determined by Cargo.lock; only this step uses the network, build runs offline.
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
   cd "pinshuo-mini-$pkgver"
   export CARGO_NET_OFFLINE=true
-  # 纯 Rust 引擎,不在工作区的 default-members 里,要 -p 显式指定。
+  # Pure Rust engine, not in the workspace default-members; it must be given explicitly with -p.
   cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
 }
 
 package() {
   cd "pinshuo-mini-$pkgver"
-  # 布局(引擎、组件文件、图标)由三种包格式共用的脚本决定。
+  # The layout (engine, component file, icon) is determined by the script shared by the three package formats.
   packaging/ibus/install.sh --binary target/release/ibus-engine-pinshuo-mini \
     --destdir "$pkgdir" --prefix /usr --libexecdir /usr/lib/ibus-pinshuo-mini
   install -Dm644 NOTICE -t "$pkgdir/usr/share/licenses/$pkgname/"

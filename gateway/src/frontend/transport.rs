@@ -1,10 +1,10 @@
-//! 前端传输层:绑定监听地址(回环 TCP 或 Unix socket),接受连接,把每条连接标上连接编号。
+//! Frontend transport layer: binds the listen address (loopback TCP or Unix socket), accepts connections, and tags each connection with a connection ID.
 //!
-//! - 连接编号(`ConnId`)通过 tonic 的 `Connected` 机制放进每个请求的扩展里,OpenSession 用它记下会话属于哪条连接。
-//! - 连接关闭(`TrackedIo` 被丢弃)时,该连接上打开的全部会话随之释放(`session::connection_closed`)。
-//! - Unix socket 文件的权限设为 0600,只有本用户可以连接;路径已存在时不覆盖。
-//! - 关闭服务:先释放全部会话(拼音组合在后端 reset),再停止接受连接;有宽限期等待在途请求,超时后中止。
-//!   socket 文件在关闭时删除。
+//! - The connection ID (`ConnId`) is placed into each request's extensions through tonic's `Connected` mechanism; OpenSession uses it to record which connection a session belongs to.
+//! - When a connection closes (`TrackedIo` is dropped), all sessions opened on it are released (`session::connection_closed`).
+//! - The Unix socket file's permissions are set to 0600, so only this user can connect; an existing path is not overwritten.
+//! - Shutting down the service: first release all sessions (pinyin compositions are reset on the backend), then stop accepting connections; in-flight requests get a grace period, after which the service is aborted.
+//!   The socket file is deleted on shutdown.
 
 use std::io;
 use std::net::SocketAddr;
@@ -29,10 +29,10 @@ use super::error::FrontendError;
 use super::service::ClientServiceImpl;
 use super::session::{self, ConnId, Core};
 
-/// 关闭时等待在途请求和连接结束的时间。超过后中止服务任务。
+/// How long to wait for in-flight requests and connections to finish on shutdown. After that, the service task is aborted.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// 已绑定的前端监听。绑定与服务分开,使启动失败可以在 Gateway 启动之前报告。
+/// A bound frontend listener. Binding is separate from serving, so a startup failure can be reported before the Gateway starts.
 pub struct FrontendListener {
     listener: Listener,
 }
@@ -49,7 +49,7 @@ enum Listener {
 }
 
 impl FrontendListener {
-    /// 按配置绑定。地址被占用、路径已存在、父目录缺失时直接返回错误,不换地址、不删除已有文件。
+    /// Binds according to the configuration. If the address is in use, the path exists, or the parent directory is missing, an error is returned directly; the address is not changed and existing files are not deleted.
     pub async fn bind(address: &ListenAddress) -> Result<Self, FrontendError> {
         match address {
             ListenAddress::Unix(path) => bind_unix(path).await,
@@ -57,7 +57,7 @@ impl FrontendListener {
         }
     }
 
-    /// TCP 时返回实际绑定的地址(端口为 0 时可得到系统分配的端口)。Unix socket 返回 None。
+    /// For TCP, returns the actually bound address (when the port is 0, the system-assigned port is obtained). Returns None for a Unix socket.
     pub fn local_addr(&self) -> Option<SocketAddr> {
         match &self.listener {
             Listener::Tcp { address, .. } => Some(*address),
@@ -65,7 +65,7 @@ impl FrontendListener {
         }
     }
 
-    /// Unix socket 的路径。TCP 返回 None。
+    /// The Unix socket path. Returns None for TCP.
     pub fn socket_path(&self) -> Option<&Path> {
         match &self.listener {
             Listener::Unix { path, .. } => Some(path),
@@ -73,7 +73,7 @@ impl FrontendListener {
         }
     }
 
-    /// 开始服务。Gateway 的所有权交给服务;关闭服务时由 [`FrontendServer::shutdown`] 释放会话。
+    /// Starts serving. Ownership of the Gateway passes to the service; sessions are released by [`FrontendServer::shutdown`] when the service is closed.
     pub fn serve(self, gateway: Arc<Gateway>) -> FrontendServer {
         let core = Core::new(gateway);
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
@@ -87,8 +87,8 @@ impl FrontendListener {
                 spawn_server(service, incoming, shutdown_rx)
             }
             Listener::Tcp { listener, .. } => {
-                // 关闭 Nagle(TCP_NODELAY):tonic 的 serve_with_incoming 不替我们设。不关的话,一个应答的头、数据、尾
-                // 分成几个小段发出,后一段要等前一段的 ACK,碰上对端的延迟确认就多出约 40 毫秒,每个按键都如此。
+                // Disable Nagle (TCP_NODELAY): tonic's serve_with_incoming does not set it for us. Without it, one reply's header, data and trailer
+                // go out as several small segments; the later segments wait for the ACK of the earlier ones, and with the peer's delayed ACK this adds about 40 ms, on every key press.
                 let incoming = tracked(
                     TcpListenerStream::new(listener).map(|accepted| {
                         accepted.and_then(|stream| {
@@ -113,7 +113,7 @@ impl FrontendListener {
 }
 
 async fn bind_unix(path: &Path) -> Result<FrontendListener, FrontendError> {
-    // symlink_metadata 也能发现悬空的符号链接,它们同样算作"已存在"。
+    // symlink_metadata also detects dangling symbolic links; they likewise count as "already exists".
     if std::fs::symlink_metadata(path).is_ok() {
         return Err(FrontendError::SocketPathExists {
             path: path.to_path_buf(),
@@ -130,7 +130,7 @@ async fn bind_unix(path: &Path) -> Result<FrontendListener, FrontendError> {
         address: path.display().to_string(),
         source,
     })?;
-    // 只有本用户可以连接。失败时撤销刚建的 socket,不留下权限不明的文件。
+    // Only this user can connect. On failure, the just-created socket is removed, so no file with unknown permissions is left behind.
     if let Err(source) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
         let _ = std::fs::remove_file(path);
         return Err(FrontendError::Bind {
@@ -170,7 +170,7 @@ async fn bind_tcp(addr: SocketAddr) -> Result<FrontendListener, FrontendError> {
     })
 }
 
-/// 运行中的前端服务。
+/// A running frontend service.
 pub struct FrontendServer {
     core: Arc<Core>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -180,19 +180,19 @@ pub struct FrontendServer {
 }
 
 impl FrontendServer {
-    /// TCP 时返回实际地址。Unix socket 返回 None。
+    /// For TCP, returns the actual address. Returns None for a Unix socket.
     pub fn local_addr(&self) -> Option<SocketAddr> {
         self.local_addr
     }
 
-    /// Unix socket 的路径。TCP 返回 None。
+    /// The Unix socket path. Returns None for TCP.
     pub fn socket_path(&self) -> Option<&Path> {
         self.socket_path.as_deref()
     }
 
-    /// 关闭服务:释放全部会话,停止接受连接,等待在途请求(有宽限期),删除 socket 文件。
+    /// Shuts down the service: releases all sessions, stops accepting connections, waits for in-flight requests (with a grace period), and deletes the socket file.
     pub async fn shutdown(mut self) -> Result<(), FrontendError> {
-        // 先把会话表标为关闭并取出全部会话:之后不再接受新会话,释放时不会漏掉任何一个。
+        // First mark the session table as closing and take out all sessions: no new sessions are accepted afterwards, so none is missed during release.
         for session in self.core.close_all() {
             session::release(&self.core, &session).await;
         }
@@ -208,7 +208,7 @@ impl FrontendServer {
                         Err(err) => Err(FrontendError::Serve(err)),
                     };
                 }
-                // 宽限期内在途连接没有结束,中止服务任务。
+                // In-flight connections did not finish within the grace period; abort the service task.
                 Err(_) => task.abort(),
             }
         }
@@ -218,14 +218,14 @@ impl FrontendServer {
 
     fn remove_socket(&self) {
         if let Some(path) = &self.socket_path {
-            // 文件已不存在(例如被外部删除)时忽略;socket 只是本进程创建的临时文件。
+            // Ignore it if the file no longer exists (for example, deleted externally); the socket is only a temporary file created by this process.
             let _ = std::fs::remove_file(path);
         }
     }
 }
 
 impl Drop for FrontendServer {
-    /// 没有调用 shutdown 就丢弃时:停止服务并删除 socket 文件。会话由连接断开路径释放。
+    /// Dropped without calling shutdown: stops the service and deletes the socket file. Sessions are released through the connection-closed path.
     fn drop(&mut self) {
         if let Some(tx) = self.shutdown.take() {
             let _ = tx.send(());
@@ -237,7 +237,7 @@ impl Drop for FrontendServer {
     }
 }
 
-/// 在后台运行 tonic 服务,直到 `shutdown` 被触发。
+/// Runs the tonic service in the background until `shutdown` is triggered.
 fn spawn_server<T, I>(
     service: ClientServiceServer<ClientServiceImpl>,
     incoming: I,
@@ -257,7 +257,7 @@ where
     })
 }
 
-/// 把接受到的连接包成 `TrackedIo`,每条连接分到一个新的连接编号。
+/// Wraps each accepted connection in `TrackedIo`, assigning each connection a new connection ID.
 fn tracked<S, T>(incoming: S, core: Arc<Core>) -> impl Stream<Item = io::Result<TrackedIo<T>>>
 where
     S: Stream<Item = io::Result<T>>,
@@ -272,7 +272,7 @@ where
     })
 }
 
-/// 包装一条连接:记下连接编号,连接被丢弃时释放它打开的会话。
+/// Wraps one connection: records its connection ID, and releases the sessions it opened when the connection is dropped.
 pub(crate) struct TrackedIo<T> {
     inner: T,
     conn: ConnId,

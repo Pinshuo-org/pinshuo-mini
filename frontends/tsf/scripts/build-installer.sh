@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 构建 Windows 安装器(NSIS),在 Linux 上跑,不需要 Windows。
-#   scripts/build-installer.sh [x86_64|aarch64|i686] [--dist <目录>] [--version <x.y.z>] [--out <目录>]
-# 先 scripts/build.sh <架构> 备好 dist/<架构>/(--dist 可以指到别处)。
-# 版本:--version,否则环境变量 PINSHUO_MINI_VERSION,否则 GITHUB_REF_NAME 是 v* 标签时用它,否则 Cargo.toml 里的版本。
-# 输出 <目录>/pinshuo-mini-windows-<架构>-setup.exe(默认目录 frontends/tsf/)。
-# 签名:设了 PINSHUO_MINI_SIGN_CMD 就签载荷里自己的 PE 文件(DLL、代理)、卸载器和安装器,见 scripts/sign.sh;
-# 发行构建加 PINSHUO_MINI_REQUIRE_SIGN=1,没签名就失败。
-# 需要 makensis(Debian/Ubuntu: apt install nsis;MAKENSIS 可指定路径)。
+# Builds the Windows installer (NSIS). Runs on Linux; no Windows needed.
+#   scripts/build-installer.sh [x86_64|aarch64|i686] [--dist <dir>] [--version <x.y.z>] [--out <dir>]
+# Run scripts/build.sh <arch> first to prepare dist/<arch>/ (--dist can point elsewhere).
+# Version: --version, else the PINSHUO_MINI_VERSION environment variable, else GITHUB_REF_NAME when it is a v* tag, else the version in Cargo.toml.
+# Output: <dir>/pinshuo-mini-windows-<arch>-setup.exe (default dir frontends/tsf/).
+# Signing: if PINSHUO_MINI_SIGN_CMD is set, signs the PE files in the payload (DLL, proxy), the uninstaller and the installer; see scripts/sign.sh.
+# Release builds add PINSHUO_MINI_REQUIRE_SIGN=1 so an unsigned build fails.
+# Requires makensis (Debian/Ubuntu: apt install nsis; MAKENSIS can point to a path).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arch=x86_64; dist=""; version="${PINSHUO_MINI_VERSION:-}"; out="."
@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$version" ] && [[ "${GITHUB_REF_NAME:-}" == v* ]]; then version=${GITHUB_REF_NAME#v}; fi
 [ -n "$version" ] || version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
-# VIProductVersion 要 x.y.z.w 四段数字:取开头的数字段,不足补 0;后缀(-rc1、-dev)只进显示版本。
+# VIProductVersion needs four numeric parts x.y.z.w: take the leading numeric parts and pad with 0; suffixes (-rc1, -dev) only go into the displayed version.
 nums=$(printf '%s' "$version" | grep -oE '^[0-9]+(\.[0-9]+){0,3}' || true)
 [ -n "$nums" ] || { echo "version '$version' does not start with a number" >&2; exit 2; }
 version4=$nums; while [ "$(printf '%s' "$version4" | tr -cd . | wc -c)" -lt 3 ]; do version4="$version4.0"; done
@@ -33,7 +33,7 @@ command -v "$makensis" >/dev/null || { echo "makensis not found (apt install nsi
 
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/payload"
-# 载荷:DLL、代理、LICENSE、NOTICE。测试程序(desktop-test.exe、fake-gateway.exe)和脚本不放进去。
+# Payload: DLL, proxy, LICENSE, NOTICE. Test programs (desktop-test.exe, fake-gateway.exe) and scripts are not included.
 cp "$src/pinshuo_mini_tsf.dll" "$src/pinshuo-mini-proxy.exe" "$stage/payload/"
 cp ../../LICENSE ../../NOTICE "$stage/payload/"
 

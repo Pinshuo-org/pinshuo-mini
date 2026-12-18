@@ -1,11 +1,11 @@
 #!/bin/bash
-# 给 COPR 生成源码 RPM(.copr/Makefile 调用),也可以在本机试:packaging/rpm/copr-srpm.sh --outdir DIR
+# Generate the source RPM for COPR (called by .copr/Makefile); it can also be tried locally: packaging/rpm/copr-srpm.sh --outdir DIR
 #
-# 版本和发布号取自 git:
-#   正好在标签 vX.Y.Z 上   版本 X.Y.Z,发布号 1
-#   标签之后又有提交       版本 X.Y.Z,发布号 1.<提交数>.git<短哈希>(比标签版本新,比下一个标签版本旧)
-#   没有任何标签           版本 0.1.0,发布号 0.<日期>git<短哈希>(比任何正式版本旧)
-# 发布号里不含 %{?dist},由 spec 追加。
+# Version and release number come from git:
+#   exactly on tag vX.Y.Z   version X.Y.Z, release 1
+#   commits after the tag   version X.Y.Z, release 1.<commit count>.git<short hash> (newer than the tag version, older than the next tag version)
+#   no tag at all           version 0.1.0, release 0.<date>git<short hash> (older than any official version)
+# The release number does not contain %{?dist}; the spec appends it.
 set -euo pipefail
 
 outdir=""
@@ -22,11 +22,11 @@ mkdir -p "$outdir"
 outdir=$(cd "$outdir" && pwd)
 cd "$root"
 
-# COPR 里克隆目录的所有者和运行 make 的用户可能不同,git 会因此拒绝读(dubious ownership),版本就悄悄退回占位值。
-# 只对这个脚本的 git 调用放行,不改全局配置。
+# In COPR the owner of the clone directory and the user running make may differ, so git refuses to read it (dubious ownership), and the version silently falls back to the placeholder.
+# Allow it only for this script's git calls; the global config is not changed.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$root"
 
-# COPR 克隆的仓库可能没有拉标签:尝试补一次,失败不致命。
+# The repository COPR clones may not have tags fetched: try once to fetch them; failure is not fatal.
 git fetch --tags --quiet 2>/dev/null || true
 short=$(git rev-parse --short=8 HEAD)
 if desc=$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --long 2>/dev/null); then
@@ -47,8 +47,8 @@ top=$(mktemp -d)
 trap 'rm -rf "$top"' EXIT
 mkdir -p "$top/SOURCES"
 packaging/make-source.sh --version "$version" --outdir "$top/SOURCES" >/dev/null
-# COPR 把源码 RPM 里的 spec 和源码导入后再重新构建,命令行上的 --define 到那时已经丢了:
-# 版本和发布号要直接写进源码 RPM 里的 spec,不能只靠 --define。
+# COPR imports the spec and sources from the source RPM and builds again; the --define on the command line is already lost by then:
+# The version and release number must be written directly into the spec in the source RPM; they cannot rely on --define alone.
 spec=$top/pinshuo-mini.spec
 sed -E "s|^%\{!\?pkgversion:.*|%global pkgversion $version|; s|^%\{!\?pkgrelease:.*|%global pkgrelease $release|" \
     packaging/rpm/pinshuo-mini.spec >"$spec"

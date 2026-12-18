@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# 用真实万象数据在容器里跑万象后端,并经 gRPC 打字验证。结果要人工看,不属于自动门禁。
+# Runs the Wanxiang backend in a container with real Wanxiang data and checks typing over gRPC. The results must be checked by a person; this is not part of the automatic gate.
 #
-# 用法:
-#   backends/wanxiang/tests/smoke-real-wanxiang.sh <万象数据目录>
+# Usage:
+#   backends/wanxiang/tests/smoke-real-wanxiang.sh <Wanxiang data directory>
 #
-# <万象数据目录> 是一份万象方案(含 wanxiang.schema.yaml、lua/、wanxiang-lts-zh-hans.gram 等)的拷贝。
-# 它会被挂成容器里的可写用户目录:部署产物 build/ 和用户词库会写进去,所以请用专用拷贝,不要指向正在用的目录。
-# 首次运行要部署万象方案,可能要十几秒到几分钟。
+# <Wanxiang data directory> is a copy of a Wanxiang scheme (containing wanxiang.schema.yaml, lua/, wanxiang-lts-zh-hans.gram, etc.).
+# It is mounted as the writable user directory inside the container: deployment output (build/) and user dictionaries are written into it, so use a dedicated copy, not a directory in use.
+# The first run deploys the Wanxiang scheme, which can take from ten seconds to a few minutes.
 set -euo pipefail
 
-data=${1:?用法: smoke-real-wanxiang.sh <万象数据目录>}
-[ -f "$data/wanxiang.schema.yaml" ] || { echo "$data 里没有 wanxiang.schema.yaml" >&2; exit 2; }
+data=${1:?usage: smoke-real-wanxiang.sh <Wanxiang data directory>}
+[ -f "$data/wanxiang.schema.yaml" ] || { echo "$data has no wanxiang.schema.yaml" >&2; exit 2; }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)

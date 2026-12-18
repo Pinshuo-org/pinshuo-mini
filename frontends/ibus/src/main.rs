@@ -1,10 +1,10 @@
-//! IBus 引擎进程 `ibus-engine-pinshuo-mini`。
+//! IBus engine process `ibus-engine-pinshuo-mini`.
 //!
-//! 用法:`ibus-engine-pinshuo-mini [--ibus]`
-//! - `--ibus`  由 `ibus-daemon` 按组件文件的 `<exec>` 启动(安装后的方式):只请求总线名,组件已由守护进程读过。
-//! - 不带     自己向守护进程注册组件(开发时手动运行)。
+//! Usage: `ibus-engine-pinshuo-mini [--ibus]`
+//! - `--ibus`  started by `ibus-daemon` through the component file's `<exec>` (the installed way): only requests the bus name, since the daemon has already read the component.
+//! - no flag   registers the component with the daemon itself (manual run during development).
 //!
-//! Gateway 地址见 [`pinshuo_ibus::config`]:环境变量、配置文件、默认 socket,都没有就不启动(不用别的地址凑合)。
+//! For the Gateway address see [`pinshuo_ibus::config`]: environment variable, config file, default socket. If none is set, it does not start (it does not fall back to another address).
 
 use std::ffi::CString;
 use std::io::ErrorKind;
@@ -26,7 +26,7 @@ fn cstr(s: &str) -> CString {
     CString::new(s).expect("no NUL in a literal")
 }
 
-/// 读三级来源:环境变量、配置文件、XDG_RUNTIME_DIR 下的默认 socket。
+/// Reads the three sources: environment variable, config file, and the default socket under XDG_RUNTIME_DIR.
 fn gateway_address() -> Result<pinshuo_frontend_core::GatewayAddress, String> {
     let env = std::env::var(GATEWAY_ADDR_ENV).ok();
     let config_home = std::env::var("XDG_CONFIG_HOME")
@@ -37,7 +37,7 @@ fn gateway_address() -> Result<pinshuo_frontend_core::GatewayAddress, String> {
         Some(path) => match std::fs::read_to_string(&path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) => return Err(format!("读取 {path} 失败: {}", e.kind())),
+            Err(e) => return Err(format!("failed to read {path}: {}", e.kind())),
         },
         None => None,
     };
@@ -73,10 +73,10 @@ fn main() -> ExitCode {
     };
     engine::configure(Rc::new(Client::new(connection, DEFAULT_CALL_TIMEOUT, "ibus")));
 
-    // SAFETY: 以下是 libibus 的初始化和注册,都在主线程上,参数是有效的 C 字符串。
+    // SAFETY: the following is libibus initialization and registration, all on the main thread, with valid C string arguments.
     unsafe {
         ffi::ibus_init();
-        // 手写 FFI 的运行时核对:libibus 的 IBusEngine 布局和这里不一致就不启动(见 ffi.rs)。
+        // Runtime check of the hand-written FFI: if libibus's IBusEngine layout differs from this one, do not start (see ffi.rs).
         if let Err(message) = ffi::verify_layout() {
             eprintln!("ibus-engine-pinshuo-mini: {message}");
             return ExitCode::from(1);
@@ -87,7 +87,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
         let main_loop = glib::MainLoop::new(None, false);
-        // 守护进程断开(退出、重启)时引擎也退出,由守护进程按需重新拉起。
+        // When the daemon disconnects (exit, restart) the engine exits too; the daemon starts it again when needed.
         let bus_object: glib::Object = from_glib_none(bus as *mut glib::gobject_ffi::GObject);
         let quit_loop = main_loop.clone();
         bus_object.connect_local("disconnected", false, move |_| {

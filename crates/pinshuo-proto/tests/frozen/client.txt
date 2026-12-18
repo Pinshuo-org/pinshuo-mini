@@ -1,4 +1,4 @@
-# 冻结的协议清单,由测试 tests/protocol_contract.rs 比对。只能增加,不能删改;改了 .proto 之后用 PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract 重新生成,并检查 git diff 里没有删除的行。
+# Frozen protocol manifest, compared by the test tests/protocol_contract.rs. Additions only; no edits or deletions. After changing a .proto, regenerate it with PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract, and check that git diff shows no deleted lines.
 package pinshuo.client.v1
 service ClientService
 rpc OpenSession OpenSessionRequest OpenSessionResponse unary

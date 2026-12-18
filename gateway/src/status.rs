@@ -1,26 +1,26 @@
-//! 对外的状态模型:能力、后端和快照。
+//! The externally visible status model: capabilities, backends and snapshots.
 //!
-//! 能力状态按能力报告(mini 只有拼音一条)。取值与 `protocol/client/client.proto` 的
-//! `ServiceState` 一致:可用、降级、不可用;降级和不可用都带原因。
-//! [`CapabilityStatus::to_client_proto`] 把它转成前端协议的消息,前端服务用它回答 GetCapabilities。
+//! Capability status is reported per capability (mini has only one, pinyin). The values match the `ServiceState` in `protocol/client/client.proto`:
+//! available, degraded and unavailable; both degraded and unavailable carry a reason.
+//! [`CapabilityStatus::to_client_proto`] converts it to the frontend protocol message; the frontend service uses it to answer GetCapabilities.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use pinshuo_proto::client as pb;
 
-/// 能力。与引擎协议和客户端协议的能力一一对应。
+/// Capability. Corresponds one-to-one with the capabilities of the engine and client protocols.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Capability {
-    /// 拼音输入。
+    /// Pinyin input.
     Pinyin,
 }
 
 impl Capability {
-    /// 全部能力,固定顺序。
+    /// All capabilities, in a fixed order.
     pub const ALL: [Capability; 1] = [Capability::Pinyin];
 
-    /// 把引擎声明里的核心能力转成 Gateway 的能力。
+    /// Converts a core capability from an engine declaration into a Gateway capability.
     pub(crate) fn from_declared(value: pinshuo_proto::Capability) -> Self {
         match value {
             pinshuo_proto::Capability::Pinyin => Capability::Pinyin,
@@ -37,24 +37,24 @@ impl Capability {
 impl fmt::Display for Capability {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Capability::Pinyin => "拼音",
+            Capability::Pinyin => "pinyin",
         })
     }
 }
 
-/// 服务状态。
+/// Service state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceState {
-    /// 可用。
+    /// Available.
     Available,
-    /// 降级:仍可用,但变慢或部分受限,见原因。
+    /// Degraded: still usable, but slower or partly limited; see the reason.
     Degraded,
-    /// 不可用:暂时不接收该能力的请求,见原因。
+    /// Unavailable: temporarily not accepting requests for this capability; see the reason.
     Unavailable,
 }
 
 impl ServiceState {
-    /// 前端可以发送该能力的请求(可用或降级)。
+    /// The frontend may send requests for this capability (available or degraded).
     pub fn usable(self) -> bool {
         matches!(self, ServiceState::Available | ServiceState::Degraded)
     }
@@ -71,42 +71,42 @@ impl ServiceState {
 impl fmt::Display for ServiceState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            ServiceState::Available => "可用",
-            ServiceState::Degraded => "降级",
-            ServiceState::Unavailable => "不可用",
+            ServiceState::Available => "available",
+            ServiceState::Degraded => "degraded",
+            ServiceState::Unavailable => "unavailable",
         })
     }
 }
 
-/// 状态原因。
+/// Status reason.
 ///
-/// 对外协议只有有限的几种原因;这里多出的 `Timeout`、`Conflict`、`ProtocolMismatch`
-/// 在转成协议消息时归为 `OTHER`,具体说明放在 `detail` 里。
+/// The external protocol has only a limited set of reasons; the extra `Timeout`, `Conflict` and `ProtocolMismatch`
+/// are mapped to `OTHER` when converted to protocol messages, and the specifics go in `detail`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusReason {
-    /// 可用时没有原因。
+    /// No reason when available.
     None,
-    /// 后端启动中,或尚未完成首次连接。
+    /// Backend is starting, or the first connection has not completed yet.
     Starting,
-    /// 后端重启中。
+    /// Backend is restarting.
     Restarting,
-    /// 后端失败,需要修复或重启服务。
+    /// Backend failed; it needs repair or a service restart.
     Failed,
-    /// 缺少依赖,`detail` 说明缺什么。
+    /// A dependency is missing; `detail` says what is missing.
     DependencyMissing,
-    /// 响应变慢。
+    /// Responses are slow.
     SlowResponse,
-    /// Gateway 连不上后端,或连接中断。
+    /// The Gateway cannot reach the backend, or the connection was interrupted.
     Unreachable,
-    /// 请求超时:超过配置的超时仍未返回,按失败处理。
+    /// Request timed out: no reply within the configured timeout; treated as a failure.
     Timeout,
-    /// 没有后端登记声明该能力。
+    /// No registered backend declares this capability.
     NotConfigured,
-    /// 两个以上后端声明了同一能力。
+    /// Two or more backends declare the same capability.
     Conflict,
-    /// 后端的引擎协议版本与 Gateway 不兼容。
+    /// The backend's engine protocol version is incompatible with the Gateway.
     ProtocolMismatch,
-    /// 其他原因,见 `detail`。
+    /// Other reason; see `detail`.
     Other,
 }
 
@@ -129,25 +129,25 @@ impl StatusReason {
     }
 }
 
-/// 一种能力的当前状态。
+/// The current status of one capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapabilityStatus {
     pub capability: Capability,
     pub state: ServiceState,
     pub reason: StatusReason,
-    /// 给人看的简短说明。不含识别文字或拼音内容。
+    /// Short explanation for humans. Contains no recognized text or pinyin content.
     pub detail: String,
-    /// 路由到的后端标识。没有可用路由(未登记、冲突、后端未连上)时为 `None`。
+    /// Identifier of the backend routed to. `None` when there is no usable route (not registered, conflicting, or the backend is not connected).
     pub route: Option<String>,
 }
 
 impl CapabilityStatus {
-    /// 前端可以发送该能力的请求。
+    /// The frontend may send requests for this capability.
     pub fn usable(&self) -> bool {
         self.state.usable()
     }
 
-    /// 转成客户端协议的 `CapabilityStatus` 消息。
+    /// Converts to the client protocol's `CapabilityStatus` message.
     pub fn to_client_proto(&self) -> pb::CapabilityStatus {
         pb::CapabilityStatus {
             capability: self.capability.to_client() as i32,
@@ -159,24 +159,24 @@ impl CapabilityStatus {
     }
 }
 
-/// 登记表里一个后端的当前情况。
+/// The current state of one backend in the registry.
 ///
-/// 声明(`capabilities` 等)是最近一次成功发现的结果,后端断开后仍保留。
+/// Declarations (`capabilities` and so on) are the result of the last successful discovery and are kept after the backend disconnects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendStatus {
     pub id: String,
     pub address: String,
-    /// 传输是否已连上且完成能力发现。
+    /// Whether the transport is connected and capability discovery has completed.
     pub connected: bool,
     pub engine_id: Option<String>,
     pub protocol_version: Option<u32>,
     pub protocol_minor: Option<u32>,
-    /// 后端自报的版本(自由格式),只用于显示和排查。
+    /// The version the backend reports for itself (free-form); only for display and troubleshooting.
     pub engine_version: Option<String>,
-    /// 后端声明的标签和注解,原样保留,没连上过时为空。Gateway 不认识的键也在里面。
+    /// Labels and annotations declared by the backend, kept as-is; empty if it has never connected. Keys the Gateway does not recognize are included.
     pub labels: BTreeMap<String, String>,
     pub annotations: BTreeMap<String, String>,
-    /// 后端声明的能力。
+    /// Capabilities declared by the backend.
     pub capabilities: Vec<Capability>,
     pub state: ServiceState,
     pub reason: StatusReason,
@@ -184,7 +184,7 @@ pub struct BackendStatus {
 }
 
 impl BackendStatus {
-    /// 转成客户端协议的 `BackendStatus` 消息(只用于展示)。
+    /// Converts to the client protocol's `BackendStatus` message (for display only).
     pub fn to_client_proto(&self) -> pb::BackendStatus {
         pb::BackendStatus {
             backend_id: self.id.clone(),
@@ -202,7 +202,7 @@ impl BackendStatus {
     }
 }
 
-/// 某一时刻的全部状态:每种能力一条、每个后端一条。
+/// All status at one moment: one entry per capability and one per backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub capabilities: Vec<CapabilityStatus>,
@@ -210,7 +210,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// 转成客户端协议的 `GetCapabilitiesResponse`:全部能力和全部后端。
+    /// Converts to the client protocol's `GetCapabilitiesResponse`: all capabilities and all backends.
     pub fn to_overview(&self) -> pb::GetCapabilitiesResponse {
         pb::GetCapabilitiesResponse {
             protocol_version: pinshuo_proto::CLIENT_PROTOCOL_VERSION,
@@ -219,14 +219,14 @@ impl Snapshot {
         }
     }
 
-    /// 某种能力的状态。快照总是包含全部能力,所以只在没有该能力时返回 `None`。
+    /// The status of one capability. The snapshot always contains all capabilities, so this returns `None` only when the capability is absent.
     pub fn capability(&self, capability: Capability) -> Option<&CapabilityStatus> {
         self.capabilities
             .iter()
             .find(|status| status.capability == capability)
     }
 
-    /// 某个后端的状态。
+    /// The status of one backend.
     pub fn backend(&self, id: &str) -> Option<&BackendStatus> {
         self.backends.iter().find(|backend| backend.id == id)
     }

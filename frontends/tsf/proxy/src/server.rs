@@ -1,7 +1,7 @@
-//! 服务端:接受连接,把所有连接的所有工作投递到一个主循环线程顺序执行。
+//! Server: accepts connections and posts all work from all connections to one main loop thread, which runs it in order.
 //!
-//! 前端核心的控制器和客户端用 `Rc`,要求"全部在一个线程上调用":管道读线程只读帧并投递,
-//! 这里的循环线程是唯一碰 `Connection`、控制器和 Gateway 客户端的线程。
+//! The frontend core's controller and client use `Rc` and require "all calls on one thread": the pipe read threads only read frames and post them,
+//! and the loop thread here is the only thread that touches `Connection`, the controller and the Gateway client.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -21,14 +21,14 @@ use crate::host::EffectHost;
 use crate::log;
 use crate::transport::{FrameWriter, Listener};
 
-/// 前端标识,只用于 Gateway 的日志。
+/// Frontend identifier, used only in the Gateway's log.
 pub const FRONTEND_ID: &str = "tsf";
 
 pub enum Job {
     New(u64, Box<dyn FrameWriter>),
     Frame(u64, Vec<u8>),
     Closed(u64),
-    /// 经 `UiHost::main_thread_poster` 投递的闭包:在主循环线程上执行。
+    /// Closures posted through `UiHost::main_thread_poster`: run on the main loop thread.
     Call(Box<dyn FnOnce() + Send>),
     Quit,
 }
@@ -63,14 +63,14 @@ fn run_loop(rx: Receiver<Job>, tx: Sender<Job>, gateway: GatewayConnection) {
                 }
             }
             Job::Call(f) => f(),
-            // 连接掉了:Connection 的 Drop 会先 Reset 再 CloseSession
+            // connection dropped: Connection's Drop runs Reset, then CloseSession
             Job::Closed(id) => {
                 conns.remove(&id);
             }
             Job::Quit => break,
         }
     }
-    // 退出前把还开着的连接都清理掉(Drop)
+    // before exiting, clean up any connections still open (Drop)
     conns.clear();
 }
 
@@ -89,7 +89,7 @@ fn spawn_reader(id: u64, mut reader: Box<dyn Read + Send>, tx: Sender<Job>) {
 }
 
 impl Server {
-    /// 地址写错时返回错误;Gateway 没起来不是错误(连接是惰性的,按键时才连)。
+    /// Returns an error if the address is wrong; the Gateway not running is not an error (connections are lazy and are made only on key press).
     pub fn start(mut listener: impl Listener, address: &GatewayAddress) -> Result<Server, String> {
         let gateway = GatewayConnection::new(address)?;
         let (tx, rx) = channel::<Job>();
@@ -113,7 +113,7 @@ impl Server {
                         Ok(Some(acc)) => {
                             let id = next_id;
                             next_id += 1;
-                            // 先登记连接,再起读线程:同一个通道里 New 一定排在这条连接的 Frame 前面
+                            // register the connection first, then start its read thread: on the same channel, New is always queued before this connection's Frame
                             if acc_tx.send(Job::New(id, acc.writer)).is_err() {
                                 break;
                             }
@@ -132,12 +132,12 @@ impl Server {
         Ok(Server { tx, stop_accept, stopping, acceptor: Some(acceptor), looper: Some(looper) })
     }
 
-    /// 可以从别的线程(例如控制台事件的回调)让主循环退出。
+    /// Lets the main loop exit from another thread (for example, a console event callback).
     pub fn quit_handle(&self) -> Sender<Job> {
         self.tx.clone()
     }
 
-    /// 阻塞到主循环退出(收到 `Job::Quit`)。
+    /// Blocks until the main loop exits (on `Job::Quit`).
     pub fn wait(&mut self) {
         if let Some(h) = self.looper.take() {
             let _ = h.join();

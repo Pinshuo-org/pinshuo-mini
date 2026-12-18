@@ -1,6 +1,6 @@
-//! 构建脚本:找到 libime 和 fcitx-utils 的头文件(说明装了 libime-devel、fcitx5-devel)就编译 C++ 薄壳并链接 libime,
-//! 打开 `pinshuo_libime`。找不到就不报错,以"没有引擎"的方式构建:服务照常起来,健康状态报告缺少依赖。
-//! 头文件目录可用环境变量 `PINSHUO_LIBIME_INCLUDE`(libime 的 `LibIME` 目录)和 `PINSHUO_FCITX_UTILS_INCLUDE` 指定。
+//! Build script: finds the libime and fcitx-utils header files (libime-devel and fcitx5-devel are installed), then compiles the C++ shim and links libime,
+//! opening `pinshuo_libime`. If they are not found, it does not fail; it builds in "no engine" mode: the service still starts, and the health status reports the missing dependency.
+//! The header directories can be set with the environment variables `PINSHUO_LIBIME_INCLUDE` (libime's `LibIME` directory) and `PINSHUO_FCITX_UTILS_INCLUDE`.
 
 use std::path::PathBuf;
 
@@ -25,10 +25,10 @@ fn main() {
         "fcitx-utils/macros.h",
     );
     let (Some(libime), Some(fcitx)) = (libime, fcitx) else {
-        println!("cargo:warning=未找到 libime 或 fcitx-utils 的头文件(需要 libime-devel、fcitx5-devel):libime 后端以无引擎方式构建,健康状态会报告缺少依赖");
+        println!("cargo:warning=libime or fcitx-utils header files not found (requires libime-devel and fcitx5-devel): the libime backend is built in no-engine mode, and the health status will report the missing dependency");
         return;
     };
-    // fcitx-utils 的头文件还会引用同级的 Fcitx5Config 等,取它的上一级一并放进搜索路径。
+    // The fcitx-utils headers also reference sibling files such as Fcitx5Config, so its parent directory is added to the search path as well.
     let mut build = cc::Build::new();
     build
         .cpp(true)

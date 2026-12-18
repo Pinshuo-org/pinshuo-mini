@@ -1,15 +1,15 @@
-// 插件加载测试:拼音插件(pinshuo-mini)在进程内 fcitx5 里加载。
-// 地址解析本身(unix:/绝对路径、tcp:127.0.0.1:端口、拒绝别的写法、三级来源的优先级)在核心的 Rust 测试里
-// (core/src/config.rs、frontends/core 的 GatewayAddress),这里测壳和核心接起来之后的行为。
+// Plugin load test: the pinyin plugin (pinshuo-mini) is loaded in the in-process fcitx5.
+// Address parsing itself (unix:/absolute/path, tcp:127.0.0.1:port, other forms refused, priority of the three sources) is covered by the core's Rust tests
+// (core/src/config.rs, GatewayAddress in frontends/core). Here we test the behavior once the shell and the core are connected.
 //
-// 用法:load-harness <模式> <构建目录> [--installed]
-//   unix     PINSHUO_MINI_GATEWAY=unix:<假 Gateway 的 socket>:插件加载,一次能力查询到达假 Gateway
-//   tcp      同上,地址是 tcp:127.0.0.1:<端口>
-//   file     没有环境变量,地址来自 $XDG_CONFIG_HOME/pinshuo-mini/frontend.toml
-//   default  没有环境变量也没有配置文件,地址是 $XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock 这个默认 socket
-//   missing  三个来源都没有(没有 XDG_RUNTIME_DIR):插件拒绝加载,错误写进日志,假 Gateway 不收到任何请求
-//   invalid  PINSHUO_MINI_GATEWAY=localhost:50051(不是可接受的写法):同 missing,而且不退回默认 socket
-//   down     地址合法但没有 Gateway 在听:插件照常加载(能力未知只是警告),加载在期限内完成
+// Usage: load-harness <mode> <build dir> [--installed]
+//   unix     PINSHUO_MINI_GATEWAY=unix:<fake Gateway socket>: plugin loads, one capability query reaches the fake Gateway
+//   tcp      same, address is tcp:127.0.0.1:<port>
+//   file     no environment variable; the address comes from $XDG_CONFIG_HOME/pinshuo-mini/frontend.toml
+//   default  no environment variable and no config file; the address is the default socket $XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock
+//   missing  none of the three sources (no XDG_RUNTIME_DIR): the plugin refuses to load, the error goes to the log, and the fake Gateway receives no requests
+//   invalid  PINSHUO_MINI_GATEWAY=localhost:50051 (not an accepted form): same as missing, and does not fall back to the default socket
+//   down     the address is valid but no Gateway is listening: the plugin loads as usual (unknown capabilities are only a warning), and loading finishes within the deadline
 #include "harness.h"
 
 #include <arpa/inet.h>
@@ -31,7 +31,7 @@ int freePort() {
     return ntohs(a.sin_port);
 }
 
-// 进程里映射了几份核心库(按路径去重)。
+// how many copies of the core library are mapped in the process (deduplicated by path).
 std::set<std::string> mappedCores() {
     std::set<std::string> paths;
     std::istringstream maps(slurp("/proc/self/maps"));
@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<Gateway> gateway;
     const bool serving = mode != "down" && mode != "missing" && mode != "invalid";
     if (serving) {
-        // default 模式:假 Gateway 必须听在默认 socket 上($XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock)。
+        // default mode: the fake Gateway must listen on the default socket ($XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock).
         fs::path dir = box.dir;
         if (mode == "default") {
             dir = box.dir / "run" / "pinshuo-mini";
@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
         fs::create_directories(box.dir / "config" / "pinshuo-mini");
         std::ofstream(box.dir / "config" / "pinshuo-mini" / "frontend.toml") << "gateway = \"" << gateway->target() << "\"\n";
     }
-    // missing:连默认 socket 的来源(XDG_RUNTIME_DIR)也拿掉。invalid:有 XDG_RUNTIME_DIR 也不能退回默认 socket。
+    // missing: also removes the source of the default socket (XDG_RUNTIME_DIR). invalid: even with XDG_RUNTIME_DIR set, it must not fall back to the default socket.
     if (mode == "missing") unsetenv("XDG_RUNTIME_DIR");
 
     Ctx ctx;

@@ -2,8 +2,8 @@ Source: pinshuo-mini
 Section: utils
 Priority: optional
 Maintainer: Pinshuo-org <noreply@pinshuo.hagicode.com>
-# Rust 工具链(cargo)不在这里列:发行版自带的版本偏旧,构建用 rustup 装的稳定版(debian/rules 会检查 cargo 在不在)。
-# fcitx5 要 5.1.9 以上(源码用到的接口);Debian 13 是 5.1.12。
+# The Rust toolchain (cargo) is not listed here: the distribution's version is too old, so the build uses stable installed with rustup (debian/rules checks whether cargo is present).
+# fcitx5 needs 5.1.9 or newer (the interfaces the source uses); Debian 13 has 5.1.12.
 Build-Depends: debhelper-compat (= 13),
                cmake,
                ninja-build,
@@ -32,8 +32,8 @@ Depends: ${shlibs:Depends}, ${misc:Depends}, ibus
 Description: Pinshuo mini pinyin input method for IBus
  Pinshuo mini pinyin input method for IBus. It talks to the Pinshuo mini
  Gateway; candidates are shown in IBus's own candidate window. After
- installing, restart IBus (ibus restart) and add "拼说mini" in the input
- method settings.
+ installing, restart IBus (ibus restart) and add "Pinshuo mini" (shown as
+ "拼说mini" in a Chinese UI) in the input method settings.
  .
  This package contains only the IBus engine. The Gateway and the pinyin
  backend run separately (see deploy/ in the source repository).

@@ -1,21 +1,21 @@
-//! 拼说mini TSF 的 DLL 与代理进程之间的线协议。
+//! Wire protocol between the Pinshuo mini TSF DLL and the proxy process.
 //!
-//! 帧:u32 小端的载荷长度 + 载荷;载荷:u8 消息类型 + 字段。字符串:u32 长度 + UTF-8 字节。整数一律小端。
-//! 请求与应答:DLL 发出 `Key` 后同步等 `KeyReply`;`KeyReply` 之前代理可能先发若干 `Render` 和 `Commit`。
+//! Frame: little-endian u32 payload length + payload; payload: u8 message type + fields. String: u32 length + UTF-8 bytes. Integers are always little-endian.
+//! Request and reply: after the DLL sends `Key` it synchronously waits for `KeyReply`; before `KeyReply` the proxy may first send some `Render` and `Commit` messages.
 //!
-//! 与完整版的线协议相比去掉了:`Caret`(光标矩形,给候选卡片摆位置用)、`Render` 末尾的 `card` 标志(界面辅助进程在画)。
-//! mini 没有界面辅助进程,候选只画在 DLL 自己的 GDI 候选窗里。不在 DLL 与代理之间传输拼音以外的东西。
-//! 其余字节与完整版一致,由 `tests` 里的黄金字节固定。
+//! Compared with the full version's wire protocol, this removes `Caret` (the cursor rectangle, used to position the candidate card) and the `card` flag at the end of `Render` (drawn by the UI helper process).
+//! mini has no UI helper process; candidates are drawn only in the DLL's own GDI candidate window. Nothing other than pinyin is sent between the DLL and the proxy.
+//! The remaining bytes match the full version and are pinned by the golden bytes in `tests`.
 
 use std::io::{self, Read, Write};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-/// 单帧载荷上限,防止对端出错时按垃圾长度分配内存。
+/// Upper limit on a single frame's payload, so a faulty peer cannot make us allocate memory based on garbage lengths.
 pub const MAX_FRAME_PAYLOAD: u32 = 1 << 20;
-/// 一页最多几个候选;64 是对垃圾数据的防线。
+/// Maximum candidates per page; 64 is a guard against garbage data.
 pub const MAX_CANDIDATES: u32 = 64;
 
-/// 修饰键位,取值与 IBus 的修饰键掩码同值。
+/// Modifier bits; the values are the same as IBus's modifier masks.
 pub const MOD_SHIFT: u32 = 1 << 0;
 pub const MOD_CTRL: u32 = 1 << 2;
 pub const MOD_ALT: u32 = 1 << 3;
@@ -24,14 +24,14 @@ pub const MOD_SUPER: u32 = 1 << 6;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Msg {
-    // DLL → 代理
+    // DLL → proxy
     Hello = 0x01,
     Key = 0x02,
     Focus = 0x03,
     Reset = 0x04,
     PickRow = 0x05,
     Bye = 0x07,
-    // 代理 → DLL
+    // proxy → DLL
     HelloAck = 0x81,
     Render = 0x82,
     Commit = 0x83,
@@ -56,7 +56,7 @@ impl Msg {
     }
 }
 
-/// 写一条消息的载荷,`frame()` 给出带长度前缀的完整帧。
+/// Write one message's payload; `frame()` gives the complete frame with its length prefix.
 pub struct Writer {
     buf: Vec<u8>,
 }
@@ -90,7 +90,7 @@ impl Writer {
     }
 }
 
-/// 读载荷。任何一次越界读都把 `ok()` 置为假并返回零值;调用者读完后检查一次。
+/// Read payload. Any out-of-bounds read sets `ok()` to false and returns a zero value; the caller checks once after reading.
 pub struct Reader<'a> {
     p: &'a [u8],
     pos: usize,
@@ -108,7 +108,7 @@ impl<'a> Reader<'a> {
         }
         true
     }
-    /// 消息类型;未知类型返回 None 并使 `ok()` 为假。
+    /// Message type; an unknown type returns None and makes `ok()` false.
     pub fn msg(&mut self) -> Option<Msg> {
         let t = self.u8();
         let m = Msg::from_u8(t);
@@ -146,7 +146,7 @@ impl<'a> Reader<'a> {
         if !self.ok || !self.need(len) {
             return String::new();
         }
-        // 不校验 UTF-8:宽容地替换非法字节,不因对端的垃圾数据 panic。
+        // UTF-8 is not validated: invalid bytes are replaced leniently, so the peer's garbage data does not cause a panic.
         let s = String::from_utf8_lossy(&self.p[self.pos..self.pos + len]).into_owned();
         self.pos += len;
         s
@@ -156,12 +156,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// 一次按键产生的画面效果。
+/// The display effect produced by one key press.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RenderState {
     pub composing: bool,
     pub preedit: String,
-    /// 光标位置,按预编辑里的字节计。
+    /// Cursor position, counted in bytes of the preedit.
     pub cursor: u32,
     pub highlight: u32,
     pub candidates: Vec<String>,
@@ -194,11 +194,11 @@ pub fn decode_render(r: &mut Reader) -> Option<RenderState> {
     Some(RenderState { composing, preedit, cursor, highlight, candidates })
 }
 
-/// DLL → 代理。
+/// DLL → proxy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToProxy {
     Hello { version: u32, instance: u64, pid: u32 },
-    /// `probe` 为真时只问"这个键会不会被吃掉",不改变任何状态(对应 TSF 的 `OnTestKeyDown`)。
+    /// `probe` is true, only asks "would this key be consumed", without changing any state (corresponds to TSF's `OnTestKeyDown`).
     Key { keysym: u32, mods: u32, release: bool, probe: bool },
     Focus { focus_in: bool },
     Reset,
@@ -234,7 +234,7 @@ impl ToProxy {
     }
 }
 
-/// 代理 → DLL。
+/// proxy → DLL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromProxy {
     HelloAck { version: u32, gateway_ok: bool },
@@ -267,7 +267,7 @@ impl FromProxy {
     }
 }
 
-/// 从字节流读一帧载荷。长度超过上限按协议错误处理(`InvalidData`),不分配。
+/// Read one frame's payload from a byte stream. A length over the limit is treated as a protocol error (`InvalidData`) and nothing is allocated.
 pub fn read_frame<R: Read>(r: &mut R) -> io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
@@ -293,7 +293,7 @@ mod tests {
         s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
     }
 
-    // 黄金字节:逐字节写死,不用被测的编码器生成。字节布局与完整版(`repos/pinshuo/frontends/tsf/ipc`)的同名消息相同。
+    // Golden bytes: hard-coded byte by byte, not generated by the encoder under test. The byte layout is the same as the same-named messages in the full version (`repos/pinshuo/frontends/tsf/ipc`).
     const HELLO: &str = "11 00 00 00 01 01 00 00 00 08 07 06 05 04 03 02 01 92 10 00 00";
     const KEY: &str = "0b 00 00 00 02 6e 00 00 00 05 00 00 00 00 01";
     const FOCUS_IN: &str = "02 00 00 00 03 01";
@@ -340,19 +340,19 @@ mod tests {
 
     #[test]
     fn caret_is_not_part_of_the_mini_protocol() {
-        // 完整版的 Caret(0x06)在 mini 里不存在:当作未知类型拒绝。
+        // The full version's Caret (0x06) does not exist in mini: it is rejected as an unknown type.
         assert_eq!(ToProxy::decode(&hex("06 fb ff ff ff 64 00 00 00 07 00 00 00 18 00 00 00")), None);
     }
 
     #[test]
     fn rejects_garbage() {
-        // 空载荷、未知类型、越界读、候选数超限都不能成功解码,也不能 panic。
+        // Empty payload, unknown type, out-of-bounds read and too many candidates must all fail to decode, and must not panic.
         assert_eq!(ToProxy::decode(&[]), None);
         assert_eq!(ToProxy::decode(&[0x7f]), None);
-        assert_eq!(ToProxy::decode(&hex("02 6e 00")), None); // Key 被截断
-        assert_eq!(FromProxy::decode(&hex("82 01 00 00 00 00 00 00 00 00 00 00 00 ff ff ff ff")), None); // 候选数 4294967295
-        assert_eq!(FromProxy::decode(&hex("83 ff ff ff 7f 41")), None); // 字符串长度超过载荷
-        // 方向不对:代理消息不能被当作 DLL 消息解,反之亦然
+        assert_eq!(ToProxy::decode(&hex("02 6e 00")), None); // Key is truncated
+        assert_eq!(FromProxy::decode(&hex("82 01 00 00 00 00 00 00 00 00 00 00 00 ff ff ff ff")), None); // candidate count 4294967295
+        assert_eq!(FromProxy::decode(&hex("83 ff ff ff 7f 41")), None); // string length exceeds the payload
+        // wrong direction: a proxy message must not decode as a DLL message, and vice versa
         assert_eq!(ToProxy::decode(&hex("84 01")), None);
         assert_eq!(FromProxy::decode(&hex("02 00 00 00 00 00 00 00 00 00 00")), None);
     }
@@ -361,7 +361,7 @@ mod tests {
     fn frame_io_enforces_limits() {
         let ok = ToProxy::Reset.encode();
         assert_eq!(read_frame(&mut &ok[..]).unwrap(), vec![0x04]);
-        // 长度为 0、超过上限、被截断都是错误
+        // a length of 0, a length over the limit, and truncation are all errors
         assert!(read_frame(&mut &hex("00 00 00 00")[..]).is_err());
         assert!(read_frame(&mut &hex("01 00 10 00 04")[..]).is_err());
         assert!(read_frame(&mut &hex("05 00 00 00 04")[..]).is_err());

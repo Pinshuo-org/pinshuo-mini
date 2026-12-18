@@ -1,11 +1,11 @@
-//! 键符号到 Windows 虚拟键码的映射。对应完整版的 `pinyin.rs` 里的 `map_key_sym`。
+//! Mapping from key symbols to Windows virtual key codes. Corresponds to `map_key_sym` in `pinyin.rs` of the full version.
 //!
-//! 输入是 X11 keysym(fcitx5 的 `FcitxKey_*` 和 IBus 的 `IBUS_KEY_*` 与它同值;Windows TSF 的适配层自己把虚拟键换成 keysym 或直接用)。
-//! 输出是 `client.proto` 的 `KeyEvent.virtual_key` 约定的虚拟键码。返回 0 表示没有对应的虚拟键:该键不发给 Gateway,交还应用。
+//! The input is an X11 keysym (fcitx5's `FcitxKey_*` and IBus's `IBUS_KEY_*` have the same values; the Windows TSF adapter converts its virtual keys to keysyms itself or uses them directly).
+//! The output is a virtual key code as defined by `KeyEvent.virtual_key` in `client.proto`. Returns 0 when there is no matching virtual key: the key is not sent to the Gateway and is handed back to the application.
 //!
-//! 适配层负责过滤抬起事件和带 Ctrl、Alt、Super 或 Shift 的键(字母加 Shift 也交还应用),这里不看修饰键。
+//! The adapter filters out key-release events and keys with Ctrl, Alt, Super or Shift (letters with Shift are also handed back to the application); this module does not look at modifiers.
 
-// Windows 虚拟键码。
+// Windows virtual key codes.
 pub const VK_BACKSPACE: u32 = 0x08;
 pub const VK_TAB: u32 = 0x09;
 pub const VK_RETURN: u32 = 0x0D;
@@ -23,7 +23,7 @@ pub const VK_INSERT: u32 = 0x2D;
 pub const VK_DELETE: u32 = 0x2E;
 pub const VK_NUMPAD0: u32 = 0x60;
 
-// X11 keysym(与 fcitx5 和 IBus 同值)。
+// X11 keysyms (same values as fcitx5 and IBus).
 const KEY_BACKSPACE: u32 = 0xff08;
 const KEY_TAB: u32 = 0xff09;
 const KEY_RETURN: u32 = 0xff0d;
@@ -42,28 +42,28 @@ const KEY_KP_0: u32 = 0xffb0;
 const KEY_KP_9: u32 = 0xffb9;
 const KEY_DELETE: u32 = 0xffff;
 
-/// 选词数字键 1 到 9:对应页内下标 0 到 8(`PinyinSelectRequest.index_in_page`)。
+/// Candidate-selection digit keys 1 to 9: they map to the index on the page, 0 to 8 (`PinyinSelectRequest.index_in_page`).
 const FIRST_SELECT_VK: u32 = b'1' as u32;
 const LAST_SELECT_VK: u32 = b'9' as u32;
 
-/// 是不是字母键(虚拟键 A 到 Z)。字母在没有组合时开始组合。
+/// Whether it is a letter key (virtual keys A to Z). A letter starts a composition when there is none.
 pub fn is_letter(virtual_key: u32) -> bool {
     (b'A' as u32..=b'Z' as u32).contains(&virtual_key)
 }
 
-/// 数字键 1 到 9 的页内下标(0 到 8)。其他键返回 `None`。数字 0 不是选词键,交给 Gateway。
+/// Index on the page (0 to 8) for digit keys 1 to 9. Other keys return `None`. The digit 0 is not a selection key; it goes to the Gateway.
 pub fn select_row_of(virtual_key: u32) -> Option<u32> {
     (FIRST_SELECT_VK..=LAST_SELECT_VK)
         .contains(&virtual_key)
         .then(|| virtual_key - FIRST_SELECT_VK)
 }
 
-/// keysym → 虚拟键码。见模块注释。
+/// keysym → virtual key code. See the module comment.
 pub fn map_key_sym(sym: u32) -> u32 {
     match sym {
-        0x61..=0x7a => sym - 0x61 + 0x41, // 小写字母:虚拟键是大写字母
+        0x61..=0x7a => sym - 0x61 + 0x41, // lowercase letters: the virtual key is the uppercase letter
         0x41..=0x5a => sym,
-        0x30..=0x39 => sym, // 主键盘数字
+        0x30..=0x39 => sym, // digits on the main keyboard
         KEY_KP_0..=KEY_KP_9 => VK_NUMPAD0 + (sym - KEY_KP_0),
         0x20 => VK_SPACE,
         KEY_BACKSPACE => VK_BACKSPACE,
@@ -80,7 +80,7 @@ pub fn map_key_sym(sym: u32) -> u32 {
         KEY_DOWN => VK_DOWN,
         KEY_INSERT => VK_INSERT,
         KEY_DELETE => VK_DELETE,
-        // 美式键盘的标点(不带 Shift 的位置),虚拟键是 VK_OEM_*。
+        // US keyboard punctuation (unshifted positions); the virtual keys are VK_OEM_*.
         0x3b => 0xBA, // ';'  VK_OEM_1
         0x3d => 0xBB, // '='  VK_OEM_PLUS
         0x2c => 0xBC, // ','  VK_OEM_COMMA
@@ -152,9 +152,9 @@ mod tests {
             0xffe5,    // Caps_Lock
             0xffab,    // KP_Add
             0xffe1,    // Shift_L
-            0x21,      // !(带 Shift 的符号,交还应用)
+            0x21,      // ! (shifted symbol, handed back to the application)
             0x7e,      // ~
-            0x4e00,    // 汉字
+            0x4e00,    // CJK ideograph
         ] {
             assert_eq!(map_key_sym(sym), 0, "keysym {sym:#x}");
         }

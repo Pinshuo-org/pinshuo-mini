@@ -1,11 +1,11 @@
-//! 把青简的 `Engine` 接到拼说的 [`Ime`] 接口上。
+//! Connects Qingjian's `Engine` to Pinshuo's [`Ime`] interface.
 //!
-//! - 一个进程里只有一个 `Engine`(词库和学习数据只有一份),每个拼说会话是一份 `EngineSession`;
-//!   每次操作先 `swap_session` 换进来、做完再换出去。`Engine` 是 `Send` 不是 `Sync`,所以整个放在一把锁里。
-//! - 选词时关掉 `hold_selections`:候选比输入短(`kaifazhe` 选了"开发")时,青简立刻返回选中的文字,
-//!   剩余拼音留在它的缓冲区。这正是拼说协议要的"部分选词当场上屏、剩余拼音留在组合里",
-//!   所以 `ImeContext::sel_start` 恒为 0,协议层不需要走"取出已选文字再重放"的那条路。
-//! - 隐私:预编辑、候选、上屏文字不写日志。
+//! - One `Engine` per process (the dictionary and learned data exist once); each Pinshuo session is one `EngineSession`;
+//!   each operation first swaps it in with `swap_session`, and swaps it out when done. `Engine` is `Send` but not `Sync`, so the whole thing sits under one lock.
+//! - Selection turns off `hold_selections`: when the candidate is shorter than the input (`kaifazhe` with 开发 selected), Qingjian returns the selected text immediately,
+//!   and the remaining pinyin stays in its buffer. This is exactly what the Pinshuo protocol wants: partial selection commits on the spot, and the remaining pinyin stays in the composition.
+//!   So `ImeContext::sel_start` is always 0, and the protocol layer does not need the "extract the selected text and replay" path.
+//! - Privacy: pre-edit, candidates and committed text are not written to logs.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -14,14 +14,14 @@ use pinshuo_backend_wanxiang::keymap::{XK_BACKSPACE, XK_ESCAPE, XK_RETURN};
 use pinshuo_backend_wanxiang::{Ime, ImeContext};
 use qingjian_core::{Backspace, Engine, EngineSession};
 
-/// 每次最多交给协议层的候选数。青简自己的查询最多给 500 个,拼说的页大小是 5,取一百个绰绰有余。
+/// Maximum number of candidates handed to the protocol layer at once. Qingjian's own query returns at most 500, and Pinshuo's page size is 5, so one hundred is more than enough.
 const MAX_CANDIDATES: usize = 100;
-/// 青简里的页大小由前端决定,这里按拼说协议的默认值报。
+/// The page size in Qingjian is decided by the frontend; it is reported here as the default value of the Pinshuo protocol.
 const PAGE_SIZE: u32 = 5;
 
 struct Slot {
     session: EngineSession,
-    /// 已上屏、还没被 `take_commit` 取走的文字。
+    /// Text that has been committed but not yet taken by `take_commit`.
     commit: Option<String>,
 }
 
@@ -37,7 +37,7 @@ pub struct QingjianIme {
 
 impl QingjianIme {
     pub fn new(mut engine: Engine) -> Self {
-        // 见模块说明:选词后剩余拼音留在缓冲区,选中的文字立刻返回。
+        // See the module notes: after a selection the remaining pinyin stays in the buffer, and the selected text is returned at once.
         engine.set_hold_selections(false);
         Self {
             inner: Mutex::new(Inner {
@@ -54,7 +54,7 @@ impl QingjianIme {
 }
 
 impl Inner {
-    /// 把会话 `id` 换进引擎,执行 `f`,再换出去。会话不存在时返回 `None`。
+    /// Swaps session `id` into the engine, runs `f`, and swaps it back out. Returns `None` if the session does not exist.
     fn with_session<R>(&mut self, id: u64, f: impl FnOnce(&mut Engine, &mut Option<String>) -> R) -> Option<R> {
         let slot = self.sessions.get_mut(&id)?;
         self.engine.swap_session(&mut slot.session);
@@ -86,7 +86,7 @@ impl Ime for QingjianIme {
     fn process_key(&self, id: u64, keycode: u32, _mask: u32) -> bool {
         self.lock()
             .with_session(id, |engine, commit| match keycode {
-                // 小写字母进组合。大写和其他可打印字符青简有自己的规则(英文直输、标点),拼说的后端协议只发字母。
+                // Lowercase letters go into the composition. Uppercase and other printable characters follow Qingjian's own rules (direct English input, punctuation); the Pinshuo backend protocol sends only letters.
                 0x61..=0x7a => {
                     engine.push(keycode as u8 as char);
                     true
@@ -98,7 +98,7 @@ impl Ime for QingjianIme {
                     engine.clear();
                     true
                 }
-                // 回车:原样上屏拼音(和 librime 的行为一致)。
+                // Enter commits the pinyin as-is (consistent with librime's behavior).
                 XK_RETURN if !engine.composition().is_empty() => {
                     *commit = Some(engine.take_raw());
                     true
@@ -128,7 +128,7 @@ impl Ime for QingjianIme {
                     .take(MAX_CANDIDATES)
                     .map(|c| c.text)
                     .collect(),
-                // 解析失败(例如全是不认识的字母):没有候选,组合仍然存在,让用户退格。
+                // Parse failure (for example, all unrecognized letters): no candidates, but the composition still exists, so the user can backspace.
                 Err(_) => Vec::new(),
             };
             ImeContext {
@@ -153,7 +153,7 @@ impl Ime for QingjianIme {
                 };
                 let text = engine.commit(&candidate);
                 if !text.is_empty() {
-                    // 部分选词时是这一次选中的文字;整段选完时是连同前面留着的一起(hold 关了,所以就是这一次的)。
+                    // For a partial selection this is the text selected this time; for a whole-segment selection it is that together with what was held earlier (hold is off, so it is just this time's).
                     commit.get_or_insert_with(String::new).push_str(&text);
                 }
                 true

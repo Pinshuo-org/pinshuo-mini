@@ -1,7 +1,7 @@
-//! 连接 Gateway 的 ClientService,并把每个 RPC 的业务错误转成 [`CliError`]。
+//! Connects to the Gateway's ClientService and turns each RPC's business error into a [`CliError`].
 //!
-//! 只做传输和协议层的包装,不保存输入状态:候选和组合都在 Gateway 里。
-//! 错误信息不含输入的拼音:业务错误只带 Gateway 给的错误码和简短说明。
+//! Only wraps transport and protocol; it keeps no input state: candidates and the composition live in the Gateway.
+//! Error messages do not include the input pinyin: business errors carry only the Gateway's error code and short description.
 
 use std::error::Error;
 use std::time::Duration;
@@ -23,20 +23,20 @@ use crate::address::Address;
 use crate::error::CliError;
 use crate::format;
 
-/// 前端标识,写在 `OpenSession` 里,只用于 Gateway 的日志和状态展示。
+/// Frontend identifier, sent in `OpenSession`; used only for the Gateway's logs and status display.
 const FRONTEND_ID: &str = "pinshuo-cli";
-/// 建立连接的超时。Gateway 没起时尽快失败,脚本不用一直等。
+/// Connection timeout. Fails quickly when the Gateway is not running, so scripts do not wait for long.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-/// 单次请求的超时。
+/// Timeout for a single request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 已连上 Gateway 的客户端。
+/// A client connected to the Gateway.
 pub struct Client {
     grpc: ClientServiceClient<Channel>,
 }
 
 impl Client {
-    /// 按地址连接。连接失败时错误信息说明原因(例如 socket 不存在),不含输入内容。
+    /// Connects by address. On failure the error message gives the cause (for example, the socket does not exist) and contains no input.
     pub async fn connect(address: &Address) -> Result<Self, CliError> {
         let channel = match address {
             Address::Tcp(addr) => {
@@ -65,13 +65,13 @@ impl Client {
                     .await
             }
         }
-        .map_err(|err| CliError::Failed(format!("连接 Gateway 失败: {}", error_chain(&err))))?;
+        .map_err(|err| CliError::Failed(format!("failed to connect to Gateway: {}", error_chain(&err))))?;
         Ok(Self {
             grpc: ClientServiceClient::new(channel),
         })
     }
 
-    /// `GetCapabilities`:能力和后端的当前快照。
+    /// `GetCapabilities`: current snapshot of capabilities and backends.
     pub async fn capabilities(&mut self) -> Result<GetCapabilitiesResponse, CliError> {
         let response = self
             .grpc
@@ -81,7 +81,7 @@ impl Client {
         Ok(response.into_inner())
     }
 
-    /// `OpenSession`:返回 Gateway 分配的会话 ID。协议版本不一致时报错。
+    /// `OpenSession`: returns the session ID assigned by the Gateway. Reports an error when the protocol versions differ.
     pub async fn open_session(&mut self) -> Result<String, CliError> {
         let response = self
             .grpc
@@ -95,12 +95,12 @@ impl Client {
             Some(open_session_response::Outcome::Result(result)) => {
                 if result.protocol_version != CLIENT_PROTOCOL_VERSION {
                     return Err(CliError::Failed(format!(
-                        "协议版本不一致:客户端 {CLIENT_PROTOCOL_VERSION},Gateway {}",
+                        "protocol version mismatch: client {CLIENT_PROTOCOL_VERSION}, Gateway {}",
                         result.protocol_version
                     )));
                 }
                 if result.session_id.is_empty() {
-                    return Err(CliError::Failed("Gateway 返回的会话 ID 为空".to_string()));
+                    return Err(CliError::Failed("Gateway returned an empty session ID".to_string()));
                 }
                 Ok(result.session_id)
             }
@@ -125,7 +125,7 @@ impl Client {
         }
     }
 
-    /// `PinyinKey`:发一个虚拟键码。
+    /// `PinyinKey`: sends one virtual key code.
     pub async fn key(
         &mut self,
         session_id: &str,
@@ -150,7 +150,7 @@ impl Client {
         }
     }
 
-    /// `PinyinPage`:向前或向后翻页,返回新的候选页。
+    /// `PinyinPage`: pages forward or backward and returns the new candidate page.
     pub async fn page(
         &mut self,
         session_id: &str,
@@ -172,7 +172,7 @@ impl Client {
         }
     }
 
-    /// `PinyinSelect`:按页内下标选词。`snapshot` 是候选页给的快照号,0 表示不校验。
+    /// `PinyinSelect`: picks a candidate by its index on the page. `snapshot` is the snapshot number from the candidate page; 0 means no check.
     pub async fn select(
         &mut self,
         session_id: &str,
@@ -196,7 +196,7 @@ impl Client {
         }
     }
 
-    /// `PinyinReset`:清空预编辑和候选。
+    /// `PinyinReset`: clears the preedit and candidates.
     pub async fn reset(&mut self, session_id: &str) -> Result<(), CliError> {
         let response = self
             .grpc
@@ -214,29 +214,29 @@ impl Client {
     }
 }
 
-/// 业务错误:能力不可用归为退出码 3,其余归为 1。
+/// Business errors: capability unavailable maps to exit code 3, everything else to 1.
 pub fn business_error(err: &ClientError) -> CliError {
     let code = format::error_code_name(err.code);
     if err.code == ClientErrorCode::CapabilityUnavailable as i32 {
-        CliError::Unavailable(format!("拼音能力不可用({code}): {}", err.message))
+        CliError::Unavailable(format!("pinyin capability unavailable({code}): {}", err.message))
     } else {
-        CliError::Failed(format!("Gateway 返回错误({code}): {}", err.message))
+        CliError::Failed(format!("Gateway returned an error({code}): {}", err.message))
     }
 }
 
 fn rpc_error(status: tonic::Status) -> CliError {
     CliError::Failed(format!(
-        "Gateway 请求失败({}): {}",
+        "Gateway request failed({}): {}",
         status.code(),
         status.message()
     ))
 }
 
 fn empty_response() -> CliError {
-    CliError::Failed("Gateway 返回了空响应".to_string())
+    CliError::Failed("Gateway returned an empty response".to_string())
 }
 
-/// 把错误和它的来源连成一行,例如 `transport error: No such file or directory`。
+/// Joins an error and its sources into one line, for example `transport error: No such file or directory`.
 fn error_chain(err: &dyn Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
@@ -248,7 +248,7 @@ fn error_chain(err: &dyn Error) -> String {
     text
 }
 
-/// 能力快照里拼音是否可用。
+/// Whether pinyin is available in the capability snapshot.
 pub fn pinyin_usable(response: &GetCapabilitiesResponse) -> bool {
     response
         .capabilities

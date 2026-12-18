@@ -1,7 +1,7 @@
-//! 输出格式:每行是 `键=值` 的几个字段,字段名和顺序固定,适合脚本用 grep 断言。
+//! Output format: each line is a few `key=value` fields; field names and order are fixed, suitable for script assertions with grep.
 //!
-//! 候选和上屏文字会出现在标准输出里(这是命令的结果,不是日志)。错误信息不回显输入内容。
-//! 枚举值用协议里的名字去掉前缀后转小写,例如 `SERVICE_STATE_AVAILABLE` 写成 `available`。
+//! Candidates and committed text appear in standard output (they are the command's result, not logs). Error messages do not echo input.
+//! Enum values use the protocol name with its prefix removed and lowercased, for example `SERVICE_STATE_AVAILABLE` is written as `available`.
 
 use pinshuo_proto::client::{
     BackendStatus, CandidatePage, Capability, CapabilityStatus, ClientErrorCode, PinyinOutcome,
@@ -69,7 +69,7 @@ pub fn backend_line(status: &BackendStatus) -> String {
     )
 }
 
-/// `page=2/3 total=14 highlight=0 candidates=腻,逆`;没有候选时为 `page=none`。
+/// `page=2/3 total=14 highlight=0 candidates=腻,逆`; with no candidates it is `page=none`.
 pub fn page_fields(page: Option<&CandidatePage>) -> String {
     match page {
         None => "page=none".to_string(),
@@ -84,7 +84,7 @@ pub fn page_fields(page: Option<&CandidatePage>) -> String {
     }
 }
 
-/// 一次拼音结果的字段(不含前缀):`outcome=... preedit=... cursor=... commit=... composition_lost=... page...`
+/// Fields of one pinyin result (without the prefix): `outcome=... preedit=... cursor=... commit=... composition_lost=... page...`
 pub fn result_fields(result: &PinyinResult) -> String {
     format!(
         "outcome={} preedit={} cursor={} commit={} composition_lost={} {}",
@@ -97,7 +97,7 @@ pub fn result_fields(result: &PinyinResult) -> String {
     )
 }
 
-/// 逐键输入的一步:`step=1 key=n outcome=composing ...`
+/// One step of key-by-key input: `step=1 key=n outcome=composing ...`
 pub fn step_line(step: usize, key: char, result: &PinyinResult) -> String {
     format!("step={step} key={key} {}", result_fields(result))
 }

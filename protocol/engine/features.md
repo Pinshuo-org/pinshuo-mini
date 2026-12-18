@@ -1,67 +1,67 @@
-# 引擎声明:版本、标签、注解与特性(mini 子集)
+# Engine declaration: versions, labels, annotations and features (mini subset)
 
-后端用 `GetCapabilities` 声明自己是什么、能做什么。写法与完整版 Pinshuo 的 `protocol/engine/features.md` 相同,这里只留 mini 用到的部分:新能力加一个键就行,不用改 `engine.proto`。
+A backend uses `GetCapabilities` to declare what it is and what it can do. The format is the same as the full-edition Pinshuo `protocol/engine/features.md`; this file keeps only the parts mini uses. A new capability is just a new key; `engine.proto` does not change.
 
-## 声明的结构
+## Declaration structure
 
 `GetCapabilitiesResponse`:
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `protocol` | `ProtocolVersion{major, minor}`,后端实现的协议版本 |
-| `engine_id` | 引擎标识,用于配置和日志(必填) |
-| `engine_version` | 后端自己的版本,自由格式,只用于显示和排查 |
-| `labels` | 身份和分类,例如 `pinshuo.dev/kind: ime` |
-| `annotations` | 特性和参数,例如 `feature.pinshuo.dev/candidate-depth: "1"` |
+| `protocol` | `ProtocolVersion{major, minor}`, the protocol version the backend implements |
+| `engine_id` | Engine identifier, used for configuration and logs (required) |
+| `engine_version` | The backend's own version, free-form, only for display and troubleshooting |
+| `labels` | Identity and classification, e.g. `pinshuo.dev/kind: ime` |
+| `annotations` | Features and parameters, e.g. `feature.pinshuo.dev/candidate-depth: "1"` |
 
-声明在后端一次进程生命里保持不变;要改变就重启后端,Gateway 重连后重新读取。
+The declaration stays unchanged for the whole life of a backend process. To change it, restart the backend; the Gateway reads it again after it reconnects.
 
-## 版本
+## Versions
 
-- `protocol.major` 不同就是不兼容的协议:Gateway 不路由给 `major` 与自己不同的后端。
-- `protocol.minor` 只做记录和排查,**不参与兼容判断**。具体能用什么,看注解里的特性。
-- 当前 `major = 1`。
+- A different `protocol.major` means an incompatible protocol: the Gateway does not route to a backend whose `major` differs from its own.
+- `protocol.minor` is only recorded for reference and troubleshooting, and **does not take part in compatibility decisions**. What can actually be used is determined by the features in the annotations.
+- The current value is `major = 1`.
 
-## 键的写法
+## Key format
 
-`[前缀/]名字`,**键必须带前缀**,没有前缀的键无效。
+`[prefix/]name`. **Keys must have a prefix**; a key without one is invalid.
 
-- 前缀:小写域名,总长不超过 253。名字:小写字母、数字、`-`、`.`,首尾是字母或数字,最长 63。
-- 值:字符串,最长 256 字节。标签和注解两张表合计不超过 16 KiB。
-- `pinshuo.dev` 和 `*.pinshuo.dev` 归项目保留。
+- Prefix: a lowercase domain name, at most 253 characters in total. Name: lowercase letters, digits, `-` and `.`, starting and ending with a letter or digit, at most 63 characters.
+- Value: a string, at most 256 bytes. The labels and annotations tables together must not exceed 16 KiB.
+- `pinshuo.dev` and `*.pinshuo.dev` are reserved for the project.
 
-| 前缀 | 放在 | 含义 |
+| Prefix | Placed in | Meaning |
 | --- | --- | --- |
-| `pinshuo.dev/` | 标签 | 身份和分类 |
-| `feature.pinshuo.dev/` | 注解 | 特性。值是**修订号**(正整数,十进制) |
-| `param.pinshuo.dev/` | 注解 | 特性的参数 |
+| `pinshuo.dev/` | Labels | Identity and classification |
+| `feature.pinshuo.dev/` | Annotations | Feature. The value is a **revision number** (a positive integer, decimal) |
+| `param.pinshuo.dev/` | Annotations | Parameter of a feature |
 
-## 读声明的规则(Gateway)
+## Rules for reading a declaration (Gateway)
 
-1. **未知的键一律忽略**,不报错,不拒绝后端。
-2. 特性只有在**修订号是自己认识的那一个**时才使用,否则当作没有声明。
-3. 缺少 `protocol` 按 `major = 0` 处理,即不兼容。
-4. 不得从 `engine_id`、容器名、目录名推断能力。
+1. **Unknown keys are always ignored**: no error, and the backend is not rejected.
+2. A feature is used only if its **revision number is the one the reader knows**; otherwise it is treated as not declared.
+3. A missing `protocol` is treated as `major = 0`, that is, incompatible.
+4. Capabilities must not be inferred from `engine_id`, the container name or the directory name.
 
-## 写声明的规则(后端)
+## Rules for writing a declaration (backend)
 
-1. 只声明真正实现的特性。声明了就必须实现对应的 rpc。
-2. 没声明的可选特性,对应 rpc 返回 gRPC `UNIMPLEMENTED`(Gateway 不会调用)。
-3. 填写 `engine_id`、`engine_version`;标签里至少有 `pinshuo.dev/kind`。
+1. Declare only the features that are really implemented. Once declared, the matching rpc must be implemented.
+2. For an optional feature that is not declared, the matching rpc returns gRPC `UNIMPLEMENTED` (the Gateway will not call it).
+3. Fill in `engine_id` and `engine_version`; the labels must include at least `pinshuo.dev/kind`.
 
-## 已登记的特性
+## Registered features
 
-修订号都是 `1`。键全名是 `feature.pinshuo.dev/<名字>`。
+All revision numbers are `1`. The full key name is `feature.pinshuo.dev/<name>`.
 
-| 名字 | 含义 | 门控的 rpc |
+| Name | Meaning | RPCs it gates |
 | --- | --- | --- |
-| `pinyin` | 拼音输入(mini 的后端必须声明) | `PinyinKey`、`PinyinSelect`、`PinyinReset` |
-| `candidate-depth` | 接受读深 | `PinyinCandidates` |
+| `pinyin` | Pinyin input (required for the mini backend) | `PinyinKey`, `PinyinSelect`, `PinyinReset` |
+| `candidate-depth` | Accepts reading depth | `PinyinCandidates` |
 
-完整版里还有 `speech`、`exclusive`、`speech-level`、`vocabulary`、`resource-usage`,mini 不用,也不要声明。
+The full edition also has `speech`, `exclusive`, `speech-level`, `vocabulary` and `resource-usage`. Mini does not use them and must not declare them.
 
-## 已登记的标签
+## Registered labels
 
-| 键 | 取值 | 含义 |
+| Key | Value | Meaning |
 | --- | --- | --- |
-| `pinshuo.dev/kind` | `ime` | 输入法后端 |
+| `pinshuo.dev/kind` | `ime` | Input method backend |

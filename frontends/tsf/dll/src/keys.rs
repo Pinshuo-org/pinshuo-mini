@@ -1,6 +1,6 @@
-//! 虚拟键 → X11 keysym(代理的 mapKeySym 认的那一套)。纯函数,不依赖 Windows,所以能在 Linux 上测。
+//! Virtual key → X11 keysym (the set that the proxy's mapKeySym accepts). A pure function that does not depend on Windows, so it can be tested on Linux.
 //!
-//! 标点按美式键盘的位置翻译;别的键盘布局上标点会不对,字母和数字不受影响(。
+//! Punctuation is translated by its position on a US keyboard; on other keyboard layouts the punctuation will be wrong. Letters and digits are not affected.
 
 pub const VK_BACK: u32 = 0x08;
 pub const VK_TAB: u32 = 0x09;
@@ -36,11 +36,11 @@ pub const VK_OEM_5: u32 = 0xDC;
 pub const VK_OEM_6: u32 = 0xDD;
 pub const VK_OEM_7: u32 = 0xDE;
 
-/// 单独的修饰键 keysym 范围(Shift_L .. Hyper_R)。
+/// Keysym range of the standalone modifier keys (Shift_L .. Hyper_R).
 pub const KEYSYM_MODIFIER_FIRST: u32 = 0xffe1;
 pub const KEYSYM_MODIFIER_LAST: u32 = 0xffec;
 
-/// `lparam` 的第 24 位是"扩展键"标志,第 16..23 位是扫描码。返回 0 表示这个键拼说不处理。
+/// `lparam` has bit 24 as the "extended key" flag and bits 16..23 as the scan code. Returns 0 if Pinshuo does not handle the key.
 pub fn keysym_from_key(vk: u32, lparam: isize) -> u32 {
     let lp = lparam as usize;
     let extended = lp & (1 << 24) != 0;

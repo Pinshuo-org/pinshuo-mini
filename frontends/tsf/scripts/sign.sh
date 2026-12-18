@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 签名钩子:给一个文件做 Authenticode 签名。build-installer.sh 和 NSIS 的 !finalize 都调它。
-#   scripts/sign.sh <文件>
-# 签名命令由环境变量 PINSHUO_MINI_SIGN_CMD 给,在 bash 里执行,待签文件的路径在 $PINSHUO_MINI_SIGN_FILE;命令必须原地签名。
-# 例(证书和密码不进仓库,放在 CI 的密钥或本机环境里):
+# Signing hook: applies an Authenticode signature to one file. build-installer.sh and NSIS's !finalize both call it.
+#   scripts/sign.sh <file>
+# The signing command comes from the environment variable PINSHUO_MINI_SIGN_CMD and runs in bash; the path of the file to sign is in $PINSHUO_MINI_SIGN_FILE; the command must sign in place.
+# Example (the certificate and password are not stored in the repository; keep them in CI secrets or the local environment):
 #   PINSHUO_MINI_SIGN_CMD='osslsigncode sign -pkcs12 "$CERT" -pass "$CERT_PASS" -h sha256 -t http://timestamp.digicert.com -in "$PINSHUO_MINI_SIGN_FILE" -out "$PINSHUO_MINI_SIGN_FILE.signed" && mv "$PINSHUO_MINI_SIGN_FILE.signed" "$PINSHUO_MINI_SIGN_FILE"'
-# 没设 PINSHUO_MINI_SIGN_CMD:默认只提示并放过(本机构建、没有证书);PINSHUO_MINI_REQUIRE_SIGN=1 时改为失败(发行构建用,免得发出没签名的包)。
-# 这个钩子没有用真实证书跑过,只验证了"没设命令"的两条路径。
+# If PINSHUO_MINI_SIGN_CMD is not set: by default, print a notice and continue (local builds without a certificate); with PINSHUO_MINI_REQUIRE_SIGN=1 it fails instead (for release builds, so an unsigned package is never published).
+# This hook has not been run with a real certificate; only the two "command not set" paths have been verified.
 set -euo pipefail
 file=${1:?usage: sign.sh <file>}
 if [ -z "${PINSHUO_MINI_SIGN_CMD:-}" ]; then

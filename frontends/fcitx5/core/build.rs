@@ -1,7 +1,7 @@
-// 给 cdylib 加两个链接参数:
-// - soname:C++ 壳按这个名字找库。
-// - nodelete:库不随最后一个 dlclose 卸载。tokio 运行时线程和线程局部变量的析构函数在库代码里,
-//   卸载后再运行会崩溃(glibc 会固定带 TLS 析构函数的库,这里显式写出来,不依赖那个行为)。
+// Adds two link arguments to the cdylib:
+// - soname: the C++ shell finds the library by this name.
+// - nodelete: the library is not unloaded by the last dlclose. The tokio runtime threads and the destructors of thread-local variables live in the library code,
+//   running them after an unload would crash (glibc pins libraries that carry TLS destructors; this is written out here explicitly rather than relying on that behavior).
 fn main() {
     println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libpinshuo_mini_fcitx5_core.so");
     println!("cargo:rustc-cdylib-link-arg=-Wl,-z,nodelete");

@@ -1,15 +1,15 @@
-//! 拼说万象后端(`pinshuo-backend-wanxiang`)。
+//! Pinshuo Wanxiang backend (`pinshuo-backend-wanxiang`).
 //!
-//! 用 librime 驱动万象拼音方案,按 `protocol/engine/engine.proto` 提供 `EngineService`,只声明拼音能力。
-//! mini 的协议没有语音相关的 RPC。
+//! Drives the Wanxiang pinyin scheme with librime and provides `EngineService` per `protocol/engine/engine.proto`, declaring pinyin capability only.
+//! mini's protocol has no speech-related RPC.
 //!
-//! 分层:
-//! - [`ime`]:输入法引擎的抽象 [`Ime`]。真实实现 [`rime::RimeIme`] 经 C 垫片调 librime;
-//!   [`mock::MockIme`] 是测试用的确定性替身。
-//! - [`engine`]:协议层的会话状态:`session_id` 到 librime 会话的映射、候选快照、结果码的翻译。
-//! - [`service`]、[`server`]:gRPC 服务和监听地址。
+//! Layers:
+//! - [`ime`]: the input-method engine abstraction [`Ime`]. The real implementation [`rime::RimeIme`] calls librime through a C shim;
+//!   [`mock::MockIme`] is a deterministic stand-in for tests.
+//! - [`engine`]: protocol-layer session state: the mapping from `session_id` to librime sessions, candidate snapshots, and translation of result codes.
+//! - [`service`], [`server`]: the gRPC service and the listen address.
 //!
-//! 隐私:拼音、预编辑、候选和上屏文字不写入日志。日志只记数量、状态和固定说明。
+//! Privacy: pinyin, pre-edit text, candidates and committed text are never written to logs. Logs record only counts, status and fixed messages.
 
 pub mod engine;
 pub mod error;

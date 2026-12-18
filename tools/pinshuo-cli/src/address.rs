@@ -1,12 +1,12 @@
-//! Gateway 地址的解析:`unix:/绝对路径`,或 `tcp:127.0.0.1:端口`(只允许回环地址,端口不为 0)。
+//! Parsing of Gateway addresses: `unix:/absolute/path`, or `tcp:127.0.0.1:port` (loopback addresses only, port not 0).
 //!
-//! 与 Gateway 的监听地址规则一致(见 gateway/src/config.rs)。错误信息只说明格式,不回显其他内容。
+//! Matches the Gateway's listen address rules (see gateway/src/config.rs). Error messages only describe the format and echo nothing else.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-/// 客户端要连接的 Gateway 地址。
+/// The Gateway address the client connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Address {
     Unix(PathBuf),
@@ -22,22 +22,22 @@ impl FromStr for Address {
             return if path.is_absolute() {
                 Ok(Address::Unix(path))
             } else {
-                Err("unix 地址必须是绝对路径,写成 unix:/路径".to_string())
+                Err("unix address must be an absolute path, written as unix:/path".to_string())
             };
         }
         if let Some(sock) = text.strip_prefix("tcp:") {
             let addr: SocketAddr = sock
                 .parse()
-                .map_err(|_| "tcp 地址需要写成 tcp:127.0.0.1:端口".to_string())?;
+                .map_err(|_| "tcp address must be written as tcp:127.0.0.1:port".to_string())?;
             if !addr.ip().is_loopback() {
-                return Err("tcp 地址只允许回环地址,写成 tcp:127.0.0.1:端口".to_string());
+                return Err("tcp address must be a loopback address, written as tcp:127.0.0.1:port".to_string());
             }
             if addr.port() == 0 {
-                return Err("tcp 端口不能为 0".to_string());
+                return Err("tcp port must not be 0".to_string());
             }
             return Ok(Address::Tcp(addr));
         }
-        Err("地址只接受 unix:/绝对路径 或 tcp:127.0.0.1:端口".to_string())
+        Err("address must be unix:/absolute/path or tcp:127.0.0.1:port".to_string())
     }
 }
 

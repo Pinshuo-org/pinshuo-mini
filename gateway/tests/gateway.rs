@@ -1,11 +1,11 @@
-//! Gateway 核心的集成测试:登记、能力发现、健康状态、超时、协议不兼容、冲突、断线重连。
+//! Integration tests for the Gateway core: registration, capability discovery, health status, timeouts, protocol incompatibility, conflicts, and disconnect/reconnect.
 //!
-//! 两种后端:
-//! - 万象后端 + `MockIme`(真实的 `EngineService` 实现,不需要 librime):验证与真后端的发现和调用。
-//! - 脚本化后端 [`Scripted`]:测试里随时改它的声明、健康和延迟,用来触发万象后端不容易触发的情况
-//!   (协议主版本不同、响应变慢、声明冲突)。
+//! Two kinds of backends:
+//! - The wanxiang backend + `MockIme` (a real `EngineService` implementation, no librime needed): verifies discovery and calls against a real backend.
+//! - Scripted backend [`Scripted`]: the test can change its declaration, health and latency at any time, to trigger cases the wanxiang backend cannot easily produce
+//!   (different protocol major versions, slow responses, declaration conflicts).
 //!
-//! 所有等待都有上限(`WAIT`),状态变化用订阅等,不靠固定 sleep。
+//! All waits are bounded (`WAIT`); status changes are awaited through subscriptions, not fixed sleeps.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ use tonic::{Request, Response, Status};
 const WAIT: Duration = Duration::from_secs(8);
 
 // ---------------------------------------------------------------------------
-// 脚本化后端
+// Scripted backend
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
@@ -46,7 +46,7 @@ struct Script {
     declare_pinyin: bool,
     health: HealthState,
     health_reason: HealthReason,
-    /// 回答 GetHealth 之前先等这么久。
+    /// How long to wait before answering GetHealth.
     health_delay: Duration,
 }
 
@@ -110,32 +110,32 @@ impl EngineService for ScriptedService {
         &self,
         _: Request<PinyinKeyRequest>,
     ) -> Result<Response<PinyinKeyResponse>, Status> {
-        Err(Status::unimplemented("脚本化后端不处理按键"))
+        Err(Status::unimplemented("scripted backend does not handle keys"))
     }
 
     async fn pinyin_select(
         &self,
         _: Request<PinyinSelectRequest>,
     ) -> Result<Response<PinyinSelectResponse>, Status> {
-        Err(Status::unimplemented("脚本化后端不处理选词"))
+        Err(Status::unimplemented("scripted backend does not handle selection"))
     }
 
     async fn pinyin_reset(
         &self,
         _: Request<PinyinResetRequest>,
     ) -> Result<Response<PinyinResetResponse>, Status> {
-        Err(Status::unimplemented("脚本化后端不处理重置"))
+        Err(Status::unimplemented("scripted backend does not handle reset"))
     }
 
     async fn pinyin_candidates(
         &self,
         _: Request<PinyinCandidatesRequest>,
     ) -> Result<Response<PinyinCandidatesResponse>, Status> {
-        Err(Status::unimplemented("脚本化后端不处理读深"))
+        Err(Status::unimplemented("scripted backend does not handle reading depth"))
     }
 }
 
-/// 一个在回环 TCP 上监听的脚本化后端。丢弃或 `stop` 后端口释放,可以在同一端口重新 `start_at`。
+/// A scripted backend listening on loopback TCP. Dropping it or calling `stop` releases the port, and `start_at` can restart it on the same port.
 struct Scripted {
     addr: SocketAddr,
     script: Arc<Mutex<Script>>,
@@ -149,7 +149,7 @@ impl Scripted {
     }
 
     async fn start_at(name: &str, addr: SocketAddr, script: Arc<Mutex<Script>>) -> Self {
-        let listener = TcpListener::bind(addr).await.expect("绑定回环端口");
+        let listener = TcpListener::bind(addr).await.expect("bind loopback port");
         let addr = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel::<()>();
         let service = ScriptedService {
@@ -180,7 +180,7 @@ impl Scripted {
         change(&mut self.script.lock().unwrap());
     }
 
-    /// 停止服务并等端口释放。
+    /// Stops the service and waits for the port to be released.
     async fn stop(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -190,7 +190,7 @@ impl Scripted {
         }
     }
 
-    /// 在同一个端口上重新开始服务,脚本保持。
+    /// Restarts the service on the same port; the script is kept.
     async fn restart(&mut self, name: &str) {
         self.stop().await;
         let again = Self::start_at(name, self.addr, self.script.clone()).await;
@@ -200,7 +200,7 @@ impl Scripted {
 }
 
 // ---------------------------------------------------------------------------
-// 万象后端(MockIme)
+// Wanxiang backend (MockIme)
 // ---------------------------------------------------------------------------
 
 struct Wanxiang {
@@ -219,15 +219,15 @@ async fn wanxiang_at(path: PathBuf, depth_pages: u32, attach: bool) -> Wanxiang 
     }
     let server = start(ListenAddr::Unix(path.clone()), engine.clone())
         .await
-        .expect("启动万象后端");
+        .expect("start wanxiang backend");
     Wanxiang { server, engine, path }
 }
 
 // ---------------------------------------------------------------------------
-// 配置与等待
+// Configuration and waiting
 // ---------------------------------------------------------------------------
 
-/// 测试用的短时间配置:请求 200 毫秒超时,健康检查 50 毫秒一次,重连 20 到 100 毫秒。
+/// Short-timeout test configuration: 200 ms request timeout, health check every 50 ms, reconnect delay 20 to 100 ms.
 fn config(backends: &[(&str, &str)]) -> GatewayConfig {
     let mut text = String::from("[gateway]\nlisten = \"unix:/tmp/pinshuo-test-gateway.sock\"\n");
     for (id, address) in backends {
@@ -236,10 +236,10 @@ fn config(backends: &[(&str, &str)]) -> GatewayConfig {
              connect_timeout_ms = 500\nhealth_interval_ms = 50\nretry_initial_ms = 20\nretry_max_ms = 100\n"
         ));
     }
-    GatewayConfig::from_toml_str(&text).expect("测试配置有效")
+    GatewayConfig::from_toml_str(&text).expect("test configuration is valid")
 }
 
-/// 等到某能力的状态满足条件,返回那一刻的状态。超过 `WAIT` 就 panic 并带上最后的状态。
+/// Waits until a capability's status satisfies the condition and returns the status at that moment. Panics with the last status after `WAIT`.
 async fn wait_capability(
     gateway: &Gateway,
     what: &str,
@@ -252,32 +252,32 @@ async fn wait_capability(
                 .borrow_and_update()
                 .capability(Capability::Pinyin)
                 .cloned()
-                .expect("快照包含拼音");
+                .expect("snapshot includes pinyin");
             if ok(&status) {
                 return status;
             }
-            updates.changed().await.expect("Gateway 仍在运行");
+            updates.changed().await.expect("Gateway still running");
         }
     })
     .await;
     match result {
         Ok(status) => status,
-        Err(_) => panic!("等待「{what}」超时,最后状态 {:?}", gateway.capability(Capability::Pinyin)),
+        Err(_) => panic!("timed out waiting for '{what}', last status {:?}", gateway.capability(Capability::Pinyin)),
     }
 }
 
 async fn wait_available(gateway: &Gateway) -> CapabilityStatus {
-    wait_capability(gateway, "拼音可用", |s| s.state == ServiceState::Available).await
+    wait_capability(gateway, "pinyin available", |s| s.state == ServiceState::Available).await
 }
 
 async fn wait_unavailable(gateway: &Gateway, reason: StatusReason) -> CapabilityStatus {
-    wait_capability(gateway, &format!("拼音不可用({reason:?})"), |s| {
+    wait_capability(gateway, &format!("pinyin unavailable ({reason:?})"), |s| {
         s.state == ServiceState::Unavailable && s.reason == reason
     })
     .await
 }
 
-/// 等到 Gateway 看到某后端断开(未连接)。
+/// Waits until the Gateway sees a backend disconnect (not connected).
 async fn wait_backend_down(gateway: &Gateway, id: &str) {
     let mut updates = gateway.subscribe();
     tokio::time::timeout(WAIT, async {
@@ -289,11 +289,11 @@ async fn wait_backend_down(gateway: &Gateway, id: &str) {
             if down {
                 return;
             }
-            updates.changed().await.expect("Gateway 仍在运行");
+            updates.changed().await.expect("Gateway still running");
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("等待后端 {id} 断开超时"));
+    .unwrap_or_else(|_| panic!("timed out waiting for backend {id} to disconnect"));
 }
 
 fn sock(dir: &tempfile::TempDir, name: &str) -> PathBuf {
@@ -305,7 +305,7 @@ fn unix_address(path: &std::path::Path) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// 登记与能力发现(万象后端)
+// Registration and capability discovery (wanxiang backend)
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -314,9 +314,9 @@ async fn discovers_pinyin_from_a_ready_wanxiang_backend() {
     let backend = wanxiang_at(sock(&dir, "wanxiang.sock"), 0, true).await;
     let gateway = Gateway::start(config(&[("wanxiang", &unix_address(&backend.path))]))
         .await
-        .expect("启动 Gateway");
+        .expect("start Gateway");
 
-    // 启动返回时已完成第一次连接和发现。
+    // The first connection and discovery have completed by the time startup returns.
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Available);
     assert_eq!(status.reason, StatusReason::None);
@@ -324,8 +324,8 @@ async fn discovers_pinyin_from_a_ready_wanxiang_backend() {
     assert!(status.usable());
 
     let snapshot = gateway.snapshot();
-    assert_eq!(snapshot.capabilities.len(), 1, "mini 只有拼音一种能力");
-    let backend_status = snapshot.backend("wanxiang").expect("登记了 wanxiang");
+    assert_eq!(snapshot.capabilities.len(), 1, "mini has only one capability, pinyin");
+    let backend_status = snapshot.backend("wanxiang").expect("wanxiang is registered");
     assert!(backend_status.connected);
     assert_eq!(backend_status.state, ServiceState::Available);
     assert_eq!(backend_status.capabilities, vec![Capability::Pinyin]);
@@ -334,11 +334,11 @@ async fn discovers_pinyin_from_a_ready_wanxiang_backend() {
     assert_eq!(
         backend_status.labels.get("pinshuo.dev/kind").map(String::as_str),
         Some("ime"),
-        "声明里的标签原样保留"
+        "declared labels are kept as-is"
     );
     assert!(
         backend_status.annotations.contains_key("feature.pinshuo.dev/pinyin"),
-        "声明里的特性注解原样保留"
+        "declared feature annotations are kept as-is"
     );
     assert_eq!(snapshot.backend("nope"), None);
 }
@@ -351,7 +351,7 @@ async fn backend_handle_calls_the_real_backend() {
         .await
         .unwrap();
 
-    let handle = gateway.backend_for(Capability::Pinyin).expect("拼音可用时有句柄");
+    let handle = gateway.backend_for(Capability::Pinyin).expect("a handle exists when pinyin is available");
     assert_eq!(handle.id(), "wanxiang");
     assert_eq!(handle.request_timeout(), Duration::from_millis(200));
 
@@ -359,7 +359,7 @@ async fn backend_handle_calls_the_real_backend() {
     let health = handle
         .call(async { client.get_health(GetHealthRequest {}).await.map(|r| r.into_inner()) })
         .await
-        .expect("调用成功");
+        .expect("call succeeded");
     assert_eq!(health.state, HealthState::Ready as i32);
 }
 
@@ -369,19 +369,19 @@ async fn starting_backend_is_unavailable_until_the_engine_attaches() {
     let backend = wanxiang_at(sock(&dir, "wanxiang.sock"), 0, false).await;
     let gateway = Gateway::start(config(&[("wanxiang", &unix_address(&backend.path))]))
         .await
-        .expect("后端启动中时 Gateway 仍然启动");
+        .expect("Gateway still starts while the backend is starting");
 
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Unavailable);
     assert_eq!(status.reason, StatusReason::Starting);
-    assert_eq!(status.route.as_deref(), Some("wanxiang"), "声明了拼音,所以有路由,只是暂不可用");
+    assert_eq!(status.route.as_deref(), Some("wanxiang"), "pinyin is declared, so there is a route; it is only temporarily unavailable");
     match gateway.backend_for(Capability::Pinyin) {
         Err(GatewayError::Unavailable { capability, reason, .. }) => {
             assert_eq!(capability, Capability::Pinyin);
             assert_eq!(reason, StatusReason::Starting);
         }
-        Err(other) => panic!("应报能力不可用,实际 {other:?}"),
-        Ok(_) => panic!("后端没就绪时不应给出句柄"),
+        Err(other) => panic!("expected capability unavailable, got {other:?}"),
+        Ok(_) => panic!("no handle should be given while the backend is not ready"),
     }
 
     backend.engine.attach(Arc::new(MockIme::new()));
@@ -405,7 +405,7 @@ async fn missing_dependency_is_reported_with_its_reason() {
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Unavailable);
     assert_eq!(status.reason, StatusReason::DependencyMissing);
-    assert_eq!(status.detail, "缺少 librime", "后端给的说明原样带出");
+    assert_eq!(status.detail, "缺少 librime", "the detail given by the backend is passed through unchanged");
 }
 
 #[tokio::test]
@@ -426,7 +426,7 @@ async fn backend_health_changes_are_followed() {
 }
 
 // ---------------------------------------------------------------------------
-// 连接失败与恢复
+// Connection failures and recovery
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -435,12 +435,12 @@ async fn unreachable_backend_does_not_block_startup_and_recovers_when_it_appears
     let path = sock(&dir, "wanxiang.sock");
     let gateway = Gateway::start(config(&[("wanxiang", &unix_address(&path))]))
         .await
-        .expect("后端还没起来时 Gateway 也能启动");
+        .expect("Gateway can start before the backend is up");
 
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Unavailable);
     assert_eq!(status.reason, StatusReason::Unreachable);
-    assert_eq!(status.route, None, "没有确认过能力,没有路由");
+    assert_eq!(status.route, None, "capabilities not yet confirmed, so no route");
     let backend_status = gateway.snapshot().backend("wanxiang").cloned().unwrap();
     assert!(!backend_status.connected);
     assert_eq!(backend_status.engine_id, None);
@@ -460,14 +460,14 @@ async fn reconnects_after_the_backend_goes_away_and_comes_back() {
         .unwrap();
     assert_eq!(gateway.capability(Capability::Pinyin).state, ServiceState::Available);
 
-    backend.server.shutdown().await.expect("关闭后端");
-    let status = wait_capability(&gateway, "后端断开后不可用", |s| {
+    backend.server.shutdown().await.expect("shut down backend");
+    let status = wait_capability(&gateway, "unavailable after backend disconnect", |s| {
         s.state == ServiceState::Unavailable
     })
     .await;
     assert!(
         matches!(status.reason, StatusReason::Unreachable | StatusReason::Timeout),
-        "断开原因应是连不上或超时,实际 {:?}",
+        "the disconnect reason should be unreachable or timeout, got {:?}",
         status.reason
     );
     assert!(gateway.backend_for(Capability::Pinyin).is_err());
@@ -489,8 +489,8 @@ async fn subscribers_see_state_changes() {
     backend.stop().await;
     tokio::time::timeout(WAIT, updates.changed())
         .await
-        .expect("状态变化会通知订阅者")
-        .expect("Gateway 仍在运行");
+        .expect("status changes notify subscribers")
+        .expect("Gateway still running");
     let snapshot: Snapshot = updates.borrow().clone();
     assert_eq!(
         snapshot.capability(Capability::Pinyin).unwrap().state,
@@ -499,7 +499,7 @@ async fn subscribers_see_state_changes() {
 }
 
 // ---------------------------------------------------------------------------
-// 超时
+// Timeouts
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -518,7 +518,7 @@ async fn slow_health_check_marks_the_capability_unavailable_then_recovers() {
 #[tokio::test]
 async fn a_call_that_times_out_marks_the_backend_unavailable_and_recovers() {
     let backend = Scripted::start("fake", Script::default()).await;
-    // 健康检查间隔拉长,确保这次不可用来自调用超时,不是健康检查。
+    // Lengthen the health-check interval, so this unavailability comes from the call timeout and not from a health check.
     let mut cfg = config(&[("fake", &backend.address())]);
     cfg.backend[0].health_interval_ms = 3_000;
     let gateway = Gateway::start(cfg).await.unwrap();
@@ -536,19 +536,19 @@ async fn a_call_that_times_out_marks_the_backend_unavailable_and_recovers() {
             assert_eq!(backend, "fake");
             assert_eq!(after, Duration::from_millis(200));
         }
-        other => panic!("应报超时,实际 {:?}", other.map(|_| ())),
+        other => panic!("expected a timeout, got {:?}", other.map(|_| ())),
     }
     assert!(
         started.elapsed() < Duration::from_millis(550),
-        "超时按配置的 200 毫秒返回,不等后端的 600 毫秒"
+        "the timeout returns after the configured 200 ms, not waiting for the backend's 600 ms"
     );
 
-    // 调用失败立即反映到状态里(不等下一次健康检查)。
+    // A failed call is reflected in the status immediately (without waiting for the next health check).
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Unavailable);
     assert_eq!(status.reason, StatusReason::Timeout);
 
-    // 后端恢复后监督任务重连,能力回到可用。
+    // After the backend recovers, the supervision task reconnects and the capability returns to available.
     backend.set(|s| s.health_delay = Duration::ZERO);
     wait_available(&gateway).await;
 }
@@ -567,17 +567,17 @@ async fn business_errors_do_not_change_the_status() {
             assert_eq!(backend, "fake");
             assert_eq!(code, tonic::Code::Unimplemented);
         }
-        other => panic!("应返回 gRPC 错误,实际 {:?}", other.map(|_| ())),
+        other => panic!("expected a gRPC error, got {:?}", other.map(|_| ())),
     }
     assert_eq!(
         gateway.capability(Capability::Pinyin).state,
         ServiceState::Available,
-        "非传输层的 gRPC 错误只返回给调用方,不让能力变成不可用"
+        "a non-transport gRPC error is only returned to the caller and does not make the capability unavailable"
     );
 }
 
 // ---------------------------------------------------------------------------
-// 协议版本、声明冲突、没有声明
+// Protocol version, declaration conflicts, no declaration
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -595,14 +595,14 @@ async fn incompatible_protocol_major_is_not_routed_and_recovers_after_upgrade() 
     let status = gateway.capability(Capability::Pinyin);
     assert_eq!(status.state, ServiceState::Unavailable);
     assert_eq!(status.reason, StatusReason::ProtocolMismatch);
-    assert_eq!(status.route, None, "协议不兼容的后端不参与路由");
-    assert!(status.detail.contains('2'), "说明里带后端的主版本:{}", status.detail);
+    assert_eq!(status.route, None, "a backend with an incompatible protocol does not take part in routing");
+    assert!(status.detail.contains('2'), "the detail includes the backend's major version: {}", status.detail);
     assert!(gateway.backend_for(Capability::Pinyin).is_err());
     let backend_status = gateway.snapshot().backend("fake").cloned().unwrap();
     assert!(!backend_status.connected);
-    assert_eq!(backend_status.protocol_version, Some(2), "仍然显示它声明的版本,方便排查");
+    assert_eq!(backend_status.protocol_version, Some(2), "still shows the version it declares, for troubleshooting");
 
-    // 后端升级回兼容的主版本后,Gateway 重试时接受它。
+    // After the backend is upgraded back to a compatible major version, the Gateway accepts it on retry.
     backend.set(|s| s.protocol_major = 1);
     let status = wait_available(&gateway).await;
     assert_eq!(status.route.as_deref(), Some("fake"));
@@ -616,10 +616,10 @@ async fn two_backends_declaring_pinyin_is_a_startup_conflict() {
     match result {
         Err(GatewayError::Conflict { capability, backends }) => {
             assert_eq!(capability, Capability::Pinyin);
-            assert!(backends.contains('a') && backends.contains('b'), "冲突说明点名两个后端:{backends}");
+            assert!(backends.contains('a') && backends.contains('b'), "the conflict detail names both backends: {backends}");
         }
-        Err(other) => panic!("应报声明冲突,实际 {other:?}"),
-        Ok(_) => panic!("两个后端都声明拼音,启动应失败"),
+        Err(other) => panic!("expected a declaration conflict, got {other:?}"),
+        Ok(_) => panic!("both backends declare pinyin, so startup should fail"),
     }
 }
 
@@ -627,20 +627,20 @@ async fn two_backends_declaring_pinyin_is_a_startup_conflict() {
 async fn a_second_declarer_appearing_later_makes_the_capability_conflict() {
     let a = Scripted::start("a", Script::default()).await;
     let mut b = Scripted::start("b", Script::default()).await;
-    b.stop().await; // b 先不在线,启动时只有 a 声明拼音
+    b.stop().await; // b is offline at first, so only a declares pinyin at startup
     let gateway = Gateway::start(config(&[("a", &a.address()), ("b", &b.address())]))
         .await
-        .expect("启动时只有一个声明者");
+        .expect("only one declarer at startup");
     assert_eq!(gateway.capability(Capability::Pinyin).route.as_deref(), Some("a"));
 
     b.restart("b").await;
     let status = wait_unavailable(&gateway, StatusReason::Conflict).await;
-    assert_eq!(status.route, None, "冲突时不静默选一个");
+    assert_eq!(status.route, None, "on conflict, one is never silently chosen");
     assert!(status.detail.contains('a') && status.detail.contains('b'));
     assert!(gateway.backend_for(Capability::Pinyin).is_err());
 
-    // b 改成不声明拼音再上线,冲突解除。先等 Gateway 看到 b 断开:
-    // 重启快于一次健康检查间隔时,tonic 会透明重连,监督任务不知情,也就不会重新读声明。
+    // b is changed to not declare pinyin and comes back online, which resolves the conflict. First wait for the Gateway to see b disconnect:
+    // When a restart is faster than one health-check interval, tonic reconnects transparently; the supervision task does not know, so it does not re-read the declaration.
     b.stop().await;
     wait_backend_down(&gateway, "b").await;
     b.set(|s| s.declare_pinyin = false);
@@ -666,7 +666,7 @@ async fn backend_without_pinyin_leaves_the_capability_not_configured() {
     assert_eq!(status.reason, StatusReason::NotConfigured);
     assert_eq!(status.route, None);
     let backend_status = gateway.snapshot().backend("fake").cloned().unwrap();
-    assert!(backend_status.connected, "后端本身是通的,只是没有声明拼音");
+    assert!(backend_status.connected, "the backend itself is reachable; it just does not declare pinyin");
     assert!(backend_status.capabilities.is_empty());
 }
 
@@ -679,7 +679,7 @@ async fn dropping_the_gateway_stops_its_tasks() {
         .unwrap();
     let mut updates = gateway.subscribe();
     drop(gateway);
-    // 发送端随 Gateway 一起释放:订阅者收到"已关闭",而不是永远等下去。
+    // The sender is released together with the Gateway: subscribers receive "closed" instead of waiting forever.
     let closed = tokio::time::timeout(WAIT, async {
         loop {
             if updates.changed().await.is_err() {
@@ -688,7 +688,7 @@ async fn dropping_the_gateway_stops_its_tasks() {
         }
     })
     .await;
-    assert!(closed.is_ok(), "Gateway 丢弃后订阅应当结束");
+    assert!(closed.is_ok(), "subscriptions should end after the Gateway is dropped");
 }
 
 #[tokio::test]

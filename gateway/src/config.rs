@@ -1,10 +1,10 @@
-//! Gateway 配置:TOML 解析、字段校验和默认值。
+//! Gateway configuration: TOML parsing, field validation and defaults.
 //!
-//! 规则:
-//! - 必填项(`gateway.listen`、每个后端的 `id` 和 `address`)缺失,报错。
-//! - 调节项(超时、间隔、重试)缺省时使用这里定义的默认值,并在 `deploy/gateway.example.toml` 里全部列出。
-//! - 取值无效(地址格式、范围、重复 id、没有后端)一律报明确错误,不静默改用默认值或其他传输。
-//! - 未知字段报错,防止拼错字段名后被忽略。
+//! Rules:
+//! - A missing required field (`gateway.listen`, and each backend's `id` and `address`) is an error.
+//! - Tuning fields (timeouts, intervals, retries) use the defaults defined here when omitted, and are all listed in `deploy/gateway.example.toml`.
+//! - Invalid values (address format, range, duplicate id, no backends) always produce a clear error; they are never silently replaced by a default or another transport.
+//! - Unknown fields are an error, so a misspelled field name is not silently ignored.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -14,23 +14,23 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-/// 单次请求超时的默认值(毫秒)。
+/// Default per-request timeout (milliseconds).
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 500;
-/// 建立连接超时的默认值(毫秒)。
+/// Default connection establishment timeout (milliseconds).
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 1000;
-/// 健康检查间隔的默认值(毫秒)。
+/// Default health check interval (milliseconds).
 pub const DEFAULT_HEALTH_INTERVAL_MS: u64 = 1000;
-/// 重连首次等待的默认值(毫秒),之后每次翻倍。
+/// Default wait before the first reconnect attempt (milliseconds); it doubles after each attempt.
 pub const DEFAULT_RETRY_INITIAL_MS: u64 = 200;
-/// 重连等待上限的默认值(毫秒)。
+/// Default upper limit for the reconnect wait (milliseconds).
 pub const DEFAULT_RETRY_MAX_MS: u64 = 5000;
-/// 任一时长配置项的上限(毫秒):一小时。
+/// Upper limit for any duration setting (milliseconds): one hour.
 pub const MAX_DURATION_MS: u64 = 3_600_000;
 
-/// 后端标识的最大长度。
+/// Maximum length of a backend identifier.
 const MAX_ID_LEN: usize = 32;
 
-/// Gateway 的完整配置。对应 TOML 的 `[gateway]` 表和若干 `[[backend]]` 表。
+/// The complete Gateway configuration. Corresponds to the `[gateway]` TOML table and several `[[backend]]` tables.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatewayConfig {
@@ -39,18 +39,18 @@ pub struct GatewayConfig {
     pub backend: Vec<BackendConfig>,
 }
 
-/// `[gateway]` 表。
+/// The `[gateway]` table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "RawGatewaySection")]
 pub struct GatewaySection {
-    /// 前端监听地址:Gateway 在这里提供 ClientService。
+    /// Frontend listen address: the Gateway serves ClientService here.
     pub listen: ListenAddress,
-    /// 允许 `tcp:` 监听地址不是回环地址(例如容器里的 `tcp:0.0.0.0:7001`)。默认 false:前端协议没有鉴权,
-    /// 只能监听回环或 Unix socket。打开它的前提是容器的端口只映射到宿主的 `127.0.0.1`(`deploy/compose.tcp.yaml`)。
+    /// Allows a `tcp:` listen address that is not a loopback address (for example `tcp:0.0.0.0:7001` inside a container). Default false: the frontend protocol has no authentication,
+    /// so only loopback or a Unix socket may be listened on. Enabling it requires that the container's port is mapped only to the host's `127.0.0.1` (`deploy/compose.tcp.yaml`).
     pub allow_non_loopback: bool,
 }
 
-/// `[gateway]` 表的原始形式:地址要结合 `allow_non_loopback` 一起校验,所以先取字符串。
+/// Raw form of the `[gateway]` table: the address must be validated together with `allow_non_loopback`, so the string is read first.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawGatewaySection {
@@ -71,13 +71,13 @@ impl TryFrom<RawGatewaySection> for GatewaySection {
     }
 }
 
-/// 一个 `[[backend]]` 登记项。
+/// One `[[backend]]` registration entry.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BackendConfig {
-    /// 后端标识,在配置内唯一。
+    /// Backend identifier; unique within the configuration.
     pub id: String,
-    /// 后端地址:`unix:/绝对路径` 或 `tcp:主机:端口`。
+    /// Backend address: `unix:/absolute/path` or `tcp:host:port`.
     #[serde(deserialize_with = "de_backend_address")]
     pub address: BackendAddress,
     #[serde(default = "default_request_timeout_ms")]
@@ -92,7 +92,7 @@ pub struct BackendConfig {
     pub retry_max_ms: u64,
 }
 
-/// 地址字段的反序列化:先取字符串,再用同一套解析规则校验。错误信息原样进入配置错误。
+/// Deserializes an address field: reads the string first, then validates it with the same parsing rules. The error message is passed into the configuration error unchanged.
 fn de_backend_address<'de, D>(deserializer: D) -> Result<BackendAddress, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -143,15 +143,15 @@ impl BackendConfig {
     }
 }
 
-/// 前端监听地址。默认只接受 `unix:/绝对路径` 和 `tcp:127.0.0.1:端口`(回环地址,端口不为 0);
-/// `allow_non_loopback = true` 时 tcp 的 IP 不限。
+/// Frontend listen address. By default only `unix:/absolute/path` and `tcp:127.0.0.1:port` (loopback, port not 0) are accepted;
+/// when `allow_non_loopback = true`, the tcp IP is unrestricted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListenAddress {
     Unix(PathBuf),
     Tcp(SocketAddr),
 }
 
-/// 后端地址。`unix:/绝对路径`,或 `tcp:主机:端口`。主机可以是容器服务名,不限于回环地址。
+/// Backend address: `unix:/absolute/path`, or `tcp:host:port`. The host may be a container service name; it is not limited to loopback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackendAddress {
     Unix(PathBuf),
@@ -159,30 +159,30 @@ pub enum BackendAddress {
 }
 
 impl ListenAddress {
-    /// 解析前端监听地址。`allow_non_loopback` 为 false 时只接受回环地址的 tcp(默认);为 true 时任何 IP 都行,
-    /// 包括 `0.0.0.0`,端口仍不能为 0。
+    /// Parses the frontend listen address. When `allow_non_loopback` is false only loopback tcp is accepted (the default); when true any IP is allowed,
+    /// including `0.0.0.0`, but the port still cannot be 0.
     pub fn parse(text: &str, allow_non_loopback: bool) -> Result<Self, String> {
         if let Some(path) = text.strip_prefix("unix:") {
             return Ok(ListenAddress::Unix(absolute_unix_path(path, text)?));
         }
         if let Some(sock) = text.strip_prefix("tcp:") {
             let addr: SocketAddr = sock.parse().map_err(|_| {
-                format!("监听地址无效,tcp 需要写成 tcp:127.0.0.1:端口,收到: {text}")
+                format!("invalid listen address; tcp must be written as tcp:127.0.0.1:port, got: {text}")
             })?;
             if !addr.ip().is_loopback() && !allow_non_loopback {
                 return Err(format!(
-                    "监听地址只允许回环地址,收到 {}: {text}。容器里要监听 0.0.0.0 时,在 [gateway] 里设 allow_non_loopback = true,\
-                     并且只把端口映射到宿主的 127.0.0.1(见 deploy/compose.tcp.yaml)",
+                    "only loopback listen addresses are allowed, got {}: {text}. To listen on 0.0.0.0 inside a container, set allow_non_loopback = true in [gateway],\
+                     and map the port only to the host's 127.0.0.1 (see deploy/compose.tcp.yaml)",
                     addr.ip()
                 ));
             }
             if addr.port() == 0 {
-                return Err(format!("监听端口不能为 0: {text}"));
+                return Err(format!("listen port must not be 0: {text}"));
             }
             return Ok(ListenAddress::Tcp(addr));
         }
         Err(format!(
-            "监听地址无效,只接受 unix:/绝对路径 或 tcp:127.0.0.1:端口,收到: {text}"
+            "invalid listen address; only unix:/absolute/path or tcp:127.0.0.1:port is accepted, got: {text}"
         ))
     }
 }
@@ -190,7 +190,7 @@ impl ListenAddress {
 impl TryFrom<String> for ListenAddress {
     type Error = String;
 
-    /// 默认规则:只接受回环地址。
+    /// Default rule: only loopback addresses are accepted.
     fn try_from(text: String) -> Result<Self, Self::Error> {
         ListenAddress::parse(&text, false)
     }
@@ -205,7 +205,7 @@ impl TryFrom<String> for BackendAddress {
         }
         if let Some(sock) = text.strip_prefix("tcp:") {
             let invalid = || {
-                format!("后端地址无效,tcp 需要写成 tcp:主机:端口(IPv6 写成 tcp:[地址]:端口),收到: {text}")
+                format!("invalid backend address; tcp must be written as tcp:host:port (IPv6 as tcp:[address]:port), got: {text}")
             };
             let (host, port) = sock.rsplit_once(':').ok_or_else(invalid)?;
             let host = match host.strip_prefix('[') {
@@ -217,7 +217,7 @@ impl TryFrom<String> for BackendAddress {
             }
             let port: u16 = port.parse().map_err(|_| invalid())?;
             if port == 0 {
-                return Err(format!("后端端口不能为 0: {text}"));
+                return Err(format!("backend port must not be 0: {text}"));
             }
             return Ok(BackendAddress::Tcp {
                 host: host.to_string(),
@@ -225,7 +225,7 @@ impl TryFrom<String> for BackendAddress {
             });
         }
         Err(format!(
-            "后端地址无效,只接受 unix:/绝对路径 或 tcp:主机:端口,收到: {text}"
+            "invalid backend address; only unix:/absolute/path or tcp:host:port is accepted, got: {text}"
         ))
     }
 }
@@ -235,7 +235,7 @@ fn absolute_unix_path(path: &str, text: &str) -> Result<PathBuf, String> {
     if path.is_absolute() {
         Ok(path)
     } else {
-        Err(format!("unix 地址必须是绝对路径(unix:/路径): {text}"))
+        Err(format!("a unix address must be an absolute path (unix:/path): {text}"))
     }
 }
 
@@ -251,27 +251,27 @@ impl fmt::Display for BackendAddress {
     }
 }
 
-/// 配置错误。信息只说明原因和配置项,不含识别文字或拼音内容。
+/// Configuration error. The message only states the cause and the configuration item; it contains no recognized text or pinyin content.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("读取配置文件失败 {path}: {source}")]
+    #[error("failed to read configuration file {path}: {source}")]
     Read {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("配置文件解析失败: {0}")]
+    #[error("failed to parse configuration file: {0}")]
     Parse(#[from] toml::de::Error),
-    #[error("配置项 {field} 无效:{message}")]
+    #[error("invalid configuration item {field}: {message}")]
     Invalid { field: String, message: String },
-    #[error("后端 id 重复: {0}")]
+    #[error("duplicate backend id: {0}")]
     DuplicateBackend(String),
-    #[error("至少要登记一个后端(需要 [[backend]] 表)")]
+    #[error("at least one backend must be registered (a [[backend]] table is required)")]
     NoBackends,
 }
 
 impl GatewayConfig {
-    /// 读取并校验配置文件。
+    /// Reads and validates the configuration file.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
             path: path.to_path_buf(),
@@ -280,7 +280,7 @@ impl GatewayConfig {
         Self::from_toml_str(&text)
     }
 
-    /// 解析并校验 TOML 文本。
+    /// Parses and validates TOML text.
     pub fn from_toml_str(text: &str) -> Result<Self, ConfigError> {
         let config: GatewayConfig = toml::from_str(text)?;
         config.validate()?;
@@ -298,7 +298,7 @@ impl GatewayConfig {
                 return Err(invalid(
                     format!("{label}.id"),
                     format!(
-                        "后端标识必须是 1 到 {MAX_ID_LEN} 个字母、数字、短横线或下划线,收到 {:?}",
+                        "backend id must be 1 to {MAX_ID_LEN} letters, digits, hyphens or underscores, got {:?}",
                         backend.id
                     ),
                 ));
@@ -315,7 +315,7 @@ impl GatewayConfig {
                 return Err(invalid(
                     format!("{label}.retry_initial_ms"),
                     format!(
-                        "不能大于 retry_max_ms({} > {})",
+                        "must not be greater than retry_max_ms({} > {})",
                         backend.retry_initial_ms, backend.retry_max_ms
                     ),
                 ));
@@ -341,7 +341,7 @@ fn check_duration(label: &str, name: &str, value: u64) -> Result<(), ConfigError
     if value == 0 || value > MAX_DURATION_MS {
         return Err(invalid(
             format!("{label}.{name}"),
-            format!("必须在 1 到 {MAX_DURATION_MS} 毫秒之间,收到 {value}"),
+            format!("must be between 1 and {MAX_DURATION_MS} milliseconds, got {value}"),
         ));
     }
     Ok(())

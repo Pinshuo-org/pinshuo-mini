@@ -1,11 +1,11 @@
-//! 哪些按键交给拼音控制器。IBus 的 `state` 位含义见 `ibustypes.h`。
+//! Which keys go to the pinyin controller. For the meaning of the IBus `state` bits, see `ibustypes.h`.
 //!
-//! 规则与核心的约定一致:抬起事件、带 Ctrl、Alt、Super、Hyper、Meta 或 Shift 的键交还应用。
-//! CapsLock(`IBUS_LOCK_MASK`)和 NumLock(`IBUS_MOD2_MASK`)不算修饰键:它们不改变键的含义,照常处理。
+//! The rules match the core's convention: key releases and keys with Ctrl, Alt, Super, Hyper, Meta or Shift go back to the application.
+//! CapsLock (`IBUS_LOCK_MASK`) and NumLock (`IBUS_MOD2_MASK`) do not count as modifiers: they do not change what a key means, so they are handled as usual.
 
 use crate::ffi;
 
-/// 带这些修饰键的按下事件交还应用。
+/// Press events with these modifiers go back to the application.
 const BLOCKING_MODIFIERS: u32 = ffi::IBUS_SHIFT_MASK
     | ffi::IBUS_CONTROL_MASK
     | ffi::IBUS_MOD1_MASK
@@ -13,7 +13,7 @@ const BLOCKING_MODIFIERS: u32 = ffi::IBUS_SHIFT_MASK
     | ffi::IBUS_HYPER_MASK
     | ffi::IBUS_META_MASK;
 
-/// 这一次按下是否交给拼音控制器。`false` 时键交还应用(包括所有抬起事件)。
+/// Whether this press goes to the pinyin controller. When `false`, the key goes back to the application (including all release events).
 pub fn is_pinyin_key_press(state: u32) -> bool {
     state & ffi::IBUS_RELEASE_MASK == 0 && state & BLOCKING_MODIFIERS == 0
 }

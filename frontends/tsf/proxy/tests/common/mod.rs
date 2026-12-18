@@ -1,5 +1,5 @@
-//! 代理集成测试的共用件:假 Gateway(真的 tonic 服务端,回环 TCP)、真的 `Server`(回环 TCP 代替命名管道)、一个说线协议的客户端。
-//! 命名管道本身(安全描述符、重叠 I/O)碰不到这里:那部分只在 Windows 上有测试(`tests/winpipe.rs`)。
+//! Shared parts of the proxy integration tests: a fake Gateway (a real tonic server on loopback TCP), a real `Server` (loopback TCP instead of a named pipe) and a client that speaks the wire protocol.
+//! The named pipe itself (security descriptor, overlapped I/O) is not reached here; that part is tested only on Windows (`tests/winpipe.rs`).
 
 #![allow(dead_code)]
 
@@ -25,7 +25,7 @@ pub fn digit(n: u32) -> u32 {
     0x30 + n
 }
 
-/// 假 Gateway 加代理服务端。字段顺序决定销毁顺序:先停代理(它会放手会话),再停 Gateway。
+/// Fake Gateway plus proxy server. Field order sets drop order: stop the proxy first (it releases its sessions), then the Gateway.
 pub struct Harness {
     pub server: Server,
     pub proxy: SocketAddr,
@@ -45,7 +45,7 @@ impl Harness {
         Harness { server, proxy, gateway }
     }
 
-    /// 连上代理并完成 Hello。
+    /// Connects to the proxy and completes Hello.
     pub fn connect(&self) -> Client {
         let mut c = Client::open(self.proxy);
         c.hello();
@@ -53,7 +53,7 @@ impl Harness {
     }
 }
 
-/// 一个说线协议的客户端(相当于 DLL 一侧)。
+/// A client that speaks the wire protocol (plays the DLL side).
 pub struct Client {
     pub stream: TcpStream,
 }
@@ -74,7 +74,7 @@ impl Client {
         self.send_raw(&msg.encode());
     }
 
-    /// 读一帧并解码。读不到(超时、对端关闭)返回 `None`。
+    /// Reads and decodes one frame. Returns `None` if nothing can be read (timeout, peer closed).
     pub fn try_recv(&mut self) -> Option<FromProxy> {
         let payload = read_frame(&mut self.stream).ok()?;
         FromProxy::decode(&payload)
@@ -89,7 +89,7 @@ impl Client {
         assert_eq!(self.recv(), FromProxy::HelloAck { version: PROTOCOL_VERSION, gateway_ok: true });
     }
 
-    /// 发一个请求,收集 `KeyReply` 之前的所有效果,返回 `(效果, 是否吃掉)`。
+    /// Sends a request, collects all effects before `KeyReply` and returns `(effects, eaten)`.
     pub fn request(&mut self, msg: &ToProxy) -> (Vec<FromProxy>, bool) {
         self.send(msg);
         let mut effects = Vec::new();
@@ -119,7 +119,7 @@ impl Client {
     }
 }
 
-/// 效果里最后一个画面。
+/// The last render among the effects.
 pub fn last_render(effects: &[FromProxy]) -> RenderState {
     effects
         .iter()
@@ -132,7 +132,7 @@ pub fn commits(effects: &[FromProxy]) -> Vec<String> {
     effects.iter().filter_map(|e| if let FromProxy::Commit(t) = e { Some(t.clone()) } else { None }).collect()
 }
 
-/// 等条件成立,最多 `secs` 秒。
+/// Waits until the condition holds, for at most `secs` seconds.
 pub fn wait_for(secs: u64, mut cond: impl FnMut() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < until {

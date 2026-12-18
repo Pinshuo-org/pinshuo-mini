@@ -1,15 +1,15 @@
-# 夜间发布:每天太平洋时间 00:00(America/Los_Angeles,含夏令时)把最新的发布草稿发布出去,并启动 release.yml 构建这个标签。
-# 草稿由 release-draft-action.yml 起草;这里只把最新的一份(按创建时间)改成已发布,GitHub 随之在草稿的目标提交上创建标签。
-# 用默认的 GITHUB_TOKEN:它发布的发布和创建的标签不会触发别的工作流,所以显式 dispatch release.yml(需要 actions: write)。
+# Overnight publish: every day at 00:00 Pacific time (America/Los_Angeles, including daylight saving) publishes the newest release draft and starts release.yml to build that tag.
+# Drafts are made by release-draft-action.yml; this workflow only changes the newest one (by creation time) to published, and GitHub then creates the tag on the draft's target commit.
+# Uses the default GITHUB_TOKEN: releases it publishes and tags it creates do not trigger other workflows, so release.yml is dispatched explicitly (needs actions: write).
 #
-# 发布前的门禁(这是本仓库在统一做法之上多加的一步):草稿的目标提交上 ci-pass 必须已经成功。
-# 没成功(失败,或者还在跑)就不发布,草稿留着,下一晚再看。CI 里有 60 分钟以上的任务,刚推送的提交过夜时可能还没跑完。
+# Gate before publishing (an extra step this repository adds on top of the shared practice): ci-pass must have succeeded on the draft's target commit.
+# If it did not succeed (failed, or still running), the draft is not published and is kept for the next night. Some CI jobs take over 60 minutes, so a commit pushed late may still be running overnight.
 #
-# 手动运行(workflow_dispatch)有两个输入,先确认再发布:
-#   dry_run=true       只检查:打印最新草稿的名字、目标提交、ci-pass 状态和发布说明,说明"这次会不会发布",什么都不改。
-#   ignore_ci_gate     跳过 ci-pass 门禁,强行发布(只在明知 CI 失败的原因与发布无关时用)。
-# 建议的手动流程:先 dry_run=true 看一遍,确认后再不带 dry_run 运行。夜间的定时触发没有这两个输入,始终带门禁。
-# 工作流只在 GitHub 上跑(github.server_url 判断),中转库(Gitea)不跑。
+# A manual run (workflow_dispatch) has two inputs; confirm before publishing:
+#   dry_run=true       check only: prints the newest draft's name, target commit, ci-pass status and release notes, and says whether this run would publish; changes nothing.
+#   ignore_ci_gate     skip the ci-pass gate and publish anyway (only use when the CI failure is known to be unrelated to the release).
+# Suggested manual flow: run with dry_run=true first, then run again without dry_run once confirmed. The scheduled overnight run has neither input and always keeps the gate.
+# The workflow runs only on GitHub (checked via github.server_url); the relay repository (Gitea) does not run it.
 name: release-publish-scheduled
 
 on:
@@ -19,12 +19,12 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 只检查并打印,不发布、不启动构建
+        description: Check and print only; do not publish or start a build
         required: false
         type: boolean
         default: false
       ignore_ci_gate:
-        description: 跳过 ci-pass 门禁强行发布
+        description: Skip the ci-pass gate and publish anyway
         required: false
         type: boolean
         default: false
@@ -46,7 +46,7 @@ jobs:
       actions: write
       checks: read
     steps:
-      - name: 发布最新的草稿
+      - name: Publish newest draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -54,7 +54,7 @@ jobs:
           IGNORE_CI_GATE: ${{ inputs.ignore_ci_gate }}
         run: |
           set -euo pipefail
-          # 按创建时间取最新的草稿;未打标签的草稿也能用 API id 定位。
+          # Take the newest draft by creation time; drafts without a tag can also be located by API id.
           draft="$(gh api "repos/${GH_REPO}/releases?per_page=100" \
             --jq '[.[] | select(.draft)] | sort_by(.created_at) | reverse | .[0] // empty')"
           if [ -z "$draft" ]; then
@@ -94,6 +94,6 @@ jobs:
 
           tag="$(gh api -X PATCH "repos/${GH_REPO}/releases/${id}" -F draft=false --jq .tag_name)"
           echo "Published release: ${tag}"
-          # GITHUB_TOKEN 创建的标签不触发 push 事件,所以显式 dispatch。
+          # Tags created with GITHUB_TOKEN do not trigger push events, so dispatch explicitly.
           gh workflow run release.yml --ref "${GITHUB_REF_NAME}" -f tag="${tag}"
           echo "Dispatched release.yml for ${tag}"

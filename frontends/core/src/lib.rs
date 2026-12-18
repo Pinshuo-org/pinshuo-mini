@@ -1,18 +1,18 @@
-//! 拼说mini 前端核心(框架无关)。IBus、fcitx5 和 Windows TSF 的适配层都用它。
+//! Pinshuo mini frontend core (framework-independent). The IBus, fcitx5 and Windows TSF adapters all use it.
 //!
-//! 不引用任何输入法框架,也不依赖 glib 或 Linux 专有的东西:框架相关的事(画预编辑和候选、上屏、定时器、回主线程、日志)
-//! 由适配层经 [`host`] 里的 trait 注入。Gateway 地址的写法在 Windows 上是 `tcp:127.0.0.1:端口`,Linux 上可以是 `unix:/绝对路径`。
+//! It references no input-framework and depends on neither glib nor anything Linux-specific: framework-related work (drawing the preedit and candidates, committing, timers, returning to the main thread, logging)
+//! is injected by the adapter through the traits in [`host`]. On Windows the Gateway address is written `tcp:127.0.0.1:port`; on Linux it can be `unix:/absolute/path`.
 //!
-//! 主要入口:
-//! - [`address::GatewayAddress::parse`]:解析地址(与 Gateway 的 `gateway.listen` 同一套写法)。
-//! - [`client::Client`]:带截止时间的同步调用(会话、拼音按键、翻页、选词、重置、能力快照)。
-//! - [`pinyin::PinyinController`]:拼音状态机。适配层把按键交给它,把 [`types::PinyinView`] 画出来。
-//! - [`host::PinyinHost`]:适配层实现它。
+//! Main entry points:
+//! - [`address::GatewayAddress::parse`]: parses an address (the same syntax as the Gateway's `gateway.listen`).
+//! - [`client::Client`]: synchronous calls with deadlines (session, pinyin keys, paging, picking, reset, capability snapshot).
+//! - [`pinyin::PinyinController`]: the pinyin state machine. The adapter passes keys to it and draws the [`types::PinyinView`].
+//! - [`host::PinyinHost`]: implemented by the adapter.
 //!
-//! 模块对应完整版的 `frontends/core` 中的同名或相近文件(见 `repos/pinshuo/frontends/core`,只读参考)。
-//! 去掉了语音、界面辅助进程(ui helper)、多引擎、流式分段、词表、符号设置和状态托盘。
+//! The modules correspond to the same or similar files in the full version's `frontends/core` (see `repos/pinshuo/frontends/core`, read-only reference).
+//! Removed: speech, the UI helper process, multiple engines, streaming segmentation, word lists, symbol settings and the status tray.
 //!
-//! 日志只含方法名、状态码、错误码和状态变化,不含拼音、预编辑、候选和上屏文字。
+//! Logs contain only method names, status codes, error codes and state changes; they contain no pinyin, preedit, candidates or committed text.
 
 pub mod address;
 pub mod client;

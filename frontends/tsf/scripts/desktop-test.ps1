@@ -1,9 +1,9 @@
-# 桌面测试:假 Gateway + 真代理 + 真 DLL + 真 TSF。必须在交互式桌面会话里运行(SSH 的会话 0 看不到桌面):
-#   在远程机器上用计划任务放进控制台会话,例如 my_ansible 的 playbooks/win_interactive.yml。
-# 先 register.ps1 注册 DLL。窗口会在桌面上出现几秒钟并敲键,期间不要碰键盘。
+# Desktop test: fake Gateway + real proxy + real DLL + real TSF. Must run in an interactive desktop session (session 0 over SSH cannot see the desktop):
+#   On a remote machine, run it in the console session via a scheduled task, for example my_ansible's playbooks/win_interactive.yml.
+# Run register.ps1 first to register the DLL. A window appears on the desktop for a few seconds and keys are sent; do not touch the keyboard meanwhile.
 #   .\desktop-test.ps1 -Dir .\dist\x86_64 -Out C:\temp\pinshuo-mini-desktop
-# 测的是 DLL 自己画的候选窗(没有界面辅助进程)。
-# 没有在真实 Windows 上运行过。
+# Tests the candidate window drawn by the DLL itself (there is no UI helper process).
+# Not run on real Windows yet.
 param(
     [Parameter(Mandatory = $true)][string]$Dir,
     [Parameter(Mandatory = $true)][string]$Out
@@ -22,6 +22,6 @@ try {
     "exit $LASTEXITCODE" | Tee-Object -Append (Join-Path $Out "result.txt")
 } finally {
     Stop-Process -Id $gw.Id -ErrorAction SilentlyContinue
-    # 测试拉起的代理(DLL 从自己所在目录启动它)
+    # The proxy started by the test (the DLL starts it from its own directory)
     Get-Process pinshuo-mini-proxy -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Dir*" } | Stop-Process
 }

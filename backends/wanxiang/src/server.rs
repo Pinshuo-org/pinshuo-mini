@@ -1,7 +1,7 @@
-//! 监听地址、进程内启动和关闭。(监听地址的写法和校验与假后端一致。)
+//! Listen address, in-process startup and shutdown. (The listen address format and validation match the mock backend's.)
 //!
-//! 监听地址只接受两种写法:`unix:/绝对路径` 与 `tcp:127.0.0.1:端口`(只允许回环地址)。
-//! 其他写法直接报错,不回退到别的传输。
+//! The listen address accepts only two forms: `unix:/absolute path` and `tcp:127.0.0.1:port` (loopback addresses only).
+//! Other forms are rejected with an error, and do not fall back to another transport.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -24,17 +24,17 @@ use crate::engine::Engine;
 use crate::error::WanxiangError;
 use crate::service::Service;
 
-/// 监听地址。
+/// Listen address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListenAddr {
-    /// Unix socket 路径,必须是绝对路径,父目录必须存在,路径本身必须不存在。
+    /// Unix socket path: must be absolute, its parent directory must exist, and the path itself must not exist.
     Unix(PathBuf),
-    /// 回环 TCP 地址。端口为 0 时由系统分配,实际地址见 [`WanxiangServer::addr`]。
+    /// Loopback TCP address. When the port is 0 the system assigns one; the actual address is in [`WanxiangServer::addr`].
     Tcp(SocketAddr),
 }
 
 impl ListenAddr {
-    /// 语义检查:绝对路径与父目录、回环地址。启动前调用。
+    /// Semantic checks: absolute path and parent directory, loopback address. Called before startup.
     pub fn validate(&self) -> Result<(), WanxiangError> {
         match self {
             ListenAddr::Unix(path) => validate_unix_path(path),
@@ -43,7 +43,7 @@ impl ListenAddr {
                     Ok(())
                 } else {
                     Err(WanxiangError::Config(format!(
-                        "tcp 监听只允许回环地址,收到 {}",
+                        "tcp listening only allows loopback addresses, got {}",
                         addr.ip()
                     )))
                 }
@@ -55,21 +55,21 @@ impl ListenAddr {
 fn validate_unix_path(path: &Path) -> Result<(), WanxiangError> {
     if !path.is_absolute() {
         return Err(WanxiangError::Config(
-            "unix 监听路径必须是绝对路径(unix:/路径)".to_string(),
+            "the unix listen path must be an absolute path (unix:/path)".to_string(),
         ));
     }
     let parent = path.parent().ok_or_else(|| {
-        WanxiangError::Config("unix 监听路径没有父目录".to_string())
+        WanxiangError::Config("the unix listen path has no parent directory".to_string())
     })?;
     if !parent.is_dir() {
         return Err(WanxiangError::Config(format!(
-            "unix 监听路径的父目录不存在: {}",
+            "the parent directory of the unix listen path does not exist: {}",
             parent.display()
         )));
     }
     if path.exists() {
         return Err(WanxiangError::Config(format!(
-            "unix 监听路径已存在,不会覆盖: {}",
+            "the unix listen path already exists and will not be overwritten: {}",
             path.display()
         )));
     }
@@ -85,11 +85,11 @@ impl FromStr for ListenAddr {
         } else if let Some(sock) = s.strip_prefix("tcp:") {
             let addr: SocketAddr = sock
                 .parse()
-                .map_err(|_| format!("tcp 地址无效(需要 tcp:127.0.0.1:端口): {s}"))?;
+                .map_err(|_| format!("invalid tcp address (requires tcp:127.0.0.1:port): {s}"))?;
             ListenAddr::Tcp(addr)
         } else {
             return Err(format!(
-                "监听地址无效,只接受 unix:/路径 或 tcp:127.0.0.1:端口,收到: {s}"
+                "invalid listen address: only unix:/path or tcp:127.0.0.1:port is accepted, got: {s}"
             ));
         };
         addr.validate().map_err(|e| e.to_string())?;
@@ -106,7 +106,7 @@ impl fmt::Display for ListenAddr {
     }
 }
 
-/// 正在运行的万象后端。丢弃它会关闭服务;需要确认关闭完成时调用 [`WanxiangServer::shutdown`]。
+/// A running Wanxiang backend. Dropping it shuts down the service; call [`WanxiangServer::shutdown`] when you need to confirm that shutdown has completed.
 pub struct WanxiangServer {
     addr: ListenAddr,
     stop: Option<oneshot::Sender<()>>,
@@ -114,12 +114,12 @@ pub struct WanxiangServer {
 }
 
 impl WanxiangServer {
-    /// 实际监听的地址(端口 0 时已分配为真实端口)。
+    /// The address actually listened on (when the port is 0, the real assigned port).
     pub fn addr(&self) -> &ListenAddr {
         &self.addr
     }
 
-    /// 等待服务结束(传输中断时)。服务正常运行时会一直等待。
+    /// Waits for the service to end (when the transport is interrupted). While the service runs normally, it waits indefinitely.
     pub async fn wait_closed(&mut self) -> Result<(), WanxiangError> {
         match self.task.take() {
             Some(task) => join(task).await,
@@ -127,10 +127,10 @@ impl WanxiangServer {
         }
     }
 
-    /// 请求关闭并等待结束。Unix socket 文件在此之前被删除。
+    /// Requests shutdown and waits for it to finish. The Unix socket file is deleted before this returns.
     pub async fn shutdown(mut self) -> Result<(), WanxiangError> {
         if let Some(stop) = self.stop.take() {
-            // 接收端已经结束时发送失败是正常的,忽略。
+            // A failed send is normal when the receiver has already ended; ignore it.
             let _ = stop.send(());
         }
         match self.task.take() {
@@ -146,8 +146,8 @@ async fn join(task: JoinHandle<Result<(), tonic::transport::Error>>) -> Result<(
         .map_err(WanxiangError::Transport)
 }
 
-/// 在当前 tokio 运行时里启动服务。地址无效时直接返回错误。
-/// 引擎可以还没就绪:健康状态会报告启动中,等输入法挂上之后变为就绪。
+/// Starts the service in the current tokio runtime. Returns an error directly if the address is invalid.
+/// The engine may not be ready yet: the health status reports starting, and it becomes ready once the input method is attached.
 pub async fn start(listen: ListenAddr, engine: Arc<Engine>) -> Result<WanxiangServer, WanxiangError> {
     listen.validate()?;
 
@@ -170,9 +170,9 @@ pub async fn start(listen: ListenAddr, engine: Arc<Engine>) -> Result<WanxiangSe
             let bound = listener.local_addr()?;
             let task = tokio::spawn(serve(
                 router,
-                // 关闭 Nagle(TCP_NODELAY):tonic 的 serve_with_incoming 不替我们设。不关的话,一个应答的头、数据、尾分成几个
-                // 小段发出,后一段要等前一段的 ACK,碰上对端的延迟确认,长组合(几百个字母)的每个按键都多出几十毫秒。
-                // Gateway 自己的监听和连后端的连接早就这样做了(`gateway/src/frontend/transport.rs`、`gateway/src/backend.rs`)。
+                // Disable Nagle (TCP_NODELAY): tonic's serve_with_incoming does not set it for us. Without it, one reply's header, body and trailer go out as several
+                // small segments, and the later segment waits for the ACK of the earlier one; with the peer's delayed ACK, every key press in a long composition (hundreds of letters) gains tens of milliseconds.
+                // The Gateway's own listener and its connections to the backend have done this from the start (`gateway/src/frontend/transport.rs`, `gateway/src/backend.rs`).
                 TcpListenerStream::new(listener).map(|accepted| {
                     accepted.and_then(|stream| {
                         stream.set_nodelay(true)?;
@@ -192,7 +192,7 @@ pub async fn start(listen: ListenAddr, engine: Arc<Engine>) -> Result<WanxiangSe
     })
 }
 
-/// 运行服务直到关闭信号或传输错误。结束后删除 socket 文件。
+/// Runs the service until a shutdown signal or transport error. Deletes the socket file on exit.
 async fn serve<I, IO, IE>(
     router: Router,
     incoming: I,
@@ -206,7 +206,7 @@ where
 {
     let result = router
         .serve_with_incoming_shutdown(incoming, async {
-            // 发送端被丢弃也视为关闭。
+            // A dropped sender also counts as shutdown.
             let _ = stop.await;
         })
         .await;

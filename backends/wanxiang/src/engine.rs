@@ -1,16 +1,16 @@
-//! 协议层的会话状态:`session_id` 到输入法会话的映射、候选快照,以及把输入法的状态翻译成协议里的结果码。
+//! Protocol-layer session state: the mapping from `session_id` to input method sessions, candidate snapshots, and translation of input method state into protocol result codes.
 //!
-//! 与其他后端的差别(都在这里声明,并有测试):
-//! - 不互斥(不声明 exclusive 特性):输入法会话彼此独立,多个 `session_id` 可以同时组合。
-//! - 部分选词按协议当场上屏。librime 自己把已选的候选留在组合里(预编辑变成"已选文字加剩余拼音",退格可以撤销),
-//!   这里把已选的文字取出来作为 `commit_text`,把剩余拼音重放进一个干净的组合,所以 `PinyinSelect` 返回
-//!   COMMITTED 加剩余的预编辑和新候选,与协议、与其他后端一致(多拼音后端的 Gateway 也依赖这一点,见决策 0009)。
-//!   代价:剩余拼音的候选不再带着已选文字的上下文(librime 的句子级联想在部分选词之后失效),退格不能撤销选词。
-//! - 预编辑只有拼音字母和撇号:librime 自己在音节之间加的空格换成撇号(`ni hao` 写成 `ni'hao`),与豆包后端的写法一致,
-//!   Gateway 只按字母比较,并只重放字母和撇号。`cursor` 是 UTF-8 字节偏移。
-//! - 候选快照号全局递增。每次返回候选都换新快照,旧快照随之失效。
+//! Differences from the other backends (declared here, and covered by tests):
+//! - Not mutually exclusive (the exclusive capability is not declared): input method sessions are independent, and several `session_id`s can compose at the same time.
+//! - Partial selections are committed on the spot, per the protocol. librime itself keeps the selected candidates in the composition (the pre-edit becomes "selected text plus remaining pinyin", and backspace can undo it),
+//!   so here the selected text is extracted as `commit_text`, and the remaining pinyin is replayed into a clean composition. `PinyinSelect` therefore returns
+//!   COMMITTED plus the remaining pre-edit and new candidates, consistent with the protocol and the other backends (the multi-pinyin backends' Gateway also depends on this, see decision 0009).
+//!   Cost: candidates for the remaining pinyin no longer carry the context of the selected text (librime's sentence-level association stops working after a partial selection), and backspace cannot undo a selection.
+//! - The pre-edit contains only pinyin letters and apostrophes: the spaces librime inserts between syllables are replaced with apostrophes (`ni hao` is written `ni'hao`), consistent with the Doubao backend,
+//!   and the Gateway compares only letters and replays only letters and apostrophes. `cursor` is a UTF-8 byte offset.
+//! - Candidate snapshot numbers increase globally. Every time candidates are returned a new snapshot is issued, and the old snapshot becomes invalid.
 //!
-//! 隐私:拼音、预编辑、候选和上屏文字不写入日志,错误说明也只用固定文字。
+//! Privacy: pinyin, pre-edit text, candidates and committed text are not written to logs, and error descriptions use fixed text only.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,12 +25,12 @@ use pinshuo_proto::{feature, label, Capability};
 use crate::ime::{Ime, ImeContext};
 use crate::keymap;
 
-/// 候选页大小的默认值(协议:0 表示默认 5)。
+/// Default candidate page size (protocol: 0 means the default of 5).
 pub const DEFAULT_PAGE_SIZE: u32 = 5;
-/// 同时保留的输入法会话上限。超过时先淘汰没有在组合的。
+/// Upper limit on the number of input method sessions kept at once. When exceeded, sessions that are not composing are evicted first.
 const MAX_SESSIONS: usize = 32;
 
-/// 一次业务拒绝:错误码加固定的说明文字。说明文字不含用户输入。
+/// A single business rejection: an error code plus fixed descriptive text. The text contains no user input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rejection {
     pub code: ErrorCode,
@@ -54,10 +54,10 @@ impl From<Rejection> for EngineError {
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
-    /// 读深最多读几页(决策 0018);0 表示不声明读深能力,按键返回全部候选。
-    /// 大于 0 时按键和选词只返回第一页,更深的候选经 `pinyin_candidates` 读(进程内的 librime,读深只是多取几项)。
+    /// Deep candidate paging: how many pages may be read ahead (decision 0018). 0 means the deep paging capability is not declared, and key presses return all candidates.
+    /// When greater than 0, key presses and selections return only the first page, and deeper candidates are read through `pinyin_candidates` (in-process librime, so reading deeper only fetches a few more items).
     pub candidate_depth_pages: u32,
-    /// 引擎标识,写在能力声明里,例如 `wanxiang`。
+    /// Engine identifier, written into the capability declaration, e.g. `wanxiang`.
     pub engine_id: String,
 }
 
@@ -70,27 +70,27 @@ impl Default for EngineConfig {
     }
 }
 
-/// 后端的健康状态。`detail` 是给人看的固定说明,不含用户输入。
+/// Health status of the backend. `detail` is a fixed explanation for humans and contains no user input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
-    /// 正在启动(初始化、部署方案)。
+    /// Starting (initializing, deploying the scheme).
     Starting,
     Ready,
-    /// 启动失败。
+    /// Startup failed.
     Failed(String),
-    /// 缺依赖:没有 librime,或找不到万象方案文件。
+    /// Missing dependency: no librime, or the Wanxiang scheme files cannot be found.
     DependencyMissing(String),
 }
 
 struct Sess {
     ime_id: u64,
-    /// 最近一次返回给调用方的候选快照号。0 表示没有有效快照。
+    /// Snapshot number of the most recent candidate snapshot returned to the caller. 0 means there is no valid snapshot.
     snapshot: u64,
-    /// 那份快照里的候选个数。
+    /// Number of candidates in that snapshot.
     candidates: usize,
     composing: bool,
-    /// 最近一次返回给调用方的预编辑(原样)、候选和页大小:读深时核对「同一张表、只在后面追加」。
-    /// `candidates` 仍是引擎里的全表个数,选词的下标按全表算。
+    /// The pre-edit (as is), candidates and page size most recently returned to the caller. When deep paging, it checks that "the same table, only appended to".
+    /// `candidates` is still the total count of the full table in the engine; selection indexes are computed against the full table.
     preedit: String,
     sent: Vec<String>,
     page_size: u32,
@@ -109,7 +109,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// 新建引擎。输入法还没挂上,健康状态是启动中,拼音请求返回 ENGINE_UNAVAILABLE。
+    /// Creates a new engine. The input method is not attached yet, so the health status is starting, and pinyin requests return ENGINE_UNAVAILABLE.
     pub fn new(config: EngineConfig) -> Self {
         Self {
             config,
@@ -122,7 +122,7 @@ impl Engine {
         }
     }
 
-    /// 挂上已经启动好的输入法,状态变为就绪。
+    /// Attaches an already started input method; the status becomes ready.
     pub fn attach(&self, ime: Arc<dyn Ime>) {
         *lock(&self.ime) = Some(ime);
         *lock(&self.health) = Health::Ready;
@@ -149,7 +149,7 @@ impl Engine {
             Health::Starting => (
                 HealthState::Unavailable,
                 HealthReason::Starting,
-                "万象方案正在部署".to_string(),
+                "Wanxiang scheme is being deployed".to_string(),
             ),
             Health::Ready => (HealthState::Ready, HealthReason::None, String::new()),
             Health::Failed(detail) => (HealthState::Unavailable, HealthReason::Failed, detail),
@@ -166,24 +166,24 @@ impl Engine {
         }
     }
 
-    /// 就绪才返回输入法;否则 ENGINE_UNAVAILABLE。
+    /// Returns the input method only when ready; otherwise ENGINE_UNAVAILABLE.
     fn ready(&self) -> Result<Arc<dyn Ime>, Rejection> {
         if self.health_state() != Health::Ready {
             return Err(Rejection::new(
                 ErrorCode::EngineUnavailable,
-                "万象引擎未就绪",
+                "Wanxiang engine is not ready",
             ));
         }
         lock(&self.ime)
             .clone()
-            .ok_or(Rejection::new(ErrorCode::EngineUnavailable, "万象引擎未就绪"))
+            .ok_or(Rejection::new(ErrorCode::EngineUnavailable, "Wanxiang engine is not ready"))
     }
 
     // -----------------------------------------------------------------------
-    // 拼音
+    // Pinyin
     // -----------------------------------------------------------------------
 
-    /// 按键。没有组合时只有字母能开始一段组合,其余键交还前端。
+    /// Key press. With no composition, only letters can start one; other keys are handed back to the frontend.
     pub fn pinyin_key(
         &self,
         session_id: &str,
@@ -192,11 +192,11 @@ impl Engine {
     ) -> Result<PinyinResult, Rejection> {
         let ime = self.ready()?;
         require_session(session_id)?;
-        let key = key.ok_or(Rejection::new(ErrorCode::InvalidRequest, "缺少按键"))?;
+        let key = key.ok_or(Rejection::new(ErrorCode::InvalidRequest, "missing key"))?;
         if !(1..=254).contains(&key.virtual_key) {
             return Err(Rejection::new(
                 ErrorCode::InvalidKey,
-                "virtual_key 不在 1 到 254",
+                "virtual_key is not in 1 to 254",
             ));
         }
         let page_size = effective_page_size(page_size)?;
@@ -219,11 +219,11 @@ impl Engine {
         let handled = ime.process_key(ime_id, code, mask);
         let commit = ime.take_commit(ime_id);
         let context = ime.context(ime_id).filter(|c| c.composing);
-        let sess = st.sessions.get_mut(session_id).expect("会话刚确认过存在");
+        let sess = st.sessions.get_mut(session_id).expect("session was just confirmed to exist");
         Ok(self.outcome(sess, was_composing, handled, commit, context, page_size))
     }
 
-    /// 选词。`index` 是快照里的下标(从 0 开始),与页无关。
+    /// Selects a candidate. `index` is the index within the snapshot (starting from 0), independent of paging.
     pub fn pinyin_select(
         &self,
         session_id: &str,
@@ -236,7 +236,7 @@ impl Engine {
         if select_key != SelectKey::Space as i32 && select_key != SelectKey::Digit as i32 {
             return Err(Rejection::new(
                 ErrorCode::InvalidRequest,
-                "select_key 未设置或取值无效",
+                "select_key is not set or has an invalid value",
             ));
         }
 
@@ -246,28 +246,28 @@ impl Engine {
             _ => {
                 return Err(Rejection::new(
                     ErrorCode::StaleSnapshot,
-                    "快照不属于该会话,或组合已结束",
+                    "snapshot does not belong to this session, or the composition has ended",
                 ))
             }
         };
         if sess.snapshot != snapshot {
-            return Err(Rejection::new(ErrorCode::StaleSnapshot, "快照已被替换"));
+            return Err(Rejection::new(ErrorCode::StaleSnapshot, "snapshot has been replaced"));
         }
         if index as usize >= sess.candidates {
             return Err(Rejection::new(
                 ErrorCode::InvalidCandidate,
-                "index 超出候选范围",
+                "index is out of the candidate range",
             ));
         }
         if !ime.select(sess.ime_id, index as usize) {
             return Err(Rejection::new(
                 ErrorCode::InvalidCandidate,
-                "引擎不接受这个候选",
+                "the engine does not accept this candidate",
             ));
         }
         let mut commit = ime.take_commit(sess.ime_id);
         let mut context = ime.context(sess.ime_id).filter(|c| c.composing);
-        // librime 的部分选词不上屏,已选的文字留在预编辑开头。取出来当场上屏,剩余拼音重放进干净的组合。
+        // librime's partial selection does not commit; the selected text stays at the start of the pre-edit. Extract it and commit it on the spot, and replay the remaining pinyin into a clean composition.
         if commit.is_none() {
             if let Some(ctx) = context.as_ref().filter(|c| c.sel_start > 0) {
                 let (confirmed, rest) = split_confirmed(ctx);
@@ -275,7 +275,7 @@ impl Engine {
                 for ch in rest.chars() {
                     ime.process_key(sess.ime_id, ch as u32, 0);
                 }
-                // 重放不应产生上屏;若有,丢掉,以免下次误当作这次的结果。
+                // The replay should not produce a commit; if it does, discard it so it is not mistaken for this call's result next time.
                 let _ = ime.take_commit(sess.ime_id);
                 commit = Some(confirmed);
                 context = ime.context(sess.ime_id).filter(|c| c.composing);
@@ -288,8 +288,8 @@ impl Engine {
         self.config.candidate_depth_pages > 0
     }
 
-    /// 读深(决策 0018):只读。快照必须是该会话当前的;librime 的候选表没有变(预编辑一致、此前返回的是它的前缀),
-    /// 才返回前 `pages` 页(不超过 `candidate_depth_pages`),否则当作组合已变化,返回 STALE_SNAPSHOT。
+    /// Deep candidate paging (decision 0018): read-only. The snapshot must be the session's current one, and librime's candidate table must be unchanged (same pre-edit, and what was returned before is its prefix),
+    /// only then returns the first `pages` pages (not exceeding `candidate_depth_pages`); otherwise the composition is treated as changed, and STALE_SNAPSHOT is returned.
     pub fn pinyin_candidates(
         &self,
         session_id: &str,
@@ -300,7 +300,7 @@ impl Engine {
         require_session(session_id)?;
         let stale = Rejection::new(
             ErrorCode::StaleSnapshot,
-            "快照不属于该会话、已被替换,或组合已结束",
+            "snapshot does not belong to this session, has been replaced, or the composition has ended",
         );
         let mut st = lock(&self.state);
         let Some(sess) = st
@@ -318,7 +318,7 @@ impl Engine {
         }
         let cap = self.config.candidate_depth_pages.max(1);
         let pages = if pages == 0 { cap } else { pages.min(cap) };
-        // 不比已经返回的更少:前面的部分必须与此前完全一致。
+        // Not fewer than already returned: the earlier part must match exactly.
         let take = (pages as usize * sess.page_size as usize).max(sess.sent.len());
         let texts: Vec<String> = ctx.candidates.into_iter().take(take).collect();
         sess.sent = texts.clone();
@@ -330,7 +330,7 @@ impl Engine {
         })
     }
 
-    /// 重置:清空该会话的组合,候选快照随之失效。其他会话不受影响。
+    /// Reset: clears this session's composition, and its candidate snapshot becomes invalid. Other sessions are not affected.
     pub fn pinyin_reset(&self, session_id: &str) -> Result<(), Rejection> {
         require_session(session_id)?;
         let mut st = lock(&self.state);
@@ -346,7 +346,7 @@ impl Engine {
         Ok(())
     }
 
-    /// 取出(或新建)该 `session_id` 的输入法会话。会话太多时先淘汰没有在组合的。
+    /// Gets (or creates) the input method session for this `session_id`. When there are too many sessions, sessions that are not composing are evicted first.
     fn ensure_session(
         &self,
         st: &mut MutexGuard<'_, State>,
@@ -371,7 +371,7 @@ impl Engine {
         }
         let ime_id = ime.create_session().ok_or(Rejection::new(
             ErrorCode::EngineUnavailable,
-            "无法创建输入法会话",
+            "failed to create input method session",
         ))?;
         st.sessions.insert(
             session_id.to_string(),
@@ -388,7 +388,7 @@ impl Engine {
         Ok(ime_id)
     }
 
-    /// 把一次按键或选词之后的输入法状态翻译成协议结果,并更新会话记录。
+    /// Translates the input method state after a key press or selection into a protocol result, and updates the session record.
     fn outcome(
         &self,
         sess: &mut Sess,
@@ -399,7 +399,7 @@ impl Engine {
         page_size: u32,
     ) -> PinyinResult {
         match (commit, context) {
-            // 有上屏文字。若组合还在(上屏之后还有剩余),带上剩余的预编辑和新候选。
+            // There is committed text. If the composition still exists (something remains after the commit), include the remaining pre-edit and new candidates.
             (Some(text), context) => {
                 sess.composing = context.is_some();
                 let mut result = match context {
@@ -414,7 +414,7 @@ impl Engine {
                 result.commit_text = text;
                 result
             }
-            // 组合还在。引擎没处理这个键且组合本来就在:交还前端,组合和快照都不变。
+            // The composition still exists. The engine did not handle this key and the composition was already there: hand it back to the frontend; the composition and snapshot are unchanged.
             (None, Some(ctx)) => {
                 if !handled && was_composing {
                     return unhandled();
@@ -422,7 +422,7 @@ impl Engine {
                 sess.composing = true;
                 self.composing_result(sess, ctx, page_size)
             }
-            // 组合没了,也没有上屏文字:取消(退格删空、Esc)。本来就没有组合则是没处理。
+            // The composition is gone and there is no committed text: cancelled (backspace emptied it, or Esc). If there was no composition to begin with, the key was not handled.
             (None, None) => {
                 sess.composing = false;
                 sess.snapshot = 0;
@@ -439,12 +439,12 @@ impl Engine {
         }
     }
 
-    /// 组合中的结果:分配新快照,记下候选个数。
+    /// Result for an in-progress composition: allocates a new snapshot and records the candidate count.
     fn composing_result(&self, sess: &mut Sess, ctx: ImeContext, page_size: u32) -> PinyinResult {
         let snapshot = self.next_snapshot.fetch_add(1, Ordering::SeqCst);
         sess.snapshot = snapshot;
         sess.candidates = ctx.candidates.len();
-        // 开了读深:只带第一页,更深的由 `pinyin_candidates` 读。没开:带全表。
+        // Deep paging on: include only the first page; deeper ones are read by `pinyin_candidates`. Off: include the full table.
         let texts: Vec<String> = if self.config.candidate_depth_pages > 0 {
             ctx.candidates.iter().take(page_size as usize).cloned().collect()
         } else {
@@ -456,25 +456,25 @@ impl Engine {
         PinyinResult {
             code: PinyinCode::Composing as i32,
             commit_text: String::new(),
-            // librime 在音节之间加空格;协议里的预编辑只有字母和撇号,所以换成撇号(同样一个字节,光标不变)。
+            // librime inserts spaces between syllables; the protocol pre-edit contains only letters and apostrophes, so they are replaced with apostrophes (same single byte, cursor unchanged).
             preedit: ctx.preedit.replace(' ', "'"),
             cursor: ctx.cursor,
             candidates: Some(CandidateList {
                 snapshot,
                 texts,
                 page_size,
-                // 留空 = 每个候选都消耗整段预编辑(协议约定)。部分选词时万象自己把剩余拼音重放,
-                // 不需要 Gateway 帮它对齐。
+                // Empty means each candidate consumes the whole pre-edit (protocol convention). On a partial selection, Wanxiang replays the remaining pinyin itself,
+                // so the Gateway does not need to align it.
                 consumed_lens: Vec::new(),
             }),
         }
     }
 }
 
-/// 把部分选词之后的预编辑拆成"已选的文字"和"剩余拼音"(只留字母和撇号,librime 加的空格丢掉)。
+/// Splits the pre-edit after a partial selection into "selected text" and "remaining pinyin" (keeps only letters and apostrophes; the spaces librime added are dropped).
 fn split_confirmed(ctx: &ImeContext) -> (String, String) {
     let mut at = (ctx.sel_start as usize).min(ctx.preedit.len());
-    // 偏移落在字符中间时往前退到边界,不会把汉字切坏。
+    // If the offset falls in the middle of a character, back up to the boundary so that the character is not cut.
     while !ctx.preedit.is_char_boundary(at) {
         at -= 1;
     }
@@ -487,7 +487,7 @@ fn split_confirmed(ctx: &ImeContext) -> (String, String) {
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // 持锁期间不会 panic;中毒时仍取出状态,避免一次 panic 拖垮整个后端。
+    // No panic occurs while the lock is held; even if it is poisoned, the state is still taken, so one panic does not take down the whole backend.
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -495,7 +495,7 @@ fn require_session(session_id: &str) -> Result<(), Rejection> {
     if session_id.is_empty() {
         return Err(Rejection::new(
             ErrorCode::InvalidRequest,
-            "session_id 不能为空",
+            "session_id must not be empty",
         ));
     }
     Ok(())
@@ -507,7 +507,7 @@ fn effective_page_size(requested: u32) -> Result<u32, Rejection> {
         1..=9 => Ok(requested),
         _ => Err(Rejection::new(
             ErrorCode::InvalidRequest,
-            "候选页大小须在 0 到 9 之间",
+            "candidate page size must be between 0 and 9",
         )),
     }
 }
@@ -556,10 +556,10 @@ mod tests {
 
     #[test]
     fn split_confirmed_never_cuts_inside_a_character() {
-        // 偏移 4 落在第二个汉字中间(每个汉字 3 字节):往前退到边界。
+        // Offset 4 falls in the middle of the second character (3 bytes each): back up to the boundary.
         let (done, rest) = split_confirmed(&ctx("你好ma", 4));
         assert_eq!(done, "你");
-        assert_eq!(rest, "ma", "落在汉字里的那部分汉字被丢掉,只留拼音");
+        assert_eq!(rest, "ma", "the part that falls inside a Chinese character is dropped, leaving only the pinyin");
     }
 
     #[test]
@@ -576,6 +576,6 @@ mod tests {
         };
         let result = engine.composing_result(&mut sess, ctx("ni hao ma", 0), 5);
         assert_eq!(result.preedit, "ni'hao'ma");
-        assert_eq!(result.cursor, 9, "替换前后字节数不变,光标不变");
+        assert_eq!(result.cursor, 9, "byte count is unchanged before and after the replacement, so the cursor does not move");
     }
 }

@@ -1,9 +1,9 @@
-//! 一个输入上下文在 Gateway 上的会话:会话 ID 的打开、遗忘和关闭。对应完整版的 `gateway-session.*`(去掉了共用和语音的部分)。
+//! The session of one input context on the Gateway: opening, forgetting and closing the session ID. Corresponds to `gateway-session.*` in the full version (shared and speech parts removed).
 //!
-//! 一个输入上下文一个会话,由控制器持有。会话 ID 由 Gateway 分配,前端只原样回传。
-//! Gateway 认不得这个 ID(`UNKNOWN_SESSION`,例如 Gateway 重启过)时,调用 [`Session::forget`] 忘掉它,下一次按键重新打开。
+//! One session per input context, held by the controller. The session ID is assigned by the Gateway; the frontend only passes it back unchanged.
+//! When the Gateway does not recognize this ID (`UNKNOWN_SESSION`, for example after a Gateway restart), [`Session::forget`] is called to drop it, and the next key reopens the session.
 //!
-//! 线程:只在框架的主线程上使用(`RefCell`,不是 `Send`)。
+//! Threading: used only on the framework's main thread (`RefCell`, not `Send`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use crate::types::CallFailure;
 
 pub struct Session {
     client: Rc<Client>,
-    /// `None` 表示没有打开的会话。
+    /// `None` means there is no open session.
     id: RefCell<Option<String>>,
 }
 
@@ -22,12 +22,12 @@ impl Session {
         Self { client, id: RefCell::new(None) }
     }
 
-    /// 当前会话 ID;没有会话时为 `None`。
+    /// The current session ID; `None` when there is no session.
     pub fn id(&self) -> Option<String> {
         self.id.borrow().clone()
     }
 
-    /// 还没有会话就打开一个,返回会话 ID。已有会话时不发请求。
+    /// Opens one if there is no session yet, and returns the session ID. No request is sent when a session already exists.
     pub fn ensure_open(&self) -> Result<String, CallFailure> {
         if let Some(id) = self.id() {
             return Ok(id);
@@ -37,12 +37,12 @@ impl Session {
         Ok(id)
     }
 
-    /// 只忘掉会话 ID,不发请求。下一次 [`Session::ensure_open`] 会重新打开。
+    /// Forgets the session ID only, without sending a request. The next [`Session::ensure_open`] reopens it.
     pub fn forget(&self) {
         self.id.borrow_mut().take();
     }
 
-    /// 关闭会话并忘掉 ID。没有会话时什么也不做。即使关闭请求失败,本地 ID 也会清掉。
+    /// Closes the session and forgets the ID. Does nothing when there is no session. Even if the close request fails, the local ID is cleared.
     pub fn close(&self) -> Result<(), CallFailure> {
         let Some(id) = self.id.borrow_mut().take() else {
             return Ok(());

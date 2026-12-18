@@ -1,7 +1,7 @@
-# 拼说mini Gateway 配置:接 白霜(rime-frost)。
+# Pinshuo mini Gateway config: uses Rime-frost (rime-frost).
 #
-# mini 一次只接一个拼音后端。要换后端,换这个文件(PINSHUO_GATEWAY_CONFIG)并起对应的服务,
-# 见 deploy/README.md 的"换后端"。完整的配置项和注释在 gateway.example.toml,这里只写必填项,调节项用默认值。
+# Pinshuo mini connects only one pinyin backend at a time. To switch backends, change this file (PINSHUO_GATEWAY_CONFIG) and start the matching service;
+# see "Switching backends" in deploy/README.md. The full set of config items and comments is in gateway.example.toml; this file lists only the required items, and tuning items use their defaults.
 
 [gateway]
 listen = "unix:/run/pinshuo/gateway.sock"

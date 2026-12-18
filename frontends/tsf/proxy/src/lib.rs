@@ -1,11 +1,11 @@
-//! pinshuo-mini-proxy 的库部分:除传输以外全部平台无关,Linux 上就能跑测试。
+//! The library part of pinshuo-mini-proxy: everything except the transport is platform-independent, so the tests run on Linux.
 //!
-//! 分层:
-//! - `addr`:Gateway 地址的来源(环境变量、配置文件)。
-//! - `host`:前端核心的 `PinyinHost` 在这里的实现:把核心的"画"和"上屏"收集成要发给 DLL 的帧。
-//! - `conn`:一条管道连接的协议处理(`Connection::handle`),每条连接一个拼音控制器。
-//! - `server`:主循环:所有连接的所有处理都在一个线程上顺序执行(核心的控制器不是 `Send`)。
-//! - `transport`:读写帧的抽象;测试用 TCP 回环,Windows 用命名管道(`winpipe`)。
+//! Layers:
+//! - `addr`:Gateway address sources (environment variable, config file).
+//! - `host`:the proxy's implementation of the frontend core's `PinyinHost`: it collects the core's "draw" and "commit" calls into frames to send to the DLL.
+//! - `conn`:protocol handling for one pipe connection (`Connection::handle`), one pinyin controller per connection.
+//! - `server`:main loop: all work for all connections runs in order on one thread (the core's controller is not `Send`).
+//! - `transport`:the frame read/write abstraction; loopback TCP for tests, named pipes (`winpipe`) on Windows.
 pub mod addr;
 pub mod conn;
 pub mod host;

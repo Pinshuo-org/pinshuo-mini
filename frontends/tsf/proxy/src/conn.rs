@@ -1,6 +1,6 @@
-//! 一条管道连接的状态和协议处理。每条连接(一个应用里的一个文本服务)一个拼音控制器,即一个 Gateway 会话。
+//! State and protocol handling for one pipe connection. Each connection (one text service in one application) has one pinyin controller, which is one Gateway session.
 //!
-//! 所有方法都只在主循环的线程上调用(读线程只负责把帧投递过去)。
+//! All methods are called only on the main loop thread (the read thread only posts frames to it).
 
 use std::rc::Rc;
 
@@ -16,7 +16,7 @@ pub struct Connection {
     writer: Box<dyn FrameWriter>,
     client: Rc<Client>,
     host: Rc<EffectHost>,
-    /// Hello 之后才有。
+    /// Present only after Hello.
     pinyin: Option<PinyinController>,
     closed: bool,
 }
@@ -42,7 +42,7 @@ impl Connection {
         match msg {
             Msg::Hello => {
                 let version = r.u32();
-                r.u64(); // 实例号和进程号:只给排查用,日志里不记
+                r.u64(); // instance and process numbers: for troubleshooting only, not logged
                 r.u32();
                 if !r.ok() || version != PROTOCOL_VERSION {
                     log::warn("hello: protocol mismatch");
@@ -66,7 +66,7 @@ impl Connection {
             }
             Msg::Focus => {
                 let focus_in = r.u8() != 0;
-                // 焦点进来什么也不用做(第一个字母才开始组合);出去:放手会话。
+                // focus arriving needs no action (composition starts with the first letter); focus leaving releases the session.
                 if !focus_in {
                     if let Some(p) = self.pinyin.as_ref() {
                         p.release();
@@ -88,7 +88,7 @@ impl Connection {
                 self.reply_and_flush(true);
             }
             Msg::Bye => self.close_now(),
-            // 代理方向的消息类型从 DLL 一侧发来:协议错误
+            // a message type meant for the proxy direction arrived from the DLL side: protocol error
             Msg::HelloAck | Msg::Render | Msg::Commit | Msg::KeyReply => {
                 log::warn("unknown message type");
                 self.close_now();
@@ -96,18 +96,18 @@ impl Connection {
         }
     }
 
-    /// 先放手拼音一侧(组合中先 PinyinReset,再 CloseSession),再关管道。可重复调用。
+    /// Release the pinyin side first (PinyinReset if composing, then CloseSession), then close the pipe. Safe to call more than once.
     pub fn close_now(&mut self) {
         if self.closed {
             return;
         }
         self.closed = true;
-        self.pinyin = None; // PinyinController 的 Drop:Reset(若在组合)然后 CloseSession
+        self.pinyin = None; // PinyinController's Drop: Reset (if composing), then CloseSession
         self.writer.shutdown();
     }
 
-    /// 这个键(没有任何修饰键)会不会被吃掉,不改变状态。对应 TSF 的 `OnTestKeyDown`。
-    /// 组合中:有虚拟键的键都算吃(由 Gateway 决定结果,`UNHANDLED` 时真正处理那一步会交还应用);没有组合:只有字母。
+    /// Whether this key (with no modifier keys) would be eaten; does not change state. Corresponds to TSF's `OnTestKeyDown`.
+    /// While composing: every key that has a virtual key counts as eaten (the Gateway decides the result; if it returns `UNHANDLED`, the key is handed back to the application when that step is actually processed). Not composing: only letters.
     fn would_eat(&self, keysym: u32) -> bool {
         let virtual_key = map_key_sym(keysym);
         if virtual_key == 0 {
@@ -120,7 +120,7 @@ impl Connection {
     }
 
     fn on_key(&mut self, keysym: u32, mods: u32, release: bool, probe: bool) -> bool {
-        // 与 IBus 前端一致:抬起事件、带 Ctrl、Alt、Super、Shift 的键一律交还应用。
+        // Same as the IBus frontend: key-release events and keys with Ctrl, Alt, Super or Shift are always handed back to the application.
         if release || mods & (MOD_CTRL | MOD_ALT | MOD_SUPER | MOD_SHIFT) != 0 {
             return false;
         }
@@ -130,7 +130,7 @@ impl Connection {
         self.pinyin.as_ref().is_some_and(|p| p.key(keysym))
     }
 
-    /// 把这个请求产生的效果按顺序发出去。
+    /// Sends the effects produced by this request, in order.
     fn flush_effects(&mut self) {
         for effect in self.host.take() {
             let frame = match effect {

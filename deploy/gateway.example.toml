@@ -1,35 +1,35 @@
-# 拼说mini Gateway 配置示例(容器编排用)。
+# Pinshuo mini Gateway config example (for container orchestration).
 #
-# compose.yaml 默认挂载这份文件。要改配置时复制一份(例如 deploy/gateway.toml),
-# 再用环境变量 PINSHUO_GATEWAY_CONFIG 指给 compose。
+# compose.yaml mounts this file by default. To change the config, copy it (for example to deploy/gateway.toml),
+# then point compose at it with the environment variable PINSHUO_GATEWAY_CONFIG.
 #
-# 这里列出每一个配置项,值就是默认值。解析规则在 gateway/src/config.rs:
-# 未知字段报错;地址格式不对报错;调节项缺省时用同样的默认值。
+# Every config item is listed here, with its default value. The parsing rules are in gateway/src/config.rs:
+# unknown fields are an error; a malformed address is an error; tuning options use the same defaults when omitted.
 #
-# 地址写法:
-#   unix:/绝对路径      Unix socket。容器之间通过挂载的同一个目录共享它(compose.yaml 的 PINSHUO_RUN_DIR)
-#   tcp:主机:端口      TCP。后端可以写容器服务名,例如 tcp:wanxiang:7002;前端监听只允许回环地址
+# Address formats:
+#   unix:/absolute/path   Unix socket. Containers share it through a mounted common directory (PINSHUO_RUN_DIR in compose.yaml)
+#   tcp:host:port         TCP. A backend can use a container service name, for example tcp:wanxiang:7002; the frontend listener only allows loopback addresses
 
 [gateway]
-# 前端监听地址(ClientService,供命令行客户端和未来的输入法前端连接)。
-# 只允许 unix:/绝对路径,或 tcp:127.0.0.1:端口(回环地址,端口不为 0)。
-# 容器内是 /run/pinshuo/gateway.sock,宿主机经 PINSHUO_RUN_DIR 挂载的目录访问它。
+# Frontend listen address (ClientService; for the command-line client and future input method frontends to connect to).
+# Only unix:/absolute/path, or tcp:127.0.0.1:port (loopback, port not 0), is allowed.
+# Inside the container it is /run/pinshuo/gateway.sock; the host reaches it through the directory mounted from PINSHUO_RUN_DIR.
 listen = "unix:/run/pinshuo/gateway.sock"
 
-# 拼音后端登记项。mini 只接一个拼音后端:万象(backends/wanxiang)。
+# Pinyin backend registrations. Pinshuo mini connects only one pinyin backend: Wanxiang (backends/wanxiang).
 [[backend]]
-# 后端标识,在配置内唯一。1 到 32 个字母、数字、短横线或下划线。
+# Backend ID, unique within the config. 1 to 32 letters, digits, hyphens or underscores.
 id = "wanxiang"
-# 后端地址:unix:/绝对路径,或 tcp:主机:端口(IPv6 写成 tcp:[地址]:端口)。
-# 与万象容器的 --listen 对应:容器内是 /run/pinshuo/wanxiang.sock。
+# Backend address: unix:/absolute/path, or tcp:host:port (write IPv6 as tcp:[address]:port).
+# Corresponds to the Wanxiang container's --listen: inside the container it is /run/pinshuo/wanxiang.sock.
 address = "unix:/run/pinshuo/wanxiang.sock"
-# 单次请求超时,毫秒。取值 1 到 3600000。
+# Timeout of a single request, in milliseconds. Values 1 to 3600000.
 request_timeout_ms = 500
-# 建立连接超时,毫秒。
+# Connection timeout, in milliseconds.
 connect_timeout_ms = 1000
-# 健康检查间隔,毫秒。后端断开后,能力状态的变化最迟在这个间隔内被发现。
+# Health check interval, in milliseconds. After the backend disconnects, a change in capability status is detected within at most this interval.
 health_interval_ms = 1000
-# 断线重连首次等待,毫秒。之后每次翻倍,直到 retry_max_ms。
+# Wait before the first reconnect after a disconnect, in milliseconds. It doubles after each attempt, up to retry_max_ms.
 retry_initial_ms = 200
-# 断线重连等待上限,毫秒。不能小于 retry_initial_ms。
+# Upper limit of the reconnect wait, in milliseconds. Must not be less than retry_initial_ms.
 retry_max_ms = 5000

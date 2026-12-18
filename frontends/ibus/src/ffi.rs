@@ -1,14 +1,14 @@
-//! libibus 的 FFI:只含这个引擎用到的类型、常量和函数,**手写**,没有 bindgen。
+//! libibus FFI: contains only the types, constants and functions this engine uses. **Hand-written**, no bindgen.
 //!
-//! 没有 ibus 的 `-sys` 包可用,而 `IBusEngine` 要被 Rust 子类化,所以结构体布局必须和 `/usr/include/ibus-1.0` 的头文件逐字节一致。
-//! 三层保护:
-//! 1. 运行时:[`verify_layout`] 在引擎启动时向 GObject 类型系统查 `IBusEngine` 的实例和类大小,与这里的 `size_of` 比,不一致就拒绝启动。
-//! 2. 测试:末尾的 `tests` 把结构体大小和用到的槽位偏移与 [`measured`] 里的数字比。数字取自参考实现,对应 ibus 1.5.35;本仓库没有用 `offsetof` 重新量过,运行时由 `verify_layout()` 核对
-//!    (`offsetof`/`sizeof`),见 README 的"升级 ibus 后重新量"。
-//! 3. 端到端:`tests/run-in-container.sh` 用真实 `ibus-daemon` 和真实引擎进程跑场景,每个用到的 FFI 函数都被走到。
+//! No ibus `-sys` crate is available, and `IBusEngine` has to be subclassed from Rust, so the struct layouts must match the headers in `/usr/include/ibus-1.0` byte for byte.
+//! Three layers of protection:
+//! 1. Runtime: [`verify_layout`] queries the GObject type system for the instance and class sizes of `IBusEngine` at engine startup and compares them with the `size_of` values here; on a mismatch, startup is refused.
+//! 2. Tests: the `tests` at the end compare the struct sizes and the slot offsets in use with the numbers in [`measured`]. The numbers come from the reference implementation for ibus 1.5.35. This repository has not re-measured them with `offsetof`, so at runtime `verify_layout()` checks them
+//!    (`offsetof`/`sizeof`); see the README section "Re-measure after upgrading ibus".
+//! 3. End to end: `tests/run-in-container.sh` runs scenarios with a real `ibus-daemon` and a real engine process, so every FFI function in use is exercised.
 //!
-//! 函数原型(参数个数、类型)没有办法在运行时核对;它们由第 3 层覆盖,并按头文件逐个对过。
-//! 与完整版不同,这里不含属性面板(`IBusPropList`)、语音和手写识别相关的部分:拼说mini 没有设置按钮,也没有语音。
+//! Function prototypes (argument counts and types) cannot be checked at runtime; layer 3 covers them, and they were checked one by one against the headers.
+//! Unlike the full version, this omits the property panel (`IBusPropList`) and the voice and handwriting parts: Pinshuo mini has no settings button and no voice.
 
 #![allow(non_camel_case_types, non_snake_case, dead_code)]
 
@@ -17,7 +17,7 @@ use glib::gobject_ffi::{GInitiallyUnowned, GInitiallyUnownedClass};
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
 
 // ---------------------------------------------------------------------------
-// 结构体(布局对照 ibusobject.h、ibusservice.h、ibusengine.h)
+// Structs (layout checked against ibusobject.h, ibusservice.h, ibusengine.h)
 // ---------------------------------------------------------------------------
 
 #[repr(C)]
@@ -97,7 +97,7 @@ pub struct IBusEngineClass {
     pub pdummy: [gpointer; 2],
 }
 
-// 只经指针使用的类型。
+// Types used only through pointers.
 pub enum IBusText {}
 pub enum IBusLookupTable {}
 pub enum IBusBus {}
@@ -106,7 +106,7 @@ pub enum IBusComponent {}
 pub enum IBusEngineDesc {}
 
 // ---------------------------------------------------------------------------
-// 常量(ibustypes.h、ibusattributes.h、ibuskeysyms.h)
+// Constants (ibustypes.h, ibusattributes.h, ibuskeysyms.h)
 // ---------------------------------------------------------------------------
 
 pub const IBUS_SHIFT_MASK: u32 = 1 << 0;
@@ -126,7 +126,7 @@ pub const IBUS_ATTR_TYPE_UNDERLINE: c_uint = 1;
 pub const IBUS_ATTR_UNDERLINE_SINGLE: c_uint = 1;
 
 // ---------------------------------------------------------------------------
-// 函数(引擎一侧和组件注册用到的)
+// Functions (used on the engine side and for component registration)
 // ---------------------------------------------------------------------------
 
 #[link(name = "ibus-1.0")]
@@ -177,32 +177,32 @@ extern "C" {
 }
 
 // ---------------------------------------------------------------------------
-// 运行时核对
+// Runtime check
 // ---------------------------------------------------------------------------
 
-/// 向 GObject 类型系统查真实的 `IBusEngine` 实例大小和类大小,与这里手写的结构体比。
-/// 对不上说明本机的 libibus 和这份 FFI 的布局不是同一个版本:继续运行会把虚函数写到错的槽位,所以拒绝启动。
+/// Queries the GObject type system for the real `IBusEngine` instance and class sizes and compares them with the hand-written structs here.
+/// A mismatch means the local libibus and this FFI are not the same layout version: continuing would write virtual functions into the wrong slots, so startup is refused.
 pub fn verify_layout() -> Result<(), String> {
     use glib::gobject_ffi::{g_type_query, GTypeQuery};
     let mut query = GTypeQuery { type_: 0, type_name: std::ptr::null(), class_size: 0, instance_size: 0 };
-    // SAFETY: ibus_engine_get_type 返回已注册的类型;g_type_query 只往 query 里写。
+    // SAFETY: ibus_engine_get_type returns a registered type; g_type_query only writes into query.
     unsafe { g_type_query(ibus_engine_get_type(), &mut query) };
     check_sizes(query.instance_size as usize, query.class_size as usize)
 }
 
-/// 纯函数,测试用:给定真实的实例大小和类大小,与手写结构体比。
+/// Pure function, for tests: given the real instance and class sizes, compares them with the hand-written structs.
 pub fn check_sizes(instance_size: usize, class_size: usize) -> Result<(), String> {
     let (want_instance, want_class) = (std::mem::size_of::<IBusEngine>(), std::mem::size_of::<IBusEngineClass>());
     if instance_size != want_instance || class_size != want_class {
         return Err(format!(
-            "libibus 的 IBusEngine 布局与本程序的 FFI 不一致:实例 {instance_size} 字节(FFI 按 {want_instance}),\
-             类 {class_size} 字节(FFI 按 {want_class})。请按 README 的\"升级 ibus 后重新量\"重新量并更新 src/ffi.rs"
+            "libibus IBusEngine layout does not match this program's FFI: instance {instance_size} bytes (FFI expects {want_instance}),\
+             class {class_size} bytes (FFI expects {want_class}). Re-measure as described in the README under \"Re-measure after upgrading ibus\" and update src/ffi.rs"
         ));
     }
     Ok(())
 }
 
-/// 取自参考实现的数字,对应 ibus 1.5.35(x86_64 Linux)。本仓库没有用 `offsetof` 重新量过;容器里引擎启动时 `verify_layout()` 核对运行时的布局。升级 ibus 后要重新核对。
+/// Numbers taken from the reference implementation, for ibus 1.5.35 (x86_64 Linux). This repository has not re-measured them with `offsetof`; the engine's `verify_layout()` checks the runtime layout when it starts in the container. Re-check after upgrading ibus.
 pub mod measured {
     pub const IBUS_VERSION: &str = "1.5.35";
     pub const SIZEOF_IBUS_OBJECT: usize = 40;
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(size_of::<IBusRectangle>(), measured::SIZEOF_IBUS_RECTANGLE);
     }
 
-    /// 引擎用到的虚函数槽位(引擎进程会把它们填进类结构)。
+    /// Virtual function slots used by the engine (the engine process fills them into the class struct).
     #[test]
     fn the_slots_the_engine_fills_are_where_the_header_puts_them() {
         assert_eq!(offset_of!(IBusEngine, cursor_area), 64);
@@ -250,7 +250,7 @@ mod tests {
         let ok = check_sizes(size_of::<IBusEngine>(), size_of::<IBusEngineClass>());
         assert!(ok.is_ok(), "{ok:?}");
         let bad = check_sizes(size_of::<IBusEngine>() + 8, size_of::<IBusEngineClass>()).unwrap_err();
-        assert!(bad.contains("布局与本程序的 FFI 不一致"), "{bad}");
+        assert!(bad.contains("layout does not match this program's FFI"), "{bad}");
         assert!(check_sizes(size_of::<IBusEngine>(), size_of::<IBusEngineClass>() + 8).is_err());
     }
 }

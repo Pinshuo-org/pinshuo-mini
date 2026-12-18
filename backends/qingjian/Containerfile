@@ -1,19 +1,19 @@
-# 拼说青简后端容器(backends/qingjian,原型)。qingjian-core 驱动,只声明拼音能力。
+# Pinshuo Qingjian backend container (backends/qingjian, prototype). Driven by qingjian-core; declares pinyin capability only.
 #
-# 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
+# Build (run in the repository root repos/pinshuo-mini; the context is the repository root; rootless podman):
 #   podman build -f backends/qingjian/Containerfile -t pinshuo-backend-qingjian:local .
 #
-# 青简源码在构建阶段按 backends/qingjian/QINGJIAN_REF 检出(要联网),不进本仓库。
-# 许可证:链接了青简 Core(GPL-3.0-or-later),这个镜像按 GPL-3.0-or-later 分发,见 backends/qingjian/README.md。
-# 镜像里只带一份青简仓库的样例词库(很小,只够演示和测试);真词库运行时只读挂载到 /data,用 --dict /data/dict.qj 指定。
-# Fedora 45 自带 Rust 1.100,和青简的 rust-toolchain 一致。
+# Qingjian source is checked out during the build stage per backends/qingjian/QINGJIAN_REF (requires network); it is not part of this repository.
+# License: links Qingjian Core (GPL-3.0-or-later), so this image is distributed under GPL-3.0-or-later; see backends/qingjian/README.md.
+# The image contains only the sample dictionary from the Qingjian repository (very small, enough for demos and tests); the real dictionary is mounted read-only at /data at run time and specified with --dict /data/dict.qj.
+# Fedora 45 ships Rust 1.100, which matches Qingjian's rust-toolchain.
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
 
-# ---- 工具链阶段:Rust、git。没有 librime-devel:万象后端的库在这里以"无引擎"方式构建(build.rs 找不到头文件就不链接),不会把 librime 带进二进制 ----
+# ---- Toolchain stage: Rust and git. No librime-devel: the Wanxiang backend library is built here in "no-engine" mode (build.rs does not link when it cannot find the headers), so librime never ends up in the binary ----
 FROM ${BASE_IMAGE} AS toolchain
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
@@ -25,7 +25,7 @@ RUN dnf -y --setopt=retries=10 install rust cargo gcc git \
     && dnf clean all \
     && rm -rf /var/cache/dnf /var/cache/libdnf5
 
-# ---- 构建阶段 ----
+# ---- Build stage ----
 FROM toolchain AS build
 WORKDIR /src
 COPY . .
@@ -38,13 +38,13 @@ RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/regist
     && install -D -m 0644 ../qingjian-src/assets/sample/dict.tsv /out/dict.tsv \
     && install -D -m 0644 ../qingjian-src/LICENSE /out/LICENSE \
     && { printf '%s\n' \
-      '这个镜像里的 pinshuo-backend-qingjian 链接了青简 Core,按 GPL-3.0-or-later 分发(许可证文本见同目录的 LICENSE)。' \
-      '对应源码:' \
-      '  青简 Core:https://github.com/qingjian-team/qingjian,提交 '"$(tr -d '[:space:]' < QINGJIAN_REF)" \
-      '  适配代码:https://github.com/Pinshuo-org/pinshuo-mini 的 backends/qingjian(镜像的 org.opencontainers.image.version 标签是对应的版本)' \
-      '青简的项目名称和 logo 不在代码授权内。镜像里的词库是青简仓库的样例词库,只用于演示和测试。'; } > /out/SOURCE
+      'The pinshuo-backend-qingjian binary in this image links Qingjian Core and is distributed under GPL-3.0-or-later (license text in the LICENSE file in the same directory).' \
+      'Corresponding source:' \
+      '  Qingjian Core: https://github.com/qingjian-team/qingjian,commit '"$(tr -d '[:space:]' < QINGJIAN_REF)" \
+      '  Adapter code: https://github.com/Pinshuo-org/pinshuo-mini, backends/qingjian (the org.opencontainers.image.version label of the image gives the matching version)' \
+      'The Qingjian project name and logo are not covered by the code license. The dictionary in the image is the sample dictionary from the Qingjian repository, for demonstration and testing only.'; } > /out/SOURCE
 
-# ---- 运行阶段 ----
+# ---- Run stage ----
 FROM ${BASE_IMAGE}
 RUN useradd --uid 1000 --user-group --create-home --home-dir /home/pinshuo --shell /usr/sbin/nologin pinshuo \
     && install -d -o pinshuo -g pinshuo -m 0700 /run/pinshuo

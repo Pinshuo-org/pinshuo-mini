@@ -1,5 +1,5 @@
-//! Gateway 配置的解析和校验:`cargo test -p pinshuo-gateway --test config`。
-//! 每条无效配置都断言具体的错误,不只是"出错了"。
+//! Parsing and validation of the Gateway configuration: `cargo test -p pinshuo-gateway --test config`.
+//! Every invalid configuration asserts a specific error, not just "an error occurred".
 
 use pinshuo_gateway::{
     BackendAddress, ConfigError, GatewayConfig, ListenAddress, DEFAULT_CONNECT_TIMEOUT_MS,
@@ -19,13 +19,13 @@ address = "unix:/run/pinshuo/wanxiang.sock"
 fn invalid_field(text: &str) -> String {
     match GatewayConfig::from_toml_str(text) {
         Err(ConfigError::Invalid { field, .. }) => field,
-        other => panic!("应报配置项无效,实际 {other:?}"),
+        other => panic!("expected an invalid configuration item, got {other:?}"),
     }
 }
 
 #[test]
 fn minimal_config_gets_documented_defaults() {
-    let config = GatewayConfig::from_toml_str(MINIMAL).expect("最小配置有效");
+    let config = GatewayConfig::from_toml_str(MINIMAL).expect("minimal configuration is valid");
     assert_eq!(
         config.gateway.listen,
         ListenAddress::Unix("/run/pinshuo/gateway.sock".into())
@@ -57,7 +57,7 @@ address = "tcp:wanxiang:7601"
 request_timeout_ms = 250
 "#,
     )
-    .expect("tcp 地址有效");
+    .expect("tcp address is valid");
     assert_eq!(
         config.gateway.listen,
         ListenAddress::Tcp("127.0.0.1:7600".parse().unwrap())
@@ -74,12 +74,12 @@ request_timeout_ms = 250
 
 #[test]
 fn missing_required_fields_are_errors() {
-    // 没有 [gateway]
+    // No [gateway]
     assert!(matches!(
         GatewayConfig::from_toml_str("[[backend]]\nid = \"a\"\naddress = \"unix:/a.sock\"\n"),
         Err(ConfigError::Parse(_))
     ));
-    // 后端缺 address
+    // Backend is missing address
     assert!(matches!(
         GatewayConfig::from_toml_str(
             "[gateway]\nlisten = \"unix:/g.sock\"\n[[backend]]\nid = \"a\"\n"
@@ -98,7 +98,7 @@ fn no_backend_is_an_error() {
 
 #[test]
 fn unknown_fields_are_rejected() {
-    // 防止拼错字段名后被静默忽略。
+    // Prevents a misspelled field name from being silently ignored.
     let typo = MINIMAL.replace("address", "adress");
     assert!(matches!(
         GatewayConfig::from_toml_str(&typo),
@@ -115,7 +115,7 @@ fn duplicate_backend_ids_are_rejected() {
     );
     match GatewayConfig::from_toml_str(&text) {
         Err(ConfigError::DuplicateBackend(id)) => assert_eq!(id, "wanxiang"),
-        other => panic!("应报后端 id 重复,实际 {other:?}"),
+        other => panic!("expected a duplicate backend id, got {other:?}"),
     }
 }
 
@@ -142,7 +142,7 @@ fn bad_addresses_are_rejected_with_the_reason() {
         let text = MINIMAL.replace("unix:/run/pinshuo/wanxiang.sock", bad);
         assert!(
             matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
-            "后端地址 {bad:?} 应被拒绝"
+            "backend address {bad:?} should be rejected"
         );
     }
     for bad in [
@@ -155,7 +155,7 @@ fn bad_addresses_are_rejected_with_the_reason() {
         let text = MINIMAL.replace("unix:/run/pinshuo/gateway.sock", bad);
         assert!(
             matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
-            "监听地址 {bad:?} 应被拒绝"
+            "listen address {bad:?} should be rejected"
         );
     }
 }
@@ -182,7 +182,7 @@ fn retry_initial_cannot_exceed_retry_max() {
 
 #[test]
 fn removed_full_edition_options_are_unknown_here() {
-    // mini 没有多路、语音、词表、自动登记:这些字段写了就报错,不静默忽略。
+    // Mini has no multi-backend, speech, vocabulary or auto-registration: writing these fields is an error, not silently ignored.
     for line in [
         "pinyin_engines = [\"wanxiang\"]",
         "speech_engines = [\"a\"]",
@@ -195,12 +195,12 @@ fn removed_full_edition_options_are_unknown_here() {
         );
         assert!(
             matches!(GatewayConfig::from_toml_str(&text), Err(ConfigError::Parse(_))),
-            "{line} 应被拒绝"
+            "{line} should be rejected"
         );
     }
 }
 
-// ---- 容器里监听非回环地址(allow_non_loopback)----
+// ---- Listening on a non-loopback address in a container (allow_non_loopback) ----
 
 const CONTAINER_TCP: &str = r#"
 [gateway]
@@ -214,28 +214,28 @@ address = "unix:/run/pinshuo/wanxiang.sock"
 
 #[test]
 fn non_loopback_listen_needs_the_explicit_switch() {
-    let config = GatewayConfig::from_toml_str(CONTAINER_TCP).expect("打开开关后 0.0.0.0 有效");
+    let config = GatewayConfig::from_toml_str(CONTAINER_TCP).expect("0.0.0.0 is valid once the switch is on");
     assert_eq!(
         config.gateway.listen,
         ListenAddress::Tcp("0.0.0.0:7001".parse().unwrap())
     );
     assert!(config.gateway.allow_non_loopback);
 
-    // 没有开关:同一个地址被拒绝,错误里说明怎么办。
+    // Without the switch: the same address is rejected, and the error says what to do.
     let without = CONTAINER_TCP.replace("allow_non_loopback = true\n", "");
     let err = GatewayConfig::from_toml_str(&without).unwrap_err().to_string();
     assert!(err.contains("allow_non_loopback") && err.contains("127.0.0.1"), "{err}");
-    // 显式写 false 与不写一样。
+    // Writing false explicitly is the same as not writing it.
     let off = CONTAINER_TCP.replace("= true", "= false");
     assert!(GatewayConfig::from_toml_str(&off).is_err());
 }
 
 #[test]
 fn the_switch_does_not_relax_the_other_rules() {
-    // 开关只放开 IP,端口不能为 0,地址格式照旧检查,unix 地址不受影响。
+    // The switch only relaxes the IP: the port still cannot be 0, the address format is still checked, and unix addresses are unaffected.
     for bad in ["tcp:0.0.0.0:0", "tcp:localhost:7001", "0.0.0.0:7001", "unix:relative.sock"] {
         let text = CONTAINER_TCP.replace("tcp:0.0.0.0:7001", bad);
-        assert!(GatewayConfig::from_toml_str(&text).is_err(), "{bad:?} 应被拒绝");
+        assert!(GatewayConfig::from_toml_str(&text).is_err(), "{bad:?} should be rejected");
     }
     let unix = CONTAINER_TCP.replace("tcp:0.0.0.0:7001", "unix:/run/pinshuo/gateway.sock");
     assert!(GatewayConfig::from_toml_str(&unix).is_ok());
@@ -243,6 +243,6 @@ fn the_switch_does_not_relax_the_other_rules() {
 
 #[test]
 fn the_switch_defaults_to_off() {
-    let config = GatewayConfig::from_toml_str(MINIMAL).expect("有效");
+    let config = GatewayConfig::from_toml_str(MINIMAL).expect("valid");
     assert!(!config.gateway.allow_non_loopback);
 }

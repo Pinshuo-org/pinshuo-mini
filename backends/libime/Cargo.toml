@@ -1,7 +1,7 @@
-# 拼说 libime 后端(原型):libime(fcitx5 的拼音库)驱动,只声明拼音能力。
-# 自己的工作区,不属于根工作区:C++ 薄壳要 libime-devel 和 fcitx5-devel,宿主机不一定有,
-# 根的构建和测试不应因此受影响(根 Cargo.toml 的 exclude 列出了它)。
-# 链接的 libime 是 LGPL-2.1-or-later,动态链接;适配代码跟随本仓库是 Apache-2.0。
+# Pinshuo libime backend (prototype): driven by libime (fcitx5's pinyin library), declares pinyin capability only.
+# It has its own workspace, not part of the root workspace: the C++ shim needs libime-devel and fcitx5-devel, which the host may not have,
+# and root builds and tests should not be affected by that (the root Cargo.toml's exclude list names it).
+# The linked libime is LGPL-2.1-or-later, dynamically linked; the adapter code follows this repository's Apache-2.0.
 [workspace]
 
 [package]
@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-description = "拼说 libime 后端(原型):libime 驱动,只声明拼音能力"
+description = "Pinshuo libime backend (prototype): driven by libime, declares pinyin capability only"
 publish = false
 build = "build.rs"
 

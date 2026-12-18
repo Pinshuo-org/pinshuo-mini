@@ -1,5 +1,5 @@
-//! 独立的假 Gateway,给桌面测试用:监听 127.0.0.1 的临时端口,把地址(`tcp:127.0.0.1:端口`)写进第一个参数指定的文件,然后一直运行到被结束。
-//! 拼音表只有 `ni` 和 `hao`:输入 n、i 得到候选 你尼妮泥倪(第一页),数字 1 选第一个("你"上屏)。
+//! Standalone fake Gateway for desktop tests: listens on a temporary port on 127.0.0.1, writes its address (`tcp:127.0.0.1:port`) to the file named by the first argument, then keeps running until it is stopped.
+//! The pinyin table only has `ni` and `hao`: typing n, i gives the candidates 你尼妮泥倪 (first page), and digit 1 picks the first one ("你" is committed).
 use pinshuo_mini_tsf_desktop_test::fake_gateway::FakeGateway;
 
 fn main() {
@@ -12,7 +12,7 @@ fn main() {
         }
     }
     println!("listening {text}");
-    // 一直运行到被结束。
+    // Keeps running until it is stopped.
     loop {
         std::thread::park();
     }

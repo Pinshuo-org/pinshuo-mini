@@ -64,7 +64,7 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 ### Windows
 
-从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 并运行。安装包没有代码签名,系统可能弹出警告。语言列表里要有 zh-CN,否则输入法不会加载。Gateway 和万象后端要另外起 TCP 版,见 [`deploy/README.md`](deploy/README.md#tcp-版windows-前端用)和 [`frontends/tsf/README.md`](frontends/tsf/README.md)。
+从 [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) 下载 `pinshuo-mini-<版本>-windows-x86_64-setup.exe` 并运行。安装包没有代码签名,系统可能弹出警告。语言列表里要有 zh-CN,否则输入法不会加载。Gateway 和万象后端要另外起 TCP 版,见 [`deploy/README.md`](deploy/README.md#tcp-version-for-the-windows-frontend)和 [`frontends/tsf/README.md`](frontends/tsf/README.md)。
 
 ### 手动安装
 
@@ -125,7 +125,7 @@ sudo apt update
 - **第一次启动慢**:要部署万象方案,需要十几秒到一两分钟。`install` 和 `up` 会等到拼音可用,以后的启动很快。
 - **和完整版拼说同时装**:两者的 socket、容器、卷和输入法条目都是分开的,可以并存,在输入法列表里各选各的。
 
-更多排查见 [`deploy/README.md`](deploy/README.md#常见问题)。
+更多排查见 [`deploy/README.md`](deploy/README.md#troubleshooting)。
 
 ## 其他引擎
 
@@ -134,7 +134,7 @@ sudo apt update
 - **雾凇和白霜**:同一个后端镜像换一份数据。`pinshuo-mini restart --wanxiang-dir <目录> --schema rime_ice --save` 即可切换(白霜用 `rime_frost`)。
 - **青简和 libime**:两个原型后端,各有独立的镜像(`ghcr.io/pinshuo-org` 下的 `pinshuo-mini-backend-qingjian`、`pinshuo-mini-backend-libime`)。一键脚本不会起它们,要用 compose 换。青简按 GPL-3.0-or-later 分发。
 
-步骤和许可证说明见 [`deploy/README.md`](deploy/README.md#换后端)。
+步骤和许可证说明见 [`deploy/README.md`](deploy/README.md#switching-backends)。
 
 ## 状态和限制
 

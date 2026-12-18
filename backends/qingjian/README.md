@@ -1,63 +1,63 @@
-# 青简后端(backends/qingjian,原型)
+# Qingjian backend (backends/qingjian, prototype)
 
-拼说mini 的青简后端。用 [`qingjian-core`](https://github.com/qingjian-team/qingjian)(青简输入法的平台无关核心,Rust)驱动整句、简拼、纠错和学习,只声明拼音能力(`feature.pinshuo.dev/pinyin`),不声明独占。语音与词表 RPC 一律返回 `UNIMPLEMENTED`。
+Pinshuo mini's Qingjian backend. It uses [`qingjian-core`](https://github.com/qingjian-team/qingjian) (the platform-independent core of the Qingjian input method, in Rust) to drive whole-sentence input, abbreviated pinyin, error correction and learning. It declares only the pinyin capability (`feature.pinshuo.dev/pinyin`) and does not declare exclusivity. Speech and vocabulary RPCs always return `UNIMPLEMENTED`.
 
-这是**原型**:它证明"换一个完全不同的引擎族"能走通拼说的引擎协议,不是成品。已知缺口见下。
+This is a **prototype**: it shows that swapping in a completely different engine family can work with Pinshuo's engine protocol; it is not a finished product. Known gaps are listed below.
 
-## 怎么接的
+## How it is wired
 
-- 协议层(gRPC 服务、会话、候选快照、结果码)直接复用 `backends/wanxiang` 的库,这里只实现它的 `Ime` 接口(`src/ime.rs`):
-  - 一个进程里一个 `Engine`(词库和学习数据只有一份),每个拼说会话是一份 `EngineSession`,每次操作先 `swap_session` 换进来再换出去;`Engine` 是 `Send` 不是 `Sync`,整个放在一把锁里。
-  - 选词时关掉 `hold_selections`:候选比输入短(`kaifazhe` 选了"开发")时,青简立刻返回选中的文字,剩余拼音留在它的缓冲区,正是拼说协议要的"部分选词当场上屏"。所以 `sel_start` 恒为 0,不需要万象后端那条"取出已选文字、清空、重放剩余拼音"的路。
-  - 回车上屏原始拼音(`take_raw`),Esc 清空不上屏,退格交给青简(没有组合时交还应用)。
-  - 候选最多取 100 个,页大小报 5。拼音、候选和上屏文字不写日志。
-- 引擎标识 `qingjian`,套接字 `qingjian.sock`。mini 一次只接一个拼音后端,要用它就在 Gateway 配置里登记它(见 `deploy/README.md`)。
+- The protocol layer (gRPC service, sessions, candidate snapshots, result codes) reuses the `backends/wanxiang` library directly; this backend only implements its `Ime` interface (`src/ime.rs`):
+  - One `Engine` per process (the dictionary and learned data exist only once). Each Pinshuo session is one `EngineSession`, which is swapped in with `swap_session` before each operation and swapped out after it. `Engine` is `Send` but not `Sync`, so the whole thing sits under one lock.
+  - Selection turns off `hold_selections`: when the candidate is shorter than the input (`kaifazhe` selects "开发"), Qingjian returns the selected text immediately and the remaining pinyin stays in its buffer, which is exactly the "partial selection commits on the spot" the Pinshuo protocol wants. So `sel_start` is always 0, and the Wanxiang backend's "extract the selected text, clear, replay the remaining pinyin" path is not needed.
+  - Enter commits the raw pinyin (`take_raw`); Esc clears without committing; backspace is handled by Qingjian (with no composition it is handed back to the application).
+  - Up to 100 candidates are fetched, and the page size reports 5. Pinyin, candidates and committed text are not logged.
+- Engine identifier `qingjian`, socket `qingjian.sock`. mini connects only one pinyin backend at a time; to use this one, register it in the Gateway config (see `deploy/README.md`).
 
-## 许可证
+## License
 
-青简 Core 是 GPL-3.0-or-later。本后端链接了它,所以**这个二进制和镜像按 GPL-3.0-or-later 分发**;适配代码本身(`src/`、`tests/`)也按 GPL-3.0-or-later 提供。因此:
+Qingjian Core is GPL-3.0-or-later. This backend links it, so **this binary and image are distributed under GPL-3.0-or-later**; the adapter code itself (`src/`, `tests/`) is also provided under GPL-3.0-or-later. Therefore:
 
-- 它是**独立的 Cargo 工作区**(`Cargo.toml` 里有自己的 `[workspace]`),不属于根工作区(Apache-2.0);根工作区的构建和测试不会拉进青简(根 `Cargo.toml` 的 `exclude` 列出了 `backends/qingjian` 和 `backends/qingjian-src`)。
-- 青简源码不进本仓库:构建时按 `QINGJIAN_REF` 检出到 `backends/qingjian-src`(已忽略)。
-- 发布镜像要附带许可证文本(镜像里在 `/usr/share/licenses/pinshuo-backend-qingjian/`)并提供对应源码(源码就是 `QINGJIAN_REF` 指的那个提交加本目录)。发布前按 `docs/compliance/open-source-pinyin-samples.md` 逐项确认。
-- 青简明确说它与雾凇词库的许可证不兼容,所以不要往青简里放雾凇词库。
+- It is a **separate Cargo workspace** (`Cargo.toml` has its own `[workspace]`), not part of the root workspace (Apache-2.0). Building and testing the root workspace does not pull in Qingjian (the root `Cargo.toml`'s `exclude` lists `backends/qingjian` and `backends/qingjian-src`).
+- The Qingjian source is not in this repository: during the build it is checked out per `QINGJIAN_REF` to `backends/qingjian-src` (ignored).
+- Released images must include the license text (in the image at `/usr/share/licenses/pinshuo-backend-qingjian/`) and provide the corresponding source (the commit named by `QINGJIAN_REF`, plus this directory). Check each item against `docs/compliance/open-source-pinyin-samples.md` before release.
+- Qingjian states that its license is incompatible with the rime-ice dictionary, so do not put the rime-ice dictionary into Qingjian.
 
-## 构建与测试
+## Build and test
 
-宿主机只要 podman(青简要 Rust 1.100,Fedora 45 自带):
+On the host, only podman is needed (Qingjian requires Rust 1.100, which Fedora 45 ships):
 
 ```bash
-# 取青简源码(要联网;QINGJIAN_GIT_URL 可换成镜像或本地克隆)
+# Fetch the Qingjian source (requires network; QINGJIAN_GIT_URL can be set to a mirror or a local clone)
 backends/qingjian/scripts/fetch-qingjian.sh
 
-# 构建镜像(Containerfile 里自己再取一次源码)
+# Build the image (the Containerfile fetches the source again)
 podman build -f backends/qingjian/Containerfile -t pinshuo-mini-backend-qingjian:local .
 
-# 适配测试:在工具链容器里取源码并 cargo test --locked(CI 的 backends-extra 任务跑同一条)
+# Adapter tests: fetch the source and run cargo test --locked in the toolchain container (CI's backends-extra job runs the same command)
 backends/qingjian/tests/run-in-container.sh test
 ```
 
-## 运行与词库
+## Run and dictionaries
 
-镜像里只带青简仓库的**样例词库**(很小,只够演示和测试)。要像样地用,取真词库:青简的 `tools/release/dicts-fetch.py` 从它的词库仓库下载 `.qj`,放到宿主机某目录,只读挂到容器的 `/data`:
+The image bundles only the **sample dictionary** from the Qingjian repository (very small, enough for demos and tests). For real use, fetch the real dictionary: Qingjian's `tools/release/dicts-fetch.py` downloads `.qj` files from its dictionary repository. Place them in a host directory and mount it read-only at `/data` in the container:
 
 ```bash
 podman run --rm -v /run/user/1000/pinshuo:/run/pinshuo -v /path/to/dicts:/data:ro \
   pinshuo-mini-backend-qingjian:local --listen unix:/run/pinshuo/qingjian.sock --dict /data/dict.qj
 ```
 
-| 参数 | 默认值 | 说明 |
+| Parameter | Default | Description |
 | --- | --- | --- |
-| `--listen` | 必填 | `unix:/绝对路径` 或 `tcp:127.0.0.1:端口` |
-| `--engine-id` | `qingjian` | 写在能力声明里的引擎标识 |
-| `--dict` | `/usr/share/pinshuo/qingjian/dict.tsv` | 词库,`.qj` 或 `.tsv` |
+| `--listen` | required | `unix:/absolute path` or `tcp:127.0.0.1:port` |
+| `--engine-id` | `qingjian` | engine identifier written into the capability declaration |
+| `--dict` | `/usr/share/pinshuo/qingjian/dict.tsv` | dictionary, `.qj` or `.tsv` |
 
-套接字要在 Gateway 配置里登记才会被用(mini 没有自动登记),见 `deploy/gateway.qingjian.example.toml`。
+The socket is used only once it is registered in the Gateway config (mini does not register it automatically); see `deploy/gateway.qingjian.example.toml`.
 
-## 已知缺口
+## Known gaps
 
-- **没有学习落盘**:用户词频、个人 n-gram 都只在进程内存里,重启就丢(青简的 `FrequencyLearner` 能落盘,还没接)。
-- **没有本地神经重排和云联想**:青简的整句神经重排(含章·通变、知意)和云联想没接,只有词库、整句和纠错。
-- **只处理小写字母、退格、Esc、回车**:英文模式、标点、辅码、双拼和九宫格都没暴露给拼说协议。
-- **没有 `consumed_lens`**:候选不报消耗的拼音字母数,mini 没有多后端并存,所以暂时不需要它;以后要多路融合时再补。
-- **没有真词库的延迟和质量数据**,只有样例词库上的行为测试。
+- **No learning is persisted**: user word frequencies and personal n-grams exist only in process memory and are lost on restart (Qingjian's `FrequencyLearner` can persist to disk, but it is not wired up yet).
+- **No local neural re-ranking and no cloud association**: Qingjian's whole-sentence neural re-ranking (including the 章·通变 and 知意 features) and cloud association are not wired up; only the dictionary, whole sentences and error correction are.
+- **Only lowercase letters, backspace, Esc and Enter are handled**: English mode, punctuation, auxiliary codes, double pinyin and the nine-key layout are not exposed to the Pinshuo protocol.
+- **No `consumed_lens`**: candidates do not report how many pinyin letters they consume. mini has no concurrent multi-backend setup, so this is not needed yet; add it when multi-path fusion is needed.
+- **No latency or quality data for the real dictionary**; there are only behavior tests on the sample dictionary.

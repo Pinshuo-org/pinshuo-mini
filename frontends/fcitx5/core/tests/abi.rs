@@ -1,7 +1,7 @@
-//! 经 C ABI 对着进程内的假 Gateway(`frontends/core/tests/common`:真的 tonic 服务端,真的 Unix socket)的测试。
+//! Tests that go through the C ABI against the in-process fake Gateway (`frontends/core/tests/common`: a real tonic server on a real Unix socket).
 //!
-//! 壳在这里由 Rust 函数代替:它们记下核心画了什么、上屏了什么、写了什么日志。这样 fcitx5 以外的部分(地址解析、连接、
-//! 控制器、修饰键判断、会话的开关、失败处理)在没有 fcitx5 的机器上也能测。壳对 fcitx5 的翻译由容器里的集成测试管(tests/*.cpp)。
+//! Rust functions stand in for the shell here: they record what the core drew, what it committed and what it logged. This way the parts outside fcitx5 (address parsing, connection,
+//! controller, modifier checks, session open and close, failure handling) can be tested on machines without fcitx5. The translation of the shell to fcitx5 is covered by the integration tests in the container (tests/*.cpp).
 
 #[path = "../../../core/tests/common/mod.rs"]
 #[allow(dead_code)]
@@ -15,11 +15,11 @@ use common::FakeGateway;
 use pinshuo_mini_fcitx5_core::host::{PinshuoHost, PinshuoTask, PinshuoView};
 use pinshuo_mini_fcitx5_core::*;
 
-// ---- 假壳:记录核心调用的回调 ----
+// ---- Fake shell: callbacks that record the core's calls ----
 
 #[derive(Default)]
 struct Shell {
-    /// 每次画:`None` 表示清空,`Some((预编辑, 光标, 候选, 高亮))`。
+    /// Each draw: `None` means clear, `Some((preedit, cursor, candidates, highlight))`.
     renders: Vec<Option<(String, i32, Vec<String>, i32)>>,
     commits: Vec<String>,
     logs: Vec<String>,
@@ -62,7 +62,7 @@ unsafe extern "C" fn log(_level: c_int, msg: *const c_char) {
 
 const HOST: PinshuoHost = PinshuoHost { render, commit, start_timer, cancel_timer, poster_new, poster_post, poster_free, log };
 
-// ---- 环境:地址从环境变量来,测试之间串行地改它 ----
+// ---- Environment: the address comes from an environment variable, which the tests change serially ----
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -143,12 +143,12 @@ impl Drop for Fixture {
     }
 }
 
-// ---- 地址 ----
+// ---- Address ----
 
 fn new_error(gateway: Option<&str>) -> String {
     let mut err = [0 as c_char; 512];
     let mini = with_env(gateway, || unsafe { pinshuo_mini_new(&HOST, err.as_mut_ptr(), err.len()) });
-    assert!(mini.is_null(), "没有可用的地址就不能创建");
+    assert!(mini.is_null(), "cannot create without a usable address");
     text(err.as_ptr())
 }
 
@@ -185,9 +185,9 @@ fn a_gateway_that_is_not_up_does_not_stop_the_plugin_from_being_created() {
     assert!(!mini.is_null());
     let mut out = [0 as c_char; 256];
     assert_eq!(unsafe { pinshuo_mini_capabilities(mini, out.as_mut_ptr(), out.len()) }, 0);
-    assert!(!text(out.as_ptr()).is_empty(), "失败时写一句说明");
+    assert!(!text(out.as_ptr()).is_empty(), "a failure writes one line of explanation");
     let ic = unsafe { pinshuo_ic_new(mini, std::ptr::null_mut()) };
-    assert!(!key(ic, common::K_N), "Gateway 不在:字母键交还应用");
+    assert!(!key(ic, common::K_N), "Gateway not running: letter keys go back to the application");
     unsafe {
         pinshuo_ic_free(ic);
         pinshuo_mini_free(mini);
@@ -195,7 +195,7 @@ fn a_gateway_that_is_not_up_does_not_stop_the_plugin_from_being_created() {
     assert_eq!(panic_count(), 0);
 }
 
-// ---- 输入 ----
+// ---- Input ----
 
 #[test]
 fn capabilities_are_read_from_the_gateway() {
@@ -210,19 +210,19 @@ fn capabilities_are_read_from_the_gateway() {
 fn typing_ni_shows_the_first_page_and_a_digit_commits() {
     let f = Fixture::new();
     assert!(key(f.ic, common::K_N));
-    assert_eq!(last_render().unwrap().0, "n", "第一个字母就开始组合");
+    assert_eq!(last_render().unwrap().0, "n", "the first letter starts a composition");
     assert!(key(f.ic, common::K_I));
     let (preedit, cursor, candidates, highlight) = last_render().expect("composing view");
     assert_eq!(preedit, "ni");
-    assert_eq!(cursor, 2, "预编辑里的光标是字节偏移");
+    assert_eq!(cursor, 2, "the cursor in the preedit is a byte offset");
     assert_eq!(candidates, strings(&PAGE1));
     assert_eq!(highlight, 0);
     assert!(key(f.ic, common::digit(1)));
     assert_eq!(shell(|s| s.commits.clone()), strings(&["你"]));
-    assert_eq!(last_render(), None, "上屏之后清空预编辑和候选");
-    assert!(!key(f.ic, common::digit(1)), "没有组合时数字交还应用");
+    assert_eq!(last_render(), None, "after commit, the preedit and candidates are cleared");
+    assert!(!key(f.ic, common::digit(1)), "with no composition, digits go back to the application");
     assert_eq!(f.gateway.calls("OpenSession"), 1);
-    assert_eq!(f.gateway.calls("PinyinKey"), 2, "没有组合时的数字没有发请求");
+    assert_eq!(f.gateway.calls("PinyinKey"), 2, "digits with no composition sent no request");
     assert_eq!(f.gateway.calls("PinyinSelect"), 1);
 }
 
@@ -257,7 +257,7 @@ fn clicking_a_row_selects_by_the_in_page_index() {
     f.type_ni();
     unsafe { pinshuo_ic_pick(f.ic, 2) };
     assert_eq!(shell(|s| s.commits.clone()), strings(&["妮"]));
-    unsafe { pinshuo_ic_pick(f.ic, -1) }; // 负数行号被忽略,不 panic
+    unsafe { pinshuo_ic_pick(f.ic, -1) }; // a negative row number is ignored, no panic
     assert_eq!(panic_count(), 0);
 }
 
@@ -271,12 +271,12 @@ fn releases_and_modified_keys_go_back_to_the_application_and_send_nothing() {
     for states in [SHIFT, CTRL, ALT, SUPER, CTRL | SHIFT] {
         assert_eq!(unsafe { pinshuo_ic_key(f.ic, common::K_N, states, 0) }, 0, "states {states:#x}");
     }
-    assert_eq!(unsafe { pinshuo_ic_key(f.ic, common::K_N, 0, 1) }, 0, "抬起事件");
+    assert_eq!(unsafe { pinshuo_ic_key(f.ic, common::K_N, 0, 1) }, 0, "release event");
     assert_eq!(f.gateway.calls("OpenSession"), 0);
     assert_eq!(f.gateway.calls("PinyinKey"), 0);
-    // CapsLock(2)和 NumLock(16)不算修饰键。
+    // CapsLock (2) and NumLock (16) do not count as modifiers.
     assert_eq!(unsafe { pinshuo_ic_key(f.ic, common::K_N, 2 | 16, 0) }, 1);
-    // 组合中带 Ctrl 的键也交还应用,组合不受影响。
+    // a Ctrl key during a composition also goes back to the application, and the composition is unaffected.
     assert_eq!(unsafe { pinshuo_ic_key(f.ic, common::K_N, CTRL, 0) }, 0);
     assert_eq!(last_render().unwrap().0, "n");
 }
@@ -290,14 +290,14 @@ fn keys_without_a_composition_go_back_except_letters() {
     assert_eq!(f.gateway.calls("PinyinKey"), 0);
 }
 
-// ---- 生命周期 ----
+// ---- Lifecycle ----
 
 #[test]
 fn releasing_resets_then_closes_the_session_and_typing_opens_a_new_one() {
     let f = Fixture::new();
     f.type_ni();
     unsafe { pinshuo_ic_release(f.ic) };
-    assert_eq!(last_render(), None, "焦点离开清空画面");
+    assert_eq!(last_render(), None, "focus loss clears the display");
     assert_eq!((f.gateway.calls("PinyinReset"), f.gateway.calls("CloseSession")), (1, 1));
     assert_eq!(f.gateway.session_count(), 0);
     assert!(key(f.ic, common::K_N));
@@ -321,8 +321,8 @@ fn freeing_a_composing_context_resets_and_closes_but_draws_nothing_more() {
     f.type_ni();
     let renders = shell(|s| s.renders.len());
     unsafe { pinshuo_ic_free(f.ic) };
-    f.ic = unsafe { pinshuo_ic_new(f.mini, std::ptr::null_mut()) }; // 让 Drop 有东西可放
-    assert_eq!(shell(|s| s.renders.len()), renders, "销毁中的输入上下文不再刷新界面");
+    f.ic = unsafe { pinshuo_ic_new(f.mini, std::ptr::null_mut()) }; // give Drop something to release
+    assert_eq!(shell(|s| s.renders.len()), renders, "a destroyed input context no longer refreshes the UI");
     assert_eq!((f.gateway.calls("PinyinReset"), f.gateway.calls("CloseSession")), (1, 1));
 }
 
@@ -337,17 +337,17 @@ fn two_contexts_have_their_own_sessions() {
     assert_eq!(f.gateway.session_count(), 1);
 }
 
-// ---- 失败 ----
+// ---- Failure ----
 
 #[test]
 fn a_gateway_that_goes_away_drops_the_composition_and_the_next_start_reconnects() {
     let mut f = Fixture::new();
     f.type_ni();
     f.gateway.stop();
-    assert!(!key(f.ic, common::K_H), "Gateway 断开:按键交还应用");
-    assert_eq!(last_render(), None, "组合被丢弃");
+    assert!(!key(f.ic, common::K_H), "Gateway disconnected: key goes back to the application");
+    assert_eq!(last_render(), None, "composition is discarded");
     f.gateway.restart();
-    assert!(key(f.ic, common::K_N), "Gateway 回来后第一个字母重新开始组合");
+    assert!(key(f.ic, common::K_N), "after the Gateway comes back, the first letter starts a new composition");
     assert_eq!(last_render().unwrap().0, "n");
     assert_eq!(panic_count(), 0);
 }
@@ -358,7 +358,7 @@ fn a_lost_composition_clears_the_stale_preedit_first() {
     f.type_ni();
     f.gateway.lose_compositions();
     assert!(key(f.ic, common::K_H));
-    assert_eq!(last_render().unwrap().0, "h", "旧的 ni 没了,新组合是 h");
+    assert_eq!(last_render().unwrap().0, "h", "the old ni is gone, the new composition is h");
 }
 
 #[test]
@@ -375,9 +375,9 @@ fn logs_never_contain_what_was_typed_or_shown() {
     key(f.ic, common::K_H);
     unsafe { pinshuo_ic_release(f.ic) };
     let logs = shell(|s| s.logs.join("\n"));
-    assert!(!logs.is_empty(), "失败时有日志");
+    assert!(!logs.is_empty(), "there is a log on failure");
     for secret in ["ni", "hao", "你", "尼", "好", "拟"] {
-        assert!(!logs.contains(secret), "日志里出现了 {secret:?}:{logs}");
+        assert!(!logs.contains(secret), "the log contains {secret:?}: {logs}");
     }
 }
 

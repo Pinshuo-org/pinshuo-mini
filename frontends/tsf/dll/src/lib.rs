@@ -1,5 +1,5 @@
-//! 拼说mini 的 TSF 文本服务。DLL 会被加载进每个用 TSF 的应用,
-//! 所以:静态链接运行库、不依赖 gRPC 和 protobuf、不开后台线程、panic 不跨出 COM 边界。
+//! The TSF text service of Pinshuo mini. The DLL is loaded into every application that uses TSF,
+//! so: the runtime is statically linked, there is no dependency on gRPC or protobuf, no background threads, and panics do not cross the COM boundary.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 pub mod keys;

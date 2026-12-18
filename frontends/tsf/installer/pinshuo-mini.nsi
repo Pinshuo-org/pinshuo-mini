@@ -1,18 +1,18 @@
-; Windows 安装器(NSIS):把 TSF DLL 和代理进程装进 Program Files,注册文本服务,登记到"应用和功能"。
-; 不要直接调 makensis,用 scripts/build-installer.sh(它备好载荷、传参数、可选签名)。
-; 没有在真实 Windows 上运行过:只在 Linux 上用 makensis 生成过安装包。
+; Windows installer (NSIS): installs the TSF DLL and proxy process into Program Files, registers the text service, and adds an entry to "Apps and features".
+; Do not call makensis directly; use scripts/build-installer.sh (it prepares the payload, passes the arguments and optionally signs).
+; Not run on real Windows: the installer has only been built with makensis on Linux.
 ;
-; 必填定义: -DSRC=<载荷目录> -DOUT=<输出的安装器路径> -DVERSION=<x.y.z> -DARCH=<x86_64|aarch64|i686>
-; 可选定义: -DSIGN=<签名脚本路径>   设了就在安装器和卸载器生成后各调用一次 "<SIGN> <文件>"
+; Required defines: -DSRC=<payload dir> -DOUT=<output installer path> -DVERSION=<x.y.z> -DARCH=<x86_64|aarch64|i686>
+; Optional define: -DSIGN=<signing script path>   if set, called once as "<SIGN> <file>" after the installer and the uninstaller are generated
 ;
-; 命令行(NSIS 自带):
-;   Setup.exe /S                    静默安装,不弹窗、不要求重启(微软商店的 EXE 提交路径要求能静默安装)
-;   Setup.exe /S /D=C:\PinshuoMini      指定安装目录(/D 必须是最后一个参数,不加引号)
-;   uninstall.exe /S                静默卸载
-; 退出码: 0 成功;1 用户取消;2 系统不是 64 位;3 注册文本服务失败;4 安装目录不安全。
+; Command line (built into NSIS):
+;   Setup.exe /S                    silent install, no dialogs, no restart required (the Microsoft Store EXE submission path requires silent install)
+;   Setup.exe /S /D=C:\PinshuoMini      set the install directory (/D must be the last argument, without quotes)
+;   uninstall.exe /S                silent uninstall
+; Exit codes: 0 success; 1 user cancelled; 2 system is not 64-bit; 3 text service registration failed; 4 unsafe install directory.
 ;
-; 注册是 regsvr32 调 DLL 的 DllRegisterServer,和 scripts/register.ps1 一样,只注册、不启用(用户在系统设置里自己添加)。
-; 不能做成 MSIX:包外进程加载不了包里的 DLL,注册也进不了真实的 HKLM(决策 0024)。
+; Registration calls DllRegisterServer in the DLL via regsvr32, the same as scripts/register.ps1: it registers only and does not enable (the user adds it in system settings).
+; It cannot be an MSIX: processes outside the package cannot load the DLL inside it, and registration would not reach the real HKLM (decision 0024).
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -21,13 +21,13 @@ ManifestSupportedOS all
 ManifestDPIAware true
 
 !ifndef SRC
-  !error "缺 -DSRC"
+  !error "missing -DSRC"
 !endif
 !ifndef OUT
-  !error "缺 -DOUT"
+  !error "missing -DOUT"
 !endif
 !ifndef VERSION
-  !error "缺 -DVERSION"
+  !error "missing -DVERSION"
 !endif
 !ifndef ARCH
   !define ARCH "x86_64"
@@ -36,7 +36,7 @@ ManifestDPIAware true
 !define NAME "Pinshuo Mini 拼说mini"
 !define PUBLISHER "Pinshuo"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PinshuoMini"
-; 与 dll/src/com.rs 的 CLSID_PINSHUO 相同。
+; Same as CLSID_PINSHUO in dll/src/com.rs.
 !define CLSID "{ACA3475B-A4E4-400A-B75D-E3ED2ED36363}"
 !define DLL "pinshuo_mini_tsf.dll"
 
@@ -44,7 +44,7 @@ ManifestDPIAware true
 !include "x64.nsh"
 !include "LogicLib.nsh"
 
-; 版本号:VIProductVersion 要四段数字,VERSION 可以是 x.y.z 或带后缀(0.1.0-rc1),后缀只进显示版本。
+; Version: VIProductVersion needs four numeric parts; VERSION may be x.y.z or have a suffix (0.1.0-rc1), and the suffix only goes into the displayed version.
 !ifndef VERSION4
   !define VERSION4 "${VERSION}.0"
 !endif
@@ -60,7 +60,7 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Apache-2.0"
 
-; 64 位安装器装到 Program Files,32 位(i686)装到 Program Files (x86);注册表和系统目录跟着架构走。
+; The 64-bit installer goes to Program Files, the 32-bit (i686) one to Program Files (x86); the registry and system directory follow the architecture.
 !if "${ARCH}" == "i686"
   !define ROOT "$PROGRAMFILES"
   !define REGVIEW 32
@@ -94,7 +94,7 @@ LangString MSG_REG_FAIL ${LANG_ENGLISH} "Registering the text service failed (re
 LangString MSG_REBOOT ${LANG_SIMPCHINESE} "部分旧文件正被应用占用,会在下次重启时删除。输入法不需要重启就能用;已打开的应用要重新打开才用上新版本。"
 LangString MSG_REBOOT ${LANG_ENGLISH} "Some old files are in use and will be removed at the next restart. The input method works without a restart; already running apps need to be reopened to pick up the new version."
 
-; 安装目录不能是盘符根目录、Program Files 本身或 Windows 目录:卸载时会递归删除它。
+; The install directory must not be a drive root, Program Files itself or the Windows directory: uninstall deletes it recursively.
 !macro CheckInstDir
   StrLen $R1 $INSTDIR
   ${If} $R1 <= 3
@@ -117,7 +117,7 @@ Function .onInit
   ${EndIf}
 !endif
   SetRegView ${REGVIEW}
-  ; 升级时沿用上次的安装目录;命令行给了 /D= 就不动($INSTDIR 已不是默认值)。
+  ; Upgrades reuse the previous install directory; if /D= is given on the command line it is left alone ($INSTDIR is no longer the default).
   ${If} $INSTDIR == "${ROOT}\PinshuoMini"
     ReadRegStr $R0 HKLM "${UNINST_KEY}" "InstallLocation"
     ${If} $R0 != ""
@@ -126,7 +126,7 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; 结束我们自己的进程(代理不加载 DLL,但占着自己的 exe)。只按映像名,不碰别的程序。
+; Stop our own processes (the proxy does not load the DLL but holds its own exe). Matches by image name only; other programs are not touched.
 !macro StopOurProcesses
   nsExec::Exec '"$WINDIR\System32\taskkill.exe" /F /IM pinshuo-mini-proxy.exe'
   Pop $R9
@@ -137,7 +137,7 @@ Section "PinshuoMini" SecMain
   SetShellVarContext all
   SetRegView ${REGVIEW}
 !if "${ARCH}" != "i686"
-  ; 32 位的安装器进程里 System32 会被重定向到 SysWOW64,那里的 regsvr32 是 32 位的,注册不了 64 位 DLL。
+  ; In a 32-bit installer process System32 is redirected to SysWOW64, where regsvr32 is 32-bit and cannot register a 64-bit DLL.
   ${DisableX64FSRedirection}
 !endif
   !insertmacro CheckInstDir
@@ -145,12 +145,12 @@ Section "PinshuoMini" SecMain
 
   SetOutPath "$INSTDIR"
 
-  ; DLL 可能正被应用加载:不能覆盖或删除,但可以改名。先改名挪开,再写新文件;旧文件在重启时删掉。
+  ; The DLL may be loaded by applications: it cannot be overwritten or deleted, but it can be renamed. Rename it out of the way, then write the new file; the old file is deleted at restart.
   ${If} ${FileExists} "$INSTDIR\${DLL}"
     ClearErrors
     Delete "$INSTDIR\${DLL}"
     ${If} ${Errors}
-      ; 找一个没被占用的 .oldN 名字(上次留下、已能删掉的顺手删掉)。
+      ; Find an unused .oldN name (delete any leftover from last time that can now be deleted).
       StrCpy $R2 0
       ${Do}
         IntOp $R2 $R2 + 1
@@ -166,7 +166,7 @@ Section "PinshuoMini" SecMain
       ClearErrors
       Rename "$INSTDIR\${DLL}" "$INSTDIR\${DLL}.old$R2"
       ${If} ${Errors}
-        ; 改名也不行:留给重启时替换。
+        ; Renaming failed too: leave it to be replaced at restart.
         Rename /REBOOTOK "$INSTDIR\${DLL}" "$INSTDIR\${DLL}.old$R2"
       ${EndIf}
       Delete /REBOOTOK "$INSTDIR\${DLL}.old$R2"
@@ -174,10 +174,10 @@ Section "PinshuoMini" SecMain
   ${EndIf}
   File "${SRC}\${DLL}"
 
-  ; 其余文件(代理、LICENSE、NOTICE)。
+  ; The remaining files (proxy, LICENSE, NOTICE).
   File /r /x "${DLL}" "${SRC}\*.*"
 
-  ; 注册文本服务。重复注册是幂等的。
+  ; Register the text service. Registering again is idempotent.
   ExecWait '"$WINDIR\System32\regsvr32.exe" /s "$INSTDIR\${DLL}"' $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONSTOP "$(MSG_REG_FAIL)" /SD IDOK
@@ -198,7 +198,7 @@ Section "PinshuoMini" SecMain
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 
-  ; 有旧文件要等重启才能删(DLL 被应用占着)。不强制重启,只告知。
+  ; Some old files can only be deleted after a restart (the DLL is held by an application). Do not force a restart; just inform the user.
   ${If} ${RebootFlag}
     MessageBox MB_OK|MB_ICONINFORMATION "$(MSG_REBOOT)" /SD IDOK
   ${EndIf}
@@ -220,14 +220,14 @@ Section "Uninstall"
   !insertmacro CheckInstDir
   !insertmacro StopOurProcesses
 
-  ; 反注册:删 HKLM 的 COM 类和 CTF\TIP。DLL 加载不了时(文件被删或损坏)regsvr32 会失败,下面再直接删键兜底。
+  ; Unregister: delete the COM class and CTF\TIP under HKLM. If the DLL cannot be loaded (deleted or corrupted), regsvr32 fails, so the keys are deleted directly below as a fallback.
   ExecWait '"$WINDIR\System32\regsvr32.exe" /s /u "$INSTDIR\${DLL}"' $0
   DeleteRegKey HKLM "Software\Microsoft\CTF\TIP\${CLSID}"
   DeleteRegKey HKLM "Software\Classes\CLSID\${CLSID}"
-  ; 当前用户下的"已启用"记录:留着会是一条指向已删除 DLL 的输入法(其他用户的由系统在下次加载失败时忽略)。
+  ; The current user's "enabled" record: left in place it would point at a deleted DLL (other users' records are ignored by the system when loading fails).
   DeleteRegKey HKCU "Software\Microsoft\CTF\TIP\${CLSID}"
 
-  ; DLL 可能还被应用占着:RMDir /REBOOTOK 让没删掉的在重启时删。
+  ; The DLL may still be held by an application: RMDir /REBOOTOK deletes whatever could not be removed at restart.
   RMDir /r /REBOOTOK "$INSTDIR"
   DeleteRegKey HKLM "${UNINST_KEY}"
 !if "${ARCH}" != "i686"

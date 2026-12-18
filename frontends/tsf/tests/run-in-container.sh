@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Windows TSF 前端的测试和交叉编译:在容器里构建和运行,宿主只需要 podman。
-# 用法: frontends/tsf/tests/run-in-container.sh [lock|unit|cross|installer|all]
-#   lock       联网生成或更新 frontends/tsf/Cargo.lock(只有这一步以读写方式挂源码)
-#   unit       cargo test --workspace:Linux 上的逻辑和 TCP 回环级测试(容器 --network=none)
-#   cross      cargo xwin 交叉编译 x86_64-pc-windows-msvc:DLL、代理、桌面测试程序,并把 Windows 测试程序(--no-run)也编出来;
-#              第一次要联网下载 Windows SDK 和 CRT 到卷里。产物在容器里的 /target,同时复制到 frontends/tsf/dist/x86_64/
-#   installer  在 cross 的产物上用 makensis 构建 NSIS 安装器,放进 frontends/tsf/dist/
-#   all        默认:unit、cross、installer
-# 环境变量 PINSHUO_TEST_PREFIX(默认 pinshuo-mini-tsf):镜像、容器和缓存卷的名字前缀。
-# 环境变量 PINSHUO_MINI_VERSION:安装器的版本号(发布时取自标签);不设则取 Cargo.toml 里的版本。
-# 注意:这里只有"编得过"和"Linux 上的逻辑测试通过"。DLL 真正被 Windows 的 TSF 加载、管道安全设置、桌面端到端测试,
-# 只能在真实的 Windows 上跑(scripts/desktop-test.ps1),本脚本不做,也不能证明它们。
-# 退出码:全部通过 0;测试失败非零;构建或容器失败返回对应的非零码。
+# Tests and cross-compilation for the Windows TSF frontend: built and run in a container; the host only needs podman.
+# Usage: frontends/tsf/tests/run-in-container.sh [lock|unit|cross|installer|all]
+#   lock       generate or update frontends/tsf/Cargo.lock over the network (the only mode that mounts the source read-write)
+#   unit       cargo test --workspace: logic and TCP loopback tests on Linux (container --network=none)
+#   cross      cargo xwin cross-compiles x86_64-pc-windows-msvc: the DLL, proxy and desktop test program, and also builds the Windows test binaries (--no-run);
+#              the first run downloads the Windows SDK and CRT into the volume. Artifacts are in /target in the container and are also copied to frontends/tsf/dist/x86_64/
+#   installer  builds the NSIS installer with makensis from the cross artifacts, into frontends/tsf/dist/
+#   all        default: unit, cross, installer
+# Environment variable PINSHUO_TEST_PREFIX (default pinshuo-mini-tsf): name prefix for the image, containers and cache volumes.
+# Environment variable PINSHUO_MINI_VERSION: installer version (taken from the tag on release); if unset, the version in Cargo.toml is used.
+# Note: this only shows that it builds and that the Linux logic tests pass. The DLL actually being loaded by Windows TSF, the pipe security settings and the desktop end-to-end test
+# can only run on real Windows (scripts/desktop-test.ps1); this script does not do them and cannot prove them.
+# Exit codes: 0 if everything passes; non-zero for test failures; build or container failures return the matching non-zero code.
 set -euo pipefail
 FRONTEND=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$FRONTEND/../.." && pwd)
@@ -24,25 +24,25 @@ case "$MODE" in lock | unit | cross | installer | all) ;; *)
     ;;
 esac
 TARGET=x86_64-pc-windows-msvc
-# 依赖缓存、构建产物、Windows SDK 都放在卷里,宿主的 target 目录不被污染。
+# Dependency cache, build output and the Windows SDK live in volumes, so the host's target directory is not polluted.
 VOLUMES=(-v "$PREFIX-cargo:/cargo" -v "$PREFIX-target:/target" -v "$PREFIX-xwin:/xwin" -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e XWIN_CACHE_DIR=/xwin)
 WORKDIR=/src/frontends/tsf
 
 echo "[image] podman build $IMAGE"
 timeout 2400 podman build --network=host -t "$IMAGE" -f "$FRONTEND/Containerfile" "$FRONTEND" </dev/null
 
-run() { # run <网络> <挂载选项> <容器里执行的 bash 命令>
+run() { # run <network> <mount option> <bash command to run in the container>
     timeout 3600 podman run --rm --network="$1" --security-opt label=disable \
         -v "$ROOT:/src:$2" "${VOLUMES[@]}" -w "$WORKDIR" "$IMAGE" bash -c "$3" </dev/null
 }
 
 if [ "$MODE" = lock ]; then
-    echo "[lock] cargo fetch(联网,读写挂载,更新 Cargo.lock)"
+    echo "[lock] cargo fetch (network, read-write mount, updates Cargo.lock)"
     run host rw 'cargo fetch'
     exit 0
 fi
 
-echo "[fetch] cargo fetch --locked(联网,依赖缓存到卷)"
+echo "[fetch] cargo fetch --locked (network, dependency cache goes to the volume)"
 run host ro 'cargo fetch --locked'
 
 if [ "$MODE" = unit ] || [ "$MODE" = all ]; then
@@ -51,15 +51,15 @@ if [ "$MODE" = unit ] || [ "$MODE" = all ]; then
 fi
 
 if [ "$MODE" = cross ] || [ "$MODE" = installer ] || [ "$MODE" = all ]; then
-    echo "[cross] cargo xwin build --release --target $TARGET(第一次联网下载 Windows SDK)"
+    echo "[cross] cargo xwin build --release --target $TARGET (first run downloads the Windows SDK)"
     run host ro "
 set -euo pipefail
 cargo xwin build --release --offline --locked --target $TARGET -p pinshuo-mini-tsf-dll -p pinshuo-mini-tsf-proxy -p pinshuo-mini-tsf-desktop-test
-# Windows 上才能跑的测试:只编译,不运行。
+# Tests that only run on Windows: compile only, do not run.
 cargo xwin test --release --offline --locked --target $TARGET --no-run -p pinshuo-mini-tsf-proxy
 ls -l /target/$TARGET/release/pinshuo_mini_tsf.dll /target/$TARGET/release/pinshuo-mini-proxy.exe /target/$TARGET/release/desktop-test.exe /target/$TARGET/release/fake-gateway.exe
 "
-    # 把产物从卷里取出来:容器里 /src 是只读的,所以另开一个容器把 /target 里的四个文件打成 tar 流到宿主。
+    # Copy the artifacts out of the volume: /src is read-only in the container, so a second container streams the four files in /target to the host as a tar.
     OUT="$FRONTEND/dist/x86_64"
     rm -rf "$OUT" && mkdir -p "$OUT"
     timeout 600 podman run --rm --network=none --security-opt label=disable "${VOLUMES[@]}" -w "/target/$TARGET/release" "$IMAGE" \

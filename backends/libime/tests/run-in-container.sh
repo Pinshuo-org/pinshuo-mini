@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 在 Fedora 45 容器里测试 libime 后端(要 libime-devel、libime-data、fcitx5-devel;宿主机只要 podman)。
+# Tests the libime backend in a Fedora 45 container (needs libime-devel, libime-data and fcitx5-devel; the host needs only podman).
 #
-# 用法(在任意目录运行):
+# Usage (run from any directory):
 #   backends/libime/tests/run-in-container.sh [test|shell]
 #
-#   test   cargo test --locked -- --nocapture,并检查输出里没有"跳过":宿主机上没有 libime 时测试会跳过并通过,
-#          在这里跳过就是没验证,必须失败(默认)
-#   shell  进到工具链容器里的 shell
+#   test   cargo test --locked -- --nocapture,and checks that the output has no "skipped:" line: on a host without libime the tests skip and pass,
+#          skipping here means nothing was verified, so it must fail (the default)
+#   shell  open a shell inside the toolchain container
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,8 +30,8 @@ case "$mode" in
   test)
     out=$(run -w /src/backends/libime "$image" cargo test --locked -- --nocapture 2>&1) || { printf '%s\n' "$out"; exit 1; }
     printf '%s\n' "$out"
-    if printf '%s\n' "$out" | grep -q '跳过'; then echo "libime 测试被跳过(没有 libime 开发包或数据),不算通过" >&2; exit 1; fi
+    if printf '%s\n' "$out" | grep -q 'skipped:'; then echo "libime tests were skipped (no libime development package or data); not counted as a pass" >&2; exit 1; fi
     ;;
   shell) run -it -w /src/backends/libime "$image" bash ;;
-  *) echo "未知模式 $mode(test 或 shell)" >&2; exit 2 ;;
+  *) echo "unknown mode $mode (test or shell)" >&2; exit 2 ;;
 esac

@@ -1,4 +1,4 @@
-# 构建上下文排除项(podman build 优先读取本文件)。
+# Build context exclusions (podman build reads this file first).
 .git
 .hagicode
 target

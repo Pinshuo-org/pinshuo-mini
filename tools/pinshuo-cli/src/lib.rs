@@ -1,10 +1,10 @@
-//! 拼说mini 命令行客户端(库)。通过 Gateway 的 `ClientService` 查状态、打字、翻页、选词、重置。
+//! Pinshuo mini command-line client (library). Queries status, types, pages, picks and resets through the Gateway's `ClientService`.
 //!
-//! 只用于测试和冒烟,不是产品前端:没有候选窗,也不接入任何输入法框架。
-//! 输出是 `键=值` 行,字段名和顺序固定(见 [`format`]);退出码见 [`error`]。
-//! 命令行的标准输出会含候选和上屏文字(那是命令的结果),但不写日志;错误信息不回显输入的拼音。
+//! For testing and smoke checks only, not a product frontend: no candidate window, and it does not hook into any input method framework.
+//! Output is `key=value` lines with fixed field names and order (see [`format`]); exit codes are in [`error`].
+//! Standard output contains candidates and committed text (they are the command's result), but no logs are written; error messages do not echo the input pinyin.
 //!
-//! 入口:[`run`] 按参数执行一条命令;子命令的流程在 [`commands`]。
+//! Entry point: [`run`] executes one command from the arguments; the flow of each subcommand is in [`commands`].
 
 pub mod address;
 pub mod cli;
@@ -21,9 +21,9 @@ pub use cli::{Cli, Command, ADDRESS_ENV};
 pub use client::Client;
 pub use error::CliError;
 
-/// 按参数执行一条命令。`input` 只在 `session --interactive` 时读取;`out` 接收所有结果行。
+/// Executes one command from the arguments. `input` is read only for `session --interactive`; `out` receives all result lines.
 ///
-/// 先检查参数(不需要 Gateway),再解析地址、连接,最后执行。
+/// Checks the arguments first (no Gateway needed), then resolves the address, connects, and finally executes.
 pub async fn run<W: Write, R: BufRead>(cli: &Cli, input: R, out: &mut W) -> Result<(), CliError> {
     cli.command.validate()?;
     let address = resolve_address(cli.address.as_deref())?;
@@ -42,14 +42,14 @@ pub async fn run<W: Write, R: BufRead>(cli: &Cli, input: R, out: &mut W) -> Resu
             interactive: true,
             ..
         } => commands::session_interactive(&mut client, input, out).await,
-        // validate() 已排除这一组合;这里仍给出明确错误而不是 panic。
+        // validate() already rules this combination out; an explicit error is still returned here instead of panicking.
         Command::Session { .. } => Err(CliError::Usage(
-            "需要拼音串,或加 --interactive 从标准输入读取命令".to_string(),
+            "a pinyin string is required, or add --interactive to read commands from standard input".to_string(),
         )),
     }
 }
 
-/// `--address` 优先,没有时读环境变量。两者都没有或格式无效时都是参数错误。
+/// `--address` takes precedence; otherwise the environment variable is read. Neither given, or an invalid format, is an argument error.
 pub fn resolve_address(flag: Option<&str>) -> Result<Address, CliError> {
     let text = match flag {
         Some(text) => text.to_string(),
@@ -58,10 +58,10 @@ pub fn resolve_address(flag: Option<&str>) -> Result<Address, CliError> {
             .filter(|text| !text.is_empty())
             .ok_or_else(|| {
                 CliError::Usage(format!(
-                    "缺少 Gateway 地址:用 --address 或环境变量 {ADDRESS_ENV}"
+                    "missing Gateway address: use --address or the environment variable {ADDRESS_ENV}"
                 ))
             })?,
     };
     text.parse::<Address>()
-        .map_err(|message| CliError::Usage(format!("Gateway 地址无效:{message}")))
+        .map_err(|message| CliError::Usage(format!("invalid Gateway address: {message}")))
 }

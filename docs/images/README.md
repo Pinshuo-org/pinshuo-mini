@@ -1,30 +1,30 @@
-# 图片
+# Images
 
-README 和 `docs/architecture.md` 里的图。每张图有中文(`*.zh.avif`)和英文(`*.en.avif`)两个版本,格式是 AVIF。
+Diagrams used in the README and `docs/architecture.md`. Each diagram has a Chinese (`*.zh.avif`) and an English (`*.en.avif`) version, in AVIF format.
 
-| 文件 | 内容 | 用在 |
+| File | Content | Used in |
 | --- | --- | --- |
-| `mini-cover` | 封面:只做拼音、一个后端、前端 ↔ Gateway ↔ 后端 | 分享预览 |
-| `mini-overview` | README「结构」一节的五层调用链 | README |
-| `mini-install-flow` | 一键脚本依次做的四件事 | README |
-| `mini-architecture` | 架构图 | `docs/architecture.md` §1 |
-| `mini-startup` | 启动:能力发现与健康检查 | `docs/architecture.md` §2.1 |
-| `mini-typing` | 打字:一次完整输入 | `docs/architecture.md` §2.2 |
-| `mini-reset` | 焦点离开与应用重置 | `docs/architecture.md` §2.3 |
-| `mini-fallback` | 后端失败:降级与恢复 | `docs/architecture.md` §2.4 |
-| `mini-states` | 前端状态 | `docs/architecture.md` §3 |
+| `mini-cover` | Cover: pinyin only, one backend, frontend ↔ Gateway ↔ backend | Share previews |
+| `mini-overview` | The five-layer call chain in the README's "Structure" section | README |
+| `mini-install-flow` | The four things the one-command script does, in order | README |
+| `mini-architecture` | Architecture diagram | `docs/architecture.md` §1 |
+| `mini-startup` | Startup: capability discovery and health checks | `docs/architecture.md` §2.1 |
+| `mini-typing` | Typing: one complete input | `docs/architecture.md` §2.2 |
+| `mini-reset` | Focus loss and application reset | `docs/architecture.md` §2.3 |
+| `mini-fallback` | Backend failure: fallback and recovery | `docs/architecture.md` §2.4 |
+| `mini-states` | Frontend states | `docs/architecture.md` §3 |
 
-文档站(Pinshuo.Docs)的 `src/assets/mini/` 放同一批图的副本;改图之后两边都要更新。
+The Pinshuo.Docs site (`src/assets/mini/`) keeps copies of the same set of images; when an image changes, update both.
 
-## 重新生成
+## Regenerating
 
-图用 `epic-infographics` 技能的「剖面图」(cutaway)风格画:`src/` 下每个 `mini-*.mjs` 同时生成中英文两份 HTML,技能的检查脚本做预检,渲染成 PNG,再转成 AVIF。PNG 只是中间产物,不提交。
+The images are drawn in the "cutaway" style of the `epic-infographics` skill: each `mini-*.mjs` under `src/` generates both the Chinese and English HTML, the skill's check script runs a preflight, the pages are rendered to PNG, and the PNG is converted to AVIF. PNG is only an intermediate product and is not committed.
 
 ```bash
 cd docs/images/src
-npm install                      # 只需要 sharp
-export EPIC_SKILL=<epic-infographics 技能目录>   # 要装过 playwright 和 chromium
-./make.sh mini-architecture wide 1920   # 预设:wide 1920、square 1080、og 1200
+npm install                      # only needs sharp
+export EPIC_SKILL=<epic-infographics skill directory>   # playwright and chromium must be installed
+./make.sh mini-architecture wide 1920   # presets: wide 1920, square 1080, og 1200
 ```
 
-`mini-overview` 用 `square 1080`,`mini-cover` 用 `og 1200`,其余用 `wide 1920`。改了 `docs/architecture.md` 的内容或 `protocol/` 之后,对应的图要一起改,图上不画「是否在真桌面验证过」。
+`mini-overview` uses `square 1080`, `mini-cover` uses `og 1200`, and the rest use `wide 1920`. When the content of `docs/architecture.md` or `protocol/` changes, the matching images must change too; the images do not show whether something was verified on a real desktop.

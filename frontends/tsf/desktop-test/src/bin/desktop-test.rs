@@ -1,14 +1,14 @@
-//! 桌面测试:在真实的 Windows 桌面会话里,让真的 TSF 把键送进真的 DLL,经真的代理连假 Gateway。
+//! Desktop test: in a real Windows desktop session, the real TSF sends keys into the real DLL, which reaches a fake Gateway through the real proxy.
 //!
-//! 本进程开一个带编辑框的窗口,只对本进程激活拼说mini 输入法(TF_IPPMF_FORPROCESS,不改用户的默认输入法),
-//! 用 SendInput 敲 n i 和 1,读回编辑框文字,断言组合(组合期间缓冲区为空)、候选窗、上屏。需要先注册 DLL(regsvr32,管理员),
-//! 并且一个假 Gateway 在运行(fake-gateway.exe,见 scripts/desktop-test.ps1)。
+//! This process opens a window with an edit box and activates the Pinshuo mini IME for this process only (TF_IPPMF_FORPROCESS; the user's default IME is unchanged),
+//! uses SendInput to type n i and 1, reads back the edit box text, and asserts the composition (buffer empty during composition), the candidate window and the commit. The DLL must be registered first (regsvr32, administrator),
+//! and a fake Gateway must be running (fake-gateway.exe, see scripts/desktop-test.ps1).
 //!
-//! 用法:desktop-test.exe <Gateway 地址 tcp:127.0.0.1:端口> [截图.bmp]
-//! 在交互式桌面会话里运行(SSH 的会话 0 看不到桌面,SendInput 无效)。
-//! 输出 PASS / FAIL 行,最后一行 `ALL PASS` 或 `FAILURES: n`;退出码:0 全过,1 有失败,2 用法,3 COM 初始化失败,99 看门狗。
+//! Usage: desktop-test.exe <Gateway address tcp:127.0.0.1:port> [screenshot.bmp]
+//! Run it in an interactive desktop session (session 0 over SSH cannot see the desktop, so SendInput has no effect).
+//! Prints PASS / FAIL lines; the last line is `ALL PASS` or `FAILURES: n`. Exit codes: 0 all passed, 1 failures, 2 usage, 3 COM initialization failed, 99 watchdog.
 //!
-//! 这个程序只能在 Windows 上跑。本仓库的开发机没有 Windows,所以它目前只做过交叉编译,没有真正运行过。
+//! This program only runs on Windows. The development machine for this repository has no Windows, so it has only been cross-compiled so far and has never actually been run.
 
 #[cfg(not(windows))]
 fn main() {
@@ -40,14 +40,14 @@ mod imp {
     use windows::Win32::UI::TextServices::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
-    // 与 dll 里的 CLSID_PINSHUO_MINI / GUID_PROFILE 相同(dll/src/com.rs)。
+    // Same as CLSID_PINSHUO_MINI / GUID_PROFILE in the dll (dll/src/com.rs).
     const CLSID_PINSHUO: GUID = GUID::from_u128(0xaca3475b_a4e4_400a_b75d_e3ed2ed36363);
     const GUID_PROFILE: GUID = GUID::from_u128(0xba5073ae_1544_4a8b_9878_95c208f239ac);
     const LANG_ID: u16 = 0x0804;
 
     static FAILURES: AtomicI32 = AtomicI32::new(0);
     static EDIT: AtomicIsize = AtomicIsize::new(0);
-    /// 每一步追加一行并立刻落盘:测试卡住时,最后一行就是卡住的位置。
+    /// Appends one line per step and flushes it at once: if the test hangs, the last line is where it got stuck.
     static TRACE_PATH: OnceLock<String> = OnceLock::new();
 
     fn edit() -> HWND {
@@ -78,7 +78,7 @@ mod imp {
 
     fn pump(ms: u64) {
         use std::sync::atomic::AtomicU32;
-        static TRACED: AtomicU32 = AtomicU32::new(0); // 只记前几百条消息:卡在哪条消息里,最后一行就是它
+        static TRACED: AtomicU32 = AtomicU32::new(0); // Only logs the first few hundred messages; if it hangs inside one of them, that message is the last line
         let trace = TRACE_PATH.get().is_some();
         let until = unsafe { GetTickCount64() } + ms;
         if trace && TRACED.load(Ordering::Relaxed) < 300 {
@@ -113,7 +113,7 @@ mod imp {
         }
     }
 
-    /// 失败时把读回的文字按 UTF-16 码元打出来:肉眼看着相同、实际不等的差异(多余的零宽字符、换行)就能看出来。
+    /// On failure, prints the read-back text as UTF-16 code units, so differences that look identical but are not equal (stray zero-width characters, newlines) can be seen.
     fn units(s: &[u16]) -> String {
         let mut out = format!("[{} units:", s.len());
         for c in s {
@@ -138,14 +138,14 @@ mod imp {
             up.Anonymous.ki.dwFlags = KEYEVENTF_KEYUP;
             SendInput(&[down, up], std::mem::size_of::<INPUT>() as i32);
         }
-        pump(250); // 每个键给 TSF、代理、Gateway 一个往返
+        pump(250); // gives TSF, the proxy and the Gateway one round trip per key
     }
 
     unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         if m == WM_DESTROY {
             PostQuitMessage(0);
         }
-        // 抢前台时模拟的 Alt 轻敲会让 DefWindowProc 进入系统菜单的模态循环,DispatchMessage 就不再返回,整个测试卡死。不进入菜单模式。
+        // A simulated Alt tap used to take the foreground would make DefWindowProc enter the system menu's modal loop; DispatchMessage would then never return and the whole test would hang. Do not enter menu mode.
         const SC_KEYMENU: usize = 0xF100;
         if m == WM_SYSCOMMAND && (w.0 & 0xFFF0) == SC_KEYMENU {
             return LRESULT(0);
@@ -153,7 +153,7 @@ mod imp {
         DefWindowProcW(h, m, w, l)
     }
 
-    /// 整个主屏截成 BMP(24 位),给人看效果。
+    /// Captures the whole primary screen as a 24-bit BMP, for visual inspection.
     fn save_screenshot(path: &str) {
         unsafe {
             let w = GetSystemMetrics(SM_CXSCREEN);
@@ -177,7 +177,7 @@ mod imp {
             let stride = ((w as usize * 3 + 3) / 4) * 4;
             let mut pixels = vec![0u8; stride * h as usize];
             GetDIBits(mem, bmp, 0, h as u32, Some(pixels.as_mut_ptr() as *mut c_void), &mut bi, DIB_RGB_COLORS);
-            // BITMAPFILEHEADER(14 字节,小端)+ BITMAPINFOHEADER(40 字节)+ 像素。
+            // BITMAPFILEHEADER (14 bytes, little-endian) + BITMAPINFOHEADER (40 bytes) + pixels.
             let off_bits = 14u32 + 40;
             let mut file = Vec::with_capacity(off_bits as usize + pixels.len());
             file.extend_from_slice(&0x4d42u16.to_le_bytes());
@@ -204,7 +204,7 @@ mod imp {
         }
     }
 
-    /// 看门狗:测试整体超过时限就截屏、记下最后一步、以 99 退出,不会无限挂着一个窗口在桌面上。
+    /// Watchdog: if the whole test exceeds its time limit, take a screenshot, record the last step and exit with 99, so a window is never left hanging on the desktop.
     fn start_watchdog(shot: String, seconds: u64) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(seconds));
@@ -233,7 +233,7 @@ mod imp {
         }
         step("start");
         start_watchdog(shot.clone(), 60);
-        // 代理由 DLL 在第一次按键时拉起,继承本进程的环境:指向假 Gateway,并用独立的管道名,不碰用户自己的代理。
+        // The DLL starts the proxy on the first key press. It inherits this process's environment: it points at the fake Gateway and uses its own pipe name, so the user's own proxy is not touched.
         std::env::set_var("PINSHUO_MINI_GATEWAY", &gateway);
         std::env::set_var("PINSHUO_MINI_TSF_PIPE", format!("\\\\.\\pipe\\pinshuo-mini-tsf-desktop-test-{}", unsafe { GetCurrentProcessId() }));
 
@@ -289,7 +289,7 @@ mod imp {
             SendMessageW(edit_hwnd, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
             step("ShowWindow");
             let _ = ShowWindow(top, SW_SHOW);
-            // 抢到前台:模拟一次 Alt 轻敲解除前台锁,再设焦点。
+            // Take the foreground: simulate an Alt tap to release the foreground lock, then set focus.
             keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
             keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
             let _ = SetForegroundWindow(top);
@@ -309,15 +309,15 @@ mod imp {
                 Err(e) => e.code().0,
             };
             check(hr.is_ok(), &format!("ActivateProfile for this process succeeds (hr={code})"));
-            pump(1500); // TIP 加载、应用把焦点交给它
+            pump(1500); // TIP loads, the app hands focus to it
 
             step("typing ni");
             for c in "ni".bytes() {
                 tap_key((c - b'a' + b'A') as u16);
             }
             pump(300);
-            // Win32 的 EDIT 在 TSF 组合期间只把组合串画在界面上,GetWindowText 读到的缓冲区要等上屏才有内容。
-            // 所以这里验证的是"预编辑走的是 TSF 组合,没有被直接塞进文本";预编辑的可见内容由截图佐证,不在这里自动断言。
+            // Win32 EDIT control only draws the composition string on screen during a TSF composition, and the buffer read by GetWindowText is only filled after commit.
+            // So what is verified here is that "the preedit goes through the TSF composition and is not inserted into the text directly"; the visible preedit content is supported by the screenshot and is not asserted automatically here.
             let t = edit_text();
             check(t.is_empty(), &format!("while composing, the edit buffer is still empty (the preedit is a TSF composition), got {}", units(&t)));
             check(candidate_window_visible(), "the candidate window is visible while composing");
@@ -332,13 +332,13 @@ mod imp {
             check(t == utf16("你"), &format!("digit 1 commits \"你\" into the edit box, got {}", units(&t)));
             check(!candidate_window_visible(), "the candidate window is hidden after the commit");
 
-            // 没有组合时空格交还应用:编辑框里多一个空格。
+            // With no composition, the space goes back to the application: one extra space in the edit box.
             step("typing space");
             tap_key(VK_SPACE.0);
             check(edit_text() == utf16("你 "), "with no composition, space reaches the application");
 
-            // ActivateProfile(FORPROCESS | ENABLEPROFILE) 只把"激活"限在本进程,"启用"却是写进用户账户的:不撤销的话,
-            // 之后启动的别的应用也会把这个输入法加载进去。测试结束时把自己做的启用撤销。
+            // ActivateProfile(FORPROCESS | ENABLEPROFILE) limits "activation" to this process, but "enabling" is written to the user's account: if not undone,
+            // other applications started later would also load this IME. The test undoes the enabling it did when it ends.
             if let Ok(legacy) = profiles.cast::<ITfInputProcessorProfiles>() {
                 let off = legacy.EnableLanguageProfile(&CLSID_PINSHUO, LANG_ID, &GUID_PROFILE, false);
                 let code = match &off {

@@ -1,127 +1,127 @@
-# 发行版打包(`packaging/`)
+# Distribution packaging (`packaging/`)
 
-把 fcitx5 前端(包名 `pinshuo-mini-fcitx5`)和 IBus 前端(包名 `pinshuo-mini-ibus`)发布到 Linux 的包管理器。四条通道,每条都出这两个前端包,两个包可以同时装,按自己用的输入法框架装其中一个就行:Gateway 和万象后端目前靠容器运行,没有打成系统包;[`deploy/pinshuo-mini.sh`](../deploy/README.md) 一条命令把容器和这里的前端包一起装好。
+Publishes the fcitx5 frontend (package `pinshuo-mini-fcitx5`) and the IBus frontend (package `pinshuo-mini-ibus`) to Linux package managers. There are four channels, and each one ships both frontend packages. The two packages can be installed together; install the one that matches your input method framework. The Gateway and the Wanxiang backend currently run in containers and are not packaged as system packages; [`deploy/pinshuo-mini.sh`](../deploy/README.md) installs the containers and the frontend package here with one command.
 
-| 通道 | 用户 | 文件 | 谁触发 |
+| Channel | Users | Files | Triggered by |
 | --- | --- | --- | --- |
-| Fedora COPR | Fedora | [`rpm/pinshuo-mini.spec`](rpm/pinshuo-mini.spec)、[`../.copr/Makefile`](../.copr/Makefile)、[`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | 发布后 `release.yml` 的 `copr` 任务 |
-| Arch AUR | Arch、Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD)、[`arch/PKGBUILD-ibus`](arch/PKGBUILD-ibus)(发布版);[`arch/PKGBUILD-git`](arch/PKGBUILD-git)、[`arch/PKGBUILD-ibus-git`](arch/PKGBUILD-ibus-git)(跟 main) | 发布后 `release.yml` 的 `aur` 任务(只更新发布版) |
-| APT 仓库 | Debian 13+、Ubuntu 25.04+ | [`deb/debian/`](deb/debian)、[`deb/build-deb.sh`](deb/build-deb.sh)、发布工具的 `apt-repo` | 发布时 `fcitx5-deb` 构建,之后 `apt-repo` 任务重建并签名仓库 |
-| Launchpad PPA | Ubuntu 26.04+(resolute 起) | [`deb/debian/`](deb/debian)、[`deb/build-ppa-source.sh`](deb/build-ppa-source.sh)、发布工具的 `upload-ppa` | 发布后 `release.yml` 的 `ppa` 任务:传源码包,由 Launchpad 构建 |
+| Fedora COPR | Fedora | [`rpm/pinshuo-mini.spec`](rpm/pinshuo-mini.spec), [`../.copr/Makefile`](../.copr/Makefile), [`rpm/copr-srpm.sh`](rpm/copr-srpm.sh) | The `copr` job of `release.yml`, after a release |
+| Arch AUR | Arch, Manjaro | [`arch/PKGBUILD`](arch/PKGBUILD), [`arch/PKGBUILD-ibus`](arch/PKGBUILD-ibus) (release versions); [`arch/PKGBUILD-git`](arch/PKGBUILD-git), [`arch/PKGBUILD-ibus-git`](arch/PKGBUILD-ibus-git) (follow main) | The `aur` job of `release.yml`, after a release (updates only the release versions) |
+| APT repository | Debian 13+, Ubuntu 25.04+ | [`deb/debian/`](deb/debian), [`deb/build-deb.sh`](deb/build-deb.sh), the release tool's `apt-repo` | The `fcitx5-deb` build at release time; then the `apt-repo` job rebuilds and signs the repository |
+| Launchpad PPA | Ubuntu 26.04+ (from resolute) | [`deb/debian/`](deb/debian), [`deb/build-ppa-source.sh`](deb/build-ppa-source.sh), the release tool's `upload-ppa` | The `ppa` job of `release.yml`, after a release: uploads a source package, which Launchpad builds |
 
-IBus 包的目录布局(引擎、组件文件、图标)只在 [`ibus/install.sh`](ibus/install.sh) 里定义一次,rpm 的 `%install`、PKGBUILD 的 `package()`、`debian/rules` 都调它。引擎放在 Fedora 的 `/usr/libexec/`,Debian 和 Arch 的 `/usr/lib/ibus-pinshuo-mini/`;图标文件名和 fcitx5 包的不同,所以两个包同时装不冲突。
+The IBus package layout (engine, component file, icon) is defined only once, in [`ibus/install.sh`](ibus/install.sh); the rpm `%install`, the PKGBUILD `package()` and `debian/rules` all call it. The engine goes to `/usr/libexec/` on Fedora and to `/usr/lib/ibus-pinshuo-mini/` on Debian and Arch. The icon file name differs from the fcitx5 package's, so the two packages can be installed together without conflict.
 
-版本号一律取自发布标签 `vX.Y.Z`,`Cargo.toml` 和 CMake 里的 `0.1.0` 只是占位,不要为发布去改。
+Version numbers always come from the release tag `vX.Y.Z`. The `0.1.0` in `Cargo.toml` and CMake is only a placeholder; do not change it for a release.
 
-## 用户怎么装
+## How users install it
 
 ```bash
-# Fedora(COPR)
-sudo dnf copr enable <COPR 账号>/<项目名>
+# Fedora (COPR)
+sudo dnf copr enable <COPR account>/<project name>
 sudo dnf install pinshuo-mini-fcitx5      # fcitx5
 sudo dnf install pinshuo-mini-ibus        # IBus
 
-# Arch(AUR)
-yay -S pinshuo-mini-fcitx5          # 或 pinshuo-mini-fcitx5-git
-yay -S pinshuo-mini-ibus            # 或 pinshuo-mini-ibus-git
+# Arch (AUR)
+yay -S pinshuo-mini-fcitx5          # or pinshuo-mini-fcitx5-git
+yay -S pinshuo-mini-ibus            # or pinshuo-mini-ibus-git
 
-# Ubuntu 26.04+(Launchpad PPA)
+# Ubuntu 26.04+ (Launchpad PPA)
 sudo add-apt-repository ppa:newbe36524/pinshuo-mini
-sudo apt install pinshuo-mini-fcitx5      # 或 pinshuo-mini-ibus
+sudo apt install pinshuo-mini-fcitx5      # or pinshuo-mini-ibus
 
-# Debian 13+ / Ubuntu 25.04+(APT 仓库,网址以实际的 Pages 地址为准,见 index.html)
+# Debian 13+ / Ubuntu 25.04+ (APT repository; the URL follows the actual Pages address, see index.html)
 curl -fsSL https://pinshuo-org.github.io/pinshuo-mini/pinshuo-archive-keyring.gpg | sudo tee /usr/share/keyrings/pinshuo-archive-keyring.gpg >/dev/null
 echo "deb [signed-by=/usr/share/keyrings/pinshuo-archive-keyring.gpg] https://pinshuo-org.github.io/pinshuo-mini stable main" | sudo tee /etc/apt/sources.list.d/pinshuo.list
-sudo apt update && sudo apt install pinshuo-mini-fcitx5    # 或 pinshuo-mini-ibus
+sudo apt update && sudo apt install pinshuo-mini-fcitx5    # or pinshuo-mini-ibus
 ```
 
-装好后:
+After installing:
 
-- fcitx5:重启 fcitx5(`fcitx5 -r`),在 fcitx5 配置里把「Pinshuo mini」加进输入法列表(见 [`frontends/fcitx5/README.md`](../frontends/fcitx5/README.md))。
-- IBus:`ibus restart`,在系统的输入法设置里添加「拼说mini」(见 [`frontends/ibus/README.md`](../frontends/ibus/README.md))。
+- fcitx5: restart fcitx5 (`fcitx5 -r`), then add "Pinshuo mini" to the input method list in the fcitx5 configuration (see [`frontends/fcitx5/README.md`](../frontends/fcitx5/README.md)).
+- IBus: run `ibus restart`, then add "Pinshuo mini" (shown as "拼说mini" in a Chinese UI) in the system input method settings (see [`frontends/ibus/README.md`](../frontends/ibus/README.md)).
 
-两者都要让 Gateway 运行起来。
+Both need the Gateway running.
 
-## 一次性的准备(需要账号和密钥,没有它们对应的任务会跳过)
+## One-time setup (needs accounts and keys; a job without its keys is skipped)
 
-这些是在仓库之外做的事,代码不能替你做。
+These steps are done outside the repository; the code cannot do them for you.
 
 ### COPR
 
-1. 在 <https://copr.fedorainfracloud.org> 用 Fedora 账号登录,新建项目(例如 `pinshuo/pinshuo-mini`),Chroots 选 Fedora rawhide、当前和上一个 Fedora 版本的 x86_64(aarch64 按需)。
-2. 不需要在项目里设置"SRPM 构建依赖"(COPR 的项目和包设置里没有这一项):`.copr/Makefile` 会自己 `dnf -y install git cargo rust tar xz rpm-build`。`make_srpm` 这一步有网络,要联网做 `cargo vendor`;之后的 rpm 构建没有网络,依赖从 vendor 包来。"Other options"保持默认(尤其不要填 Delete after days,不要开 Enable internet access during builds)。
-3. 在 <https://copr.fedorainfracloud.org/api/> 取 API 配置,把整份文件内容存为仓库机密 `COPR_CONFIG`,把 `owner/project` 存为仓库变量 `COPR_PROJECT`。
-4. 也可以不用 `release.yml`,在 COPR 里加一个指向本仓库的 SCM 包(Type `git`、Build method `make_srpm`、spec 路径 `packaging/rpm/pinshuo-mini.spec`),再用它的 webhook 在推送时自动构建;这样得到的是快照版本(发布号 `1.<提交数>.git<哈希>`)。
+1. Log in at <https://copr.fedorainfracloud.org> with a Fedora account and create a project (for example `pinshuo/pinshuo-mini`). For Chroots, choose x86_64 for Fedora rawhide and the current and previous Fedora versions (aarch64 as needed).
+2. Do not set "SRPM build dependencies" in the project (COPR's project and package settings have no such field): `.copr/Makefile` runs `dnf -y install git cargo rust tar xz rpm-build` itself. The `make_srpm` step needs the network to run `cargo vendor`; the later rpm build has no network and takes its dependencies from the vendor package. Keep "Other options" at their defaults (in particular, do not set Delete after days, and do not enable Enable internet access during builds).
+3. Get the API configuration at <https://copr.fedorainfracloud.org/api/>, store the whole file content as the repository secret `COPR_CONFIG`, and store `owner/project` as the repository variable `COPR_PROJECT`.
+4. Instead of `release.yml`, you can add an SCM package in COPR that points to this repository (type `git`, build method `make_srpm`, spec path `packaging/rpm/pinshuo-mini.spec`), and use its webhook to build automatically on push. This produces snapshot versions (release number `1.<commit count>.git<hash>`).
 
 ### AUR
 
-1. 注册 <https://aur.archlinux.org> 账号,把一把 SSH 公钥加到账号里。
-2. 第一次手动创建包:`git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`,放进 `arch/PKGBUILD`(版本和校验和用发布工具的 `publish-aur --dry-run` 生成的)和 `.SRCINFO`,提交、推送。IBus 包同理(AUR 包 `pinshuo-mini-ibus`,同样用 `publish-aur --dry-run` 生成)。`-git` 包同理(把 `PKGBUILD-git`、`PKGBUILD-ibus-git` 改名为 `PKGBUILD`),它们不需要每个版本更新。
-3. 把私钥存为仓库机密 `AUR_SSH_PRIVATE_KEY`。之后每次发布由 `release.yml` 更新。
+1. Register an account at <https://aur.archlinux.org> and add an SSH public key to it.
+2. Create the packages by hand the first time: `git clone ssh://aur@aur.archlinux.org/pinshuo-mini-fcitx5.git`, put `arch/PKGBUILD` (with the version and checksums generated by the release tool's `publish-aur --dry-run`) and `.SRCINFO` in it, then commit and push. The IBus package is the same (AUR package `pinshuo-mini-ibus`, also generated with `publish-aur --dry-run`). The `-git` packages are the same (rename `PKGBUILD-git` and `PKGBUILD-ibus-git` to `PKGBUILD`); they do not need updating for each version.
+3. Store the private key as the repository secret `AUR_SSH_PRIVATE_KEY`. From then on, `release.yml` updates the packages at each release.
 
-### APT 仓库
+### APT repository
 
-1. 生成一把专用的签名密钥(不要用个人密钥),建议无口令或把口令放进机密:
+1. Generate a dedicated signing key (do not use a personal key). A passphrase-less key is recommended, or store the passphrase as a secret:
 
    ```bash
    gpg --batch --passphrase '' --quick-generate-key 'Pinshuo APT <noreply@pinshuo.hagicode.com>' rsa4096 sign never
-   gpg --armor --export-secret-keys <指纹>      # 存为仓库机密 APT_GPG_PRIVATE_KEY
+   gpg --armor --export-secret-keys <fingerprint>      # store as the repository secret APT_GPG_PRIVATE_KEY
    ```
 
-   有口令时另存为 `APT_GPG_PASSPHRASE`。公钥由 `apt-repo` 一并发布(`pinshuo-archive-keyring.gpg`),换密钥会让所有用户重新导入,所以密钥要长期保管。
-2. 仓库设置 → Pages → Source 选 **GitHub Actions**。
-3. 仓库网址默认是 `https://pinshuo-org.github.io/pinshuo-mini`;要换成自己的域名,改 `release.yml` 的 `--base-url`(只影响首页的安装说明)并在 Pages 里设自定义域名。
+   If the key has a passphrase, store it separately as `APT_GPG_PASSPHRASE`. The public key is published by `apt-repo` together with the repository (`pinshuo-archive-keyring.gpg`). Changing the key makes every user re-import it, so keep the key safe for the long term.
+2. In the repository settings → Pages, set Source to **GitHub Actions**.
+3. The repository URL defaults to `https://pinshuo-org.github.io/pinshuo-mini`. To use your own domain, change `--base-url` in `release.yml` (this only affects the install instructions on the home page) and set the custom domain in Pages.
 
 ### Launchpad PPA
 
-PPA 收的是**源码包**,由 Launchpad 在自己的构建机上为每个 Ubuntu 系列构建并签名二进制包;用户用 `add-apt-repository` 加源。
+The PPA accepts **source packages**. Launchpad builds them on its own build machines for each Ubuntu series and signs the binary packages; users add it with `add-apt-repository`.
 
-1. 在 <https://launchpad.net> 注册账号,创建一个 PPA(账号页 → Create a new PPA)。需要在账号的 OpenPGP keys 页面填入签名密钥的指纹(Launchpad 从 Ubuntu 密钥服务器取公钥,再发一封加密邮件确认)。
-2. 生成并登记专用的签名密钥(可以和 APT 仓库的不是同一把,但要长期保管):
+1. Register at <https://launchpad.net> and create a PPA (account page → Create a new PPA). On the account's OpenPGP keys page, enter the fingerprint of the signing key (Launchpad fetches the public key from the Ubuntu keyserver, then sends an encrypted email to confirm).
+2. Generate and register a dedicated signing key (it can be different from the APT repository's key, but keep it safe for the long term):
 
    ```bash
-   # Launchpad 要给密钥发加密邮件来确认,所以必须有加密子密钥(只有签名的密钥登记不上)
-   gpg --batch --passphrase '' --quick-generate-key 'Pinshuo PPA <登记在 Launchpad 的邮箱>' rsa4096 cert never
-   gpg --batch --passphrase '' --quick-add-key <指纹> rsa4096 sign never
-   gpg --batch --passphrase '' --quick-add-key <指纹> rsa4096 encr never
-   gpg --keyserver hkps://keyserver.ubuntu.com --send-keys <指纹>   # 公钥先传到 Ubuntu 密钥服务器;Launchpad 只收指纹,再从这里取公钥
-   gpg --armor --export-secret-keys <指纹>      # 存为仓库机密 PPA_GPG_PRIVATE_KEY
+   # Launchpad confirms keys by sending an encrypted email, so an encryption subkey is required (a signing-only key cannot be registered)
+   gpg --batch --passphrase '' --quick-generate-key 'Pinshuo PPA <email registered on Launchpad>' rsa4096 cert never
+   gpg --batch --passphrase '' --quick-add-key <fingerprint> rsa4096 sign never
+   gpg --batch --passphrase '' --quick-add-key <fingerprint> rsa4096 encr never
+   gpg --keyserver hkps://keyserver.ubuntu.com --send-keys <fingerprint>   # upload the public key to the Ubuntu keyserver first; Launchpad only takes the fingerprint and fetches the public key from there
+   gpg --armor --export-secret-keys <fingerprint>      # store as the repository secret PPA_GPG_PRIVATE_KEY
    ```
 
-   有口令时另存为机密 `PPA_GPG_PASSPHRASE`。
-3. 签署 Launchpad 的行为准则(Code of Conduct),否则上传会被拒。
-4. 仓库变量(Settings → Variables):`PPA_TARGET`(例如 `ppa:你的账号/pinshuo-mini`)、`PPA_SERIES`(系列代号,空格分隔,例如 `resolute`)。三项(两个变量加机密)缺一项,`ppa` 任务就跳过。
-5. PPA 的 Change details 页只能选构建架构(默认 amd64,够用;arm64 没有验证过);系列不用选,由源码包 changelog 里的发行版名决定。
+   If the key has a passphrase, store it separately as the secret `PPA_GPG_PASSPHRASE`.
+3. Sign Launchpad's Code of Conduct, otherwise uploads are rejected.
+4. Repository variables (Settings → Variables): `PPA_TARGET` (for example `ppa:<your account>/pinshuo-mini`) and `PPA_SERIES` (series codenames, space-separated, for example `resolute`). If any of the three items (two variables and a secret) is missing, the `ppa` job is skipped.
+5. The PPA's Change details page only lets you choose build architectures (the default amd64 is enough; arm64 has not been verified). You do not choose the series; the distribution name in the source package's changelog decides it.
 
-只能选带 Rust 1.92 以上的系列:`debian/control` 在 PPA 源码包里加了 `cargo (>= 1.92)`,更早的系列(24.04、25.04、25.10)的 `cargo` 没有这么新,构建会因依赖不满足而失败,也不要选。fcitx5 要 5.1.9 以上,26.04 有 5.1.19。
+Only choose series with Rust 1.92 or newer: the PPA source package adds `cargo (>= 1.92)` to `debian/control`. Older series (24.04, 25.04, 25.10) do not have a cargo this new, so the build fails on unmet dependencies; do not choose them either. fcitx5 needs 5.1.9 or newer; 26.04 has 5.1.19.
 
-源码包的版本号是 `X.Y.Z-1~<系列>N`(N 是修订号,默认 1),orig 压缩包 `pinshuo-mini_X.Y.Z.orig.tar.xz` 里带 `vendor/`(`cargo vendor --locked` 的结果,Launchpad 的构建没有网络)。同一个上游版本的 orig 必须逐字节相同,所以 `ppa` 任务第一次生成后把它挂在发布上,重传时下载同一份;要重传同一系列、同一版本,手动运行 `release.yml`,填 `tag` 并把 `ppa_revision` 加一。
+The source package version is `X.Y.Z-1~<series>N` (N is the revision number, default 1). The orig archive `pinshuo-mini_X.Y.Z.orig.tar.xz` contains `vendor/` (the result of `cargo vendor --locked`, because Launchpad's builds have no network). The orig for the same upstream version must be byte-identical, so after the first `ppa` job generates it, it is attached to the release, and re-uploads download the same file. To re-upload the same series and version, run `release.yml` manually, set `tag`, and increase `ppa_revision` by one.
 
-## 在本机验证(只需要 podman,构建要联网)
+## Verify locally (needs only podman; the builds need the network)
 
 ```bash
-packaging/rpm/build-rpm.sh --version 0.1.0     # Fedora 45 容器,一个 spec 出两个包;rpm 构建步骤无网络,检查文件清单、两个包一起装、卸
-packaging/arch/test-in-container.sh release    # Arch 容器:makepkg、namcap、装、卸(git:PKGBUILD-git;ibus、ibus-git:IBus 的两份)
-packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 容器:dpkg-buildpackage 出两个 deb、检查、一起装、卸
-packaging/apt/test-in-container.sh             # 用上一步的 deb 建仓库,并在干净容器里按说明 apt install;未知密钥的仓库必须被拒绝
-packaging/deb/build-ppa-source.sh --version 0.1.0 --series resolute   # Ubuntu 26.04 容器:生成 PPA 的源码包(orig 带 vendor/),不签名
-packaging/deb/test-ppa.sh                      # 照 Launchpad 的样子:解开上一步的源码包,装构建依赖,无网络构建,装、冒烟、卸
-# 下面两条用发布工具(仓库 Pinshuo-org/pinshuo-release-kit,本机克隆到本仓库旁边,下面记作 $KIT)
-$KIT/bin/release upload-ppa --ppa ppa:账号/名字 --key <指纹> --dir packaging/dist/ppa --source pinshuo-mini --dry-run   # 签名并让 dput 模拟上传(去掉 --dry-run 才真的传)
+packaging/rpm/build-rpm.sh --version 0.1.0     # Fedora 45 container, two packages from one spec; the rpm build step has no network; checks the file list, installs both packages together, removes them
+packaging/arch/test-in-container.sh release    # Arch container: makepkg, namcap, install, remove (git: PKGBUILD-git; ibus, ibus-git: the two IBus versions)
+packaging/deb/build-deb.sh --version 0.1.0     # Debian 13 container: dpkg-buildpackage produces two debs, checks them, installs them together, removes them
+packaging/apt/test-in-container.sh             # builds a repository from the debs of the previous step, then apt install in a clean container, following the instructions; a repository with an unknown key must be rejected
+packaging/deb/build-ppa-source.sh --version 0.1.0 --series resolute   # Ubuntu 26.04 container: generates the PPA source package (orig includes vendor/), unsigned
+packaging/deb/test-ppa.sh                      # the way Launchpad does it: unpacks the previous step's source package, installs build dependencies, builds without network, installs, smoke-tests, removes
+# The next two commands use the release tool (repository Pinshuo-org/pinshuo-release-kit, cloned next to this repository; referred to below as $KIT)
+$KIT/bin/release upload-ppa --ppa ppa:<account>/<name> --key <fingerprint> --dir packaging/dist/ppa --source pinshuo-mini --dry-run   # signs and has dput simulate the upload (remove --dry-run to really upload)
 $KIT/bin/release publish-aur --version 0.1.0 --tarball packaging/dist/pinshuo-mini-0.1.0.tar.gz --work packaging/dist/aur \
-    --package pinshuo-mini-ibus=packaging/arch/PKGBUILD-ibus --dry-run   # 只生成 PKGBUILD 和 .SRCINFO,不推
+    --package pinshuo-mini-ibus=packaging/arch/PKGBUILD-ibus --dry-run   # only generates PKGBUILD and .SRCINFO, does not push
 ```
 
-产物都在 `packaging/dist/`(已被 `.gitignore` 忽略)。
+All outputs are in `packaging/dist/` (ignored by `.gitignore`).
 
-## 已知限制
+## Known limitations
 
-- **只有输入法前端。** Gateway 和万象后端没有系统包,所以只装前端包不能打字:还要按 `deploy/` 起容器。要让用户一条命令装好,需要把 Gateway(纯 Rust)和后端(要 librime、万象数据)也打成包并配 systemd 用户服务,这是单独的一项工作。
-- **进不了发行版官方仓库。** 构建靠 `cargo vendor` 或联网下载依赖,协议 crate 的 `build.rs` 用 `protoc-bin-vendored` 自带的 `protoc` 二进制;Fedora、Debian 的官方仓库要求用发行版自己的 Rust crate 和系统 `protoc`。COPR、AUR 和自建 APT 不受这些限制。
-- 万象词库的再分发许可没有核对过;包里不含词库(词库在后端容器里)。
-- **PPA 只验证到装包为止。** `ppa:newbe36524/pinshuo-mini` 上的 0.4.0(resolute、amd64)由 `release.yml` 上传,Launchpad 构建成功,并在干净的 Ubuntu 26.04 容器里按 README 的命令装、检查文件和库、跑 IBus 冒烟、卸载都通过。26.10(`stonking`)用同样的方法在 Ubuntu 26.10 容器里离线构建、装包、冒烟都通过,`PPA_SERIES` 已含 `stonking`,从下一次发布起会上传。没有在带桌面的 Ubuntu 上打过字;arm64 没有测。只支持带 Rust 1.92 以上的系列,即 26.04 及以后。
-- **fcitx5 要 5.1.9 以上**(源码用到的接口,CMake 会检查):Ubuntu 24.04 LTS 只有 5.1.7,编不过也装不上,所以 deb 不支持它。deb 在 Debian 13 上构建和测试;Ubuntu 25.04+ 的 APT 仓库用法没有实测,arm64 没有构建。
-- **IBus 包只在容器里验证过。** 文件清单、安装和卸载、库都能解析、组件文件指向装好的引擎、引擎在真 `ibus-daemon` 下启动并保持运行(Fedora 45 的 ibus 1.5.35-beta2、Arch 的 1.5.35-rc1、Debian 13 的 1.5.32,见 `ibus/smoke.sh`)。没有在真实桌面会话里切换输入法或打过字;按键场景的端到端测试(`frontends/ibus/tests/run-in-container.sh`)用的是构建目录里的引擎,不是装好的包。
-- RPM 只在 Fedora 45 上构建和测试;COPR 上的 Fedora rawhide、其他版本和 EPEL 没有实测。
-- 包没有嵌入签名:rpm 和 deb 文件本身未签名(APT 仓库的元数据有签名,COPR 由它自己的密钥签名,AUR 靠校验和)。
-- 没有在真实桌面会话里打过字,和 `frontends/fcitx5/README.md` 里写的一样。
+- **Frontend packages only.** The Gateway and the Wanxiang backend have no system packages, so installing only the frontend package does not allow typing: you also need to start the containers from `deploy/`. For users to install everything with one command, the Gateway (pure Rust) and the backend (which needs librime and the Wanxiang data) would also have to be packaged, with a systemd user service. That is a separate piece of work.
+- **Cannot enter the distributions' official repositories.** The build relies on `cargo vendor` or downloads dependencies over the network, and the protocol crate's `build.rs` uses the `protoc` binary bundled by `protoc-bin-vendored`. Fedora's and Debian's official repositories require the distribution's own Rust crates and the system `protoc`. COPR, AUR and the self-hosted APT repository are not subject to these limits.
+- The redistribution license of the Wanxiang dictionary has not been checked; the packages do not contain the dictionary (it is in the backend container).
+- **The PPA is verified only up to installation.** Version 0.4.0 on `ppa:newbe36524/pinshuo-mini` (resolute, amd64) was uploaded by `release.yml`; Launchpad built it successfully; and in a clean Ubuntu 26.04 container, installing with the commands from the README, checking files and libraries, the IBus smoke test and removal all passed. 26.10 (`stonking`) was built offline, installed and smoke-tested in an Ubuntu 26.10 container using the same method; `PPA_SERIES` already includes `stonking`, and uploads will happen from the next release. Typing has not been tested on an Ubuntu desktop with a GUI; arm64 has not been tested. Only series with Rust 1.92 or newer are supported, that is, 26.04 and later.
+- **fcitx5 needs 5.1.9 or newer** (the interfaces the source uses; CMake checks this). Ubuntu 24.04 LTS only has 5.1.7, which neither builds nor installs, so the deb does not support it. The deb is built and tested on Debian 13. Usage of the APT repository on Ubuntu 25.04+ has not been tested in practice; arm64 is not built.
+- **The IBus package has only been verified in containers.** The file list, install and removal, and library resolution all work; the component file points to the installed engine; and the engine starts under a real `ibus-daemon` and keeps running (Fedora 45's ibus 1.5.35-beta2, Arch's 1.5.35-rc1, Debian 13's 1.5.32; see `ibus/smoke.sh`). Switching input methods or typing has not been tested in a real desktop session. The key-scenario end-to-end test (`frontends/ibus/tests/run-in-container.sh`) uses the engine in the build directory, not the installed package.
+- RPMs are built and tested only on Fedora 45. Fedora rawhide, other versions and EPEL on COPR have not been tested.
+- The packages carry no embedded signatures: the rpm and deb files themselves are unsigned (the APT repository metadata is signed, COPR signs with its own key, and AUR relies on checksums).
+- Typing has not been tested in a real desktop session, as stated in `frontends/fcitx5/README.md`.

@@ -1,10 +1,11 @@
-//! 协议契约:生成代码里的描述符必须保持 `tests/frozen/*.txt` 里冻结的内容(只能增加,不能删改),
-//! 并满足 protobuf 的演进规则。
+//! Protocol contract: the descriptors in the generated code must keep the content frozen in `tests/frozen/*.txt`
+//! (additions only, no edits or deletions), and must satisfy protobuf's evolution rules.
 //!
-//! 冻结清单列出每个 rpc、消息字段(号、类型、是否重复、属于哪个 oneof)、枚举值,以及 `reserved` 的号和名字。
-//! 删掉的字段和枚举值必须用 `reserved` 留下,这样以后不会有人复用它们的号。
-//! 改了 `.proto` 之后,用 `PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract`
-//! 重新生成清单,再检查 `git diff` 里没有被删除的行。
+//! The frozen manifest lists each rpc, message field (number, type, whether repeated, which oneof it belongs to),
+//! enum value, and the numbers and names of `reserved` entries.
+//! Removed fields and enum values must be kept as `reserved`, so nobody reuses their numbers later.
+//! After changing a `.proto`, regenerate the manifest with `PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract`,
+//! then check that `git diff` shows no deleted lines.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -13,14 +14,14 @@ use prost::Message;
 use prost_types::field_descriptor_proto::Label;
 use prost_types::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto, FileDescriptorSet};
 
-const HEADER: &str = "# 冻结的协议清单,由测试 tests/protocol_contract.rs 比对。只能增加,不能删改;改了 .proto 之后用 PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract 重新生成,并检查 git diff 里没有删除的行。";
+const HEADER: &str = "# Frozen protocol manifest, compared by the test tests/protocol_contract.rs. Additions only; no edits or deletions. After changing a .proto, regenerate it with PINSHUO_UPDATE_FROZEN=1 cargo test -p pinshuo-proto --test protocol_contract, and check that git diff shows no deleted lines.";
 
 fn file(package: &str) -> FileDescriptorProto {
-    let set = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET).expect("描述符能解码");
+    let set = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET).expect("descriptor can be decoded");
     set.file
         .into_iter()
         .find(|f| f.package() == package)
-        .unwrap_or_else(|| panic!("没有包 {package}"))
+        .unwrap_or_else(|| panic!("no package {package}"))
 }
 
 fn short(full: &str) -> &str {
@@ -35,7 +36,7 @@ fn type_name(field: &prost_types::FieldDescriptorProto) -> String {
     format!("{t:?}").to_lowercase()
 }
 
-/// 把一个包的描述符写成清单(每行一条事实)。格式和 `tests/frozen/*.txt` 相同。
+/// Writes one package's descriptor as a manifest (one fact per line). The format is the same as `tests/frozen/*.txt`.
 fn dump(f: &FileDescriptorProto) -> Vec<String> {
     let mut out = vec![HEADER.to_string(), format!("package {}", f.package())];
     for service in &f.service {
@@ -90,7 +91,7 @@ fn check_frozen(package: &str, path: &str, frozen: &str) {
     let current = dump(&file(package));
     if std::env::var_os("PINSHUO_UPDATE_FROZEN").is_some() {
         let full = format!("{}/tests/frozen/{path}", env!("CARGO_MANIFEST_DIR"));
-        std::fs::write(&full, current.join("\n") + "\n").expect("写冻结清单");
+        std::fs::write(&full, current.join("\n") + "\n").expect("write frozen manifest");
         return;
     }
     let have: HashSet<&str> = current.iter().map(String::as_str).collect();
@@ -101,7 +102,7 @@ fn check_frozen(package: &str, path: &str, frozen: &str) {
         .collect();
     assert!(
         missing.is_empty(),
-        "{package} 里这些冻结的内容被改动或删除了(不兼容的改动要新建 v2 包):\n{}",
+        "frozen content in {package} was changed or deleted (make incompatible changes in a new v2 package):\n{}",
         missing.join("\n")
     );
 }
@@ -132,10 +133,10 @@ fn no_field_number_is_duplicated_or_reserved_and_used() {
             let mut seen = BTreeSet::new();
             let reserved: BTreeSet<i32> = m.reserved_range.iter().flat_map(|r| r.start()..r.end()).collect();
             for x in &m.field {
-                assert!(seen.insert(x.number()), "{package} {}.{} 的字段号 {} 重复", m.name(), x.name(), x.number());
+                assert!(seen.insert(x.number()), "{package} {}.{} has duplicate field number {}", m.name(), x.name(), x.number());
                 assert!(
                     !reserved.contains(&x.number()),
-                    "{package} {}.{} 用了已保留的字段号 {}",
+                    "{package} {}.{} uses reserved field number {}",
                     m.name(),
                     x.name(),
                     x.number()
@@ -150,11 +151,11 @@ fn every_enum_zero_value_is_unspecified_and_reserved_values_are_not_reused() {
     for package in ["pinshuo.engine.v1", "pinshuo.client.v1"] {
         let f = file(package);
         for e in all_enums(&f) {
-            let zero = e.value.iter().find(|v| v.number() == 0).unwrap_or_else(|| panic!("{} 没有 0 值", e.name()));
-            assert!(zero.name().ends_with("_UNSPECIFIED"), "{} 的 0 值必须是 *_UNSPECIFIED", e.name());
+            let zero = e.value.iter().find(|v| v.number() == 0).unwrap_or_else(|| panic!("{} has no 0 value", e.name()));
+            assert!(zero.name().ends_with("_UNSPECIFIED"), "the 0 value of {} must be *_UNSPECIFIED", e.name());
             let reserved: BTreeSet<i32> = e.reserved_range.iter().flat_map(|r| r.start()..=r.end()).collect();
             for v in &e.value {
-                assert!(!reserved.contains(&v.number()), "{} 用了已保留的枚举值 {}", e.name(), v.name());
+                assert!(!reserved.contains(&v.number()), "{} uses reserved enum value {}", e.name(), v.name());
             }
         }
     }
@@ -169,7 +170,7 @@ fn packages_and_versions_are_v1() {
     }
 }
 
-/// mini 只做拼音:协议里不应再有语音的 rpc 和字段(它们只以 reserved 的形式留在完整版的号上)。
+/// Mini only does pinyin: the protocol should contain no speech RPCs or fields (they remain only as reserved numbers from the full edition).
 #[test]
 fn speech_is_not_part_of_the_mini_protocol() {
     let mut all = Vec::new();
@@ -179,13 +180,13 @@ fn speech_is_not_part_of_the_mini_protocol() {
         .iter()
         .filter(|l| (l.starts_with("rpc ") || l.starts_with("field ") || l.starts_with("message ")) && l.to_lowercase().contains("speech"))
         .collect();
-    assert!(speech.is_empty(), "协议里不该有语音:{speech:?}");
+    assert!(speech.is_empty(), "the protocol should not contain speech: {speech:?}");
 }
 
 #[test]
 fn the_frozen_files_agree_with_the_current_dump_when_nothing_was_added() {
-    // 清单里的每一行都在当前描述符里(上面两个测试已保证);反过来,新增内容必须同时更新清单,
-    // 这样清单才永远是协议的完整记录,而不是过期的一部分。
+    // Every line in the manifest is in the current descriptor (guaranteed by the two tests above). Conversely, new content
+    // must update the manifest at the same time, so the manifest always remains a complete record of the protocol, not a stale part of it.
     for (package, frozen) in [
         ("pinshuo.engine.v1", include_str!("frozen/engine.txt")),
         ("pinshuo.client.v1", include_str!("frozen/client.txt")),
@@ -198,7 +199,7 @@ fn the_frozen_files_agree_with_the_current_dump_when_nothing_was_added() {
             .collect();
         assert!(
             added.is_empty(),
-            "{package} 里有清单没有记录的新内容,用 PINSHUO_UPDATE_FROZEN=1 重新生成清单:\n{added:?}"
+            "{package} has new content that the manifest does not record; regenerate the manifest with PINSHUO_UPDATE_FROZEN=1:\n{added:?}"
         );
     }
 }

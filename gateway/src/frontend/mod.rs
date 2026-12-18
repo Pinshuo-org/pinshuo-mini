@@ -1,15 +1,15 @@
-//! 前端 gRPC 服务(`pinshuo.client.v1.ClientService`):IBus、fcitx5、Windows TSF 前端与 Gateway 之间的入口。
+//! Frontend gRPC service (`pinshuo.client.v1.ClientService`): the entry point between the IBus, fcitx5 and Windows TSF frontends and the Gateway.
 //!
-//! 实现:会话的打开、关闭与隔离,拼音按键、翻页、选词、重置,以及能力查询(GetCapabilities)。
+//! Implements: opening, closing and isolating sessions; pinyin keys, paging, selection and reset; and capability queries (GetCapabilities).
 //!
-//! 入口:
-//! - [`FrontendListener::bind`]:按配置绑定(回环 TCP 或 Unix socket)。占用、路径已存在、父目录缺失都直接返回
-//!   [`FrontendError`],不换地址,也不删除已有文件。
-//! - [`FrontendListener::serve`]:把监听交给 [`crate::Gateway`],返回 [`FrontendServer`]。
-//! - [`FrontendServer::shutdown`]:释放全部会话(拼音组合在后端 reset),停止服务,删除 socket 文件。
+//! Entry points:
+//! - [`FrontendListener::bind`]: binds according to the configuration (loopback TCP or Unix socket). Address in use, an existing path, or a missing parent directory all return immediately with
+//!   [`FrontendError`]; the address is not changed and existing files are not deleted.
+//! - [`FrontendListener::serve`]: hands the listener to [`crate::Gateway`] and returns a [`FrontendServer`].
+//! - [`FrontendServer::shutdown`]: releases all sessions (pinyin compositions are reset on the backend), stops the service, and deletes the socket file.
 //!
-//! 设计要点和与 `protocol/client/client.proto` 的对应,见各子模块的文件头注释。
-//! 日志与错误信息只含状态、错误码和会话标识,不含拼音内容。
+//! For design notes and the mapping to `protocol/client/client.proto`, see the file headers of each submodule.
+//! Logs and error messages contain only status, error codes and session identifiers, never pinyin content.
 
 mod error;
 mod pinyin;

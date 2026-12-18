@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/ibus", "frontends/fcitx5/core", "frontends/fcitx5/fake-gateway"]
-# 青简后端(backends/qingjian,GPL-3.0-or-later)和 libime 后端(backends/libime)是独立工作区:
-# 青简要链接 GPL 的青简 Core(源码检出在 backends/qingjian-src,已忽略),libime 的 C++ 薄壳要 libime-devel 和 fcitx5-devel,
-# 宿主机不一定有。它们依赖本工作区的成员 pinshuo-backend-wanxiang,Cargo 会把本工作区当作路径下所有包的根,
-# 所以要显式排除,青简 Core 才能继承它自己工作区的 [workspace.package]。
+# The Qingjian backend (backends/qingjian, GPL-3.0-or-later) and the libime backend (backends/libime) are separate workspaces:
+# Qingjian links the GPL Qingjian Core (source checked out in backends/qingjian-src, ignored), and libime's thin C++ shim needs libime-devel and fcitx5-devel,
+# which the host may not have. They depend on this workspace's member pinshuo-backend-wanxiang, and Cargo treats this workspace as the root of every package below its path,
+# so they are excluded explicitly; that way Qingjian Core can inherit [workspace.package] from its own workspace.
 exclude = ["backends/qingjian", "backends/qingjian-src", "backends/libime"]
 
 default-members = ["crates/pinshuo-proto", "backends/wanxiang", "gateway", "tools/pinshuo-cli", "frontends/core", "frontends/fcitx5/core", "frontends/fcitx5/fake-gateway"]
@@ -16,7 +16,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# 版本集中在这里;Cargo.lock 随仓库提交。
+# Versions are centralized here; Cargo.lock is committed with the repository.
 prost = "0.14"
 prost-types = "0.14"
 tonic = "0.14"
@@ -33,8 +33,8 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "0.8"
 
-# 容器镜像用的构建配置(gateway/Containerfile、backends/wanxiang/Containerfile 用 --profile container)。
-# 只用于镜像:去掉符号、链接时优化,二进制明显变小。不改 release,免得影响 RPM、deb 和 Windows 安装器的构建。
+# Build profile for container images (gateway/Containerfile and backends/wanxiang/Containerfile use --profile container).
+# Images only: stripped symbols and link-time optimization make the binaries much smaller. release is left unchanged so RPM, deb and Windows installer builds are unaffected.
 [profile.container]
 inherits = "release"
 strip = true

@@ -1,4 +1,4 @@
-//! Gateway 句柄:启动后台任务、查询和订阅状态、取得某能力的后端句柄。
+//! Gateway handle: starts background tasks, queries and subscribes to status, and obtains a backend handle for a capability.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +16,7 @@ use crate::error::{CallError, GatewayError};
 use crate::route::{self, Declaration, Observed, Slot};
 use crate::status::{Capability, CapabilityStatus, ServiceState, Snapshot, StatusReason};
 
-/// 运行中的 Gateway。丢弃它会停止全部后台任务。
+/// A running Gateway. Dropping it stops all background tasks.
 pub struct Gateway {
     inner: Arc<Inner>,
     rx: watch::Receiver<Snapshot>,
@@ -24,17 +24,17 @@ pub struct Gateway {
     config: GatewayConfig,
 }
 
-/// 某能力当前路由到的后端连接:登记序号、监督代数与后端代数。
+/// The backend connection a capability is currently routed to: registration index, supervision generation and backend generation.
 ///
-/// - `generation`:监督任务为该后端建立连接的次数。健康检查或调用发现断开后重连时加一。
-/// - `epoch`:该后端的代数。每建立一条新的传输连接(TCP 或 Unix socket)加一,由连接器递增(见 `backend::connect`);
-///   健康检查报告该后端不可用时也加一(见 `Inner::mark_unavailable`)。
-///   tonic 在两次调用之间透明重连时,监督任务不知情(没有观察到断开),但传输连接一定重建、代数一定加一。
-///   所以它能发现"后端在健康检查间隔内重启"这件事本身,不依赖健康检查看到不可用,也不依赖契约里的实例标识。
-///   后端即使没有重连、只是报告过不可用,代数也会变,组合不会在恢复后的后端上继续。
+/// - `generation`: the number of times the supervision task has established a connection for this backend. Incremented on each reconnect after a health check or call detects a disconnect.
+/// - `epoch`: the generation of this backend. Incremented for each new transport connection (TCP or Unix socket), by the connector (see `backend::connect`);
+///   also incremented when a health check reports this backend unavailable (see `Inner::mark_unavailable`).
+///   When tonic reconnects transparently between two calls, the supervision task does not know (it observes no disconnect), but the transport connection is necessarily rebuilt and the epoch necessarily increments.
+///   So it can detect that "the backend restarted within a health-check interval" by itself, without relying on the health check seeing it as unavailable or on an instance identifier in the contract.
+///   Even if the backend did not reconnect and only reported being unavailable, the epoch changes, so a composition does not continue on a recovered backend.
 ///
-/// 连接断开、重连、后端不可用或能力不可用时,它与之前取得的 `Link` 不再相同。
-/// 前端会话(`frontend::pinyin`)用它判断自己的拼音组合是否还属于当前连接。
+/// When the connection drops, reconnects, the backend becomes unavailable, or the capability becomes unavailable, it is no longer equal to a `Link` obtained earlier.
+/// The frontend session (`frontend::pinyin`) uses it to decide whether its pinyin composition still belongs to the current connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Link {
     index: usize,
@@ -42,18 +42,18 @@ pub(crate) struct Link {
     epoch: u64,
 }
 
-/// 登记表和状态发布。后台任务通过它更新后端状态,外部通过它读取。
+/// Registry and status publishing. Background tasks update backend state through it; external code reads through it.
 pub(crate) struct Inner {
     slots: Mutex<Vec<Slot>>,
     tx: watch::Sender<Snapshot>,
     configs: Vec<BackendConfig>,
-    /// 每个后端的代数,下标与登记序号相同。见 [`Link::epoch`]。
+    /// The epoch of each backend; the index is the same as the registration index. See [`Link::epoch`].
     epoch: Vec<Arc<AtomicU64>>,
 }
 
 impl Inner {
     pub(crate) fn lock(&self) -> MutexGuard<'_, Vec<Slot>> {
-        // 持锁的代码都不会 panic;即使中毒,登记表内容仍然有效,直接取出。
+        // Code holding the lock never panics; even if it is poisoned, the registry contents are still valid, so take them directly.
         self.slots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -70,7 +70,7 @@ impl Inner {
         self.configs[index].clone()
     }
 
-    /// 某后端的代数计数。交给连接器,每建立一条新连接加一。
+    /// Epoch counter for a backend. Handed to the connector, which increments it for each new connection.
     pub(crate) fn epoch_counter(&self, index: usize) -> Arc<AtomicU64> {
         self.epoch[index].clone()
     }
@@ -79,13 +79,13 @@ impl Inner {
         self.epoch[index].load(Ordering::SeqCst)
     }
 
-    /// 健康检查报告后端不可用时加一。后端在同一条连接上恢复时,组合也已经不属于它。
-    /// 断开、协议不兼容或调用失败都会让监督任务重新建立连接,由连接器加一,这里不重复计。
+    /// Incremented when a health check reports the backend unavailable. If the backend recovers on the same connection, the composition no longer belongs to it either.
+    /// A disconnect, protocol incompatibility or call failure makes the supervision task re-establish the connection, and the connector increments the epoch; it is not counted again here.
     fn mark_unavailable(&self, index: usize) {
         self.epoch[index].fetch_add(1, Ordering::SeqCst);
     }
 
-    /// 记录一次新连接,代数加一。返回本次连接专用的唤醒信号,交给健康检查循环。
+    /// Records a new connection and increments the epoch. Returns the wake-up signal dedicated to this connection, which is handed to the health-check loop.
     pub(crate) fn set_connected(
         &self,
         index: usize,
@@ -106,7 +106,7 @@ impl Inner {
 
     pub(crate) fn set_health(&self, index: usize, health: Observed) {
         self.update(index, |slot| {
-            // 只在仍然连着时接受健康结果;断开后的旧结果不覆盖断开原因。
+            // Accept a health result only while still connected; an old result after a disconnect does not overwrite the disconnect reason.
             if slot.client.is_some() {
                 if health.state == ServiceState::Unavailable {
                     self.mark_unavailable(index);
@@ -133,10 +133,10 @@ impl Inner {
         });
     }
 
-    /// 调用方在请求中发现后端断开或超时:标为不可用,并唤醒该连接的健康检查循环去重连。
+    /// A caller found the backend disconnected or timed out during a request: marks it unavailable and wakes the health-check loop of that connection to reconnect.
     ///
-    /// 只对句柄创建时的那一代连接生效。代数不符说明后端已经重连,这次失败属于旧连接,忽略;
-    /// 连接已经断开时状态已经是不可用,也忽略,不覆盖原因、不唤醒任何任务。
+    /// Applies only to the connection generation in effect when the handle was created. A mismatched generation means the backend has already reconnected, so this failure belongs to the old connection and is ignored;
+    /// if the connection is already down, the state is already unavailable, so it is also ignored: the reason is not overwritten and no task is woken.
     pub(crate) fn report_failure(&self, index: usize, generation: u64, failure: Failure) {
         let mut slots = self.lock();
         let slot = &mut slots[index];
@@ -152,10 +152,10 @@ impl Inner {
 }
 
 impl Gateway {
-    /// 登记后端、启动后台任务,并等每个后端完成第一次尝试(成功或失败)。
+    /// Registers backends, starts the background tasks, and waits for each backend to complete its first attempt (success or failure).
     ///
-    /// 某个后端暂时不可用时仍然启动成功,该后端的能力显示为不可用,后端上线后自动恢复。
-    /// 两个后端声明了同一能力时返回 [`GatewayError::Conflict`]。
+    /// If a backend is temporarily unavailable, startup still succeeds; that backend's capabilities show as unavailable and recover automatically once it comes online.
+    /// Returns [`GatewayError::Conflict`] if two backends declare the same capability.
     pub async fn start(config: GatewayConfig) -> Result<Gateway, GatewayError> {
         let slots: Vec<Slot> = config.backend.iter().map(Slot::new).collect();
         let (tx, rx) = watch::channel(route::compute(&slots));
@@ -185,7 +185,7 @@ impl Gateway {
             )));
             first_attempts.push(ready_rx);
         }
-        // 每次尝试都有超时,所以这里不会无限等待。任务异常结束时接收端会收到错误,忽略。
+        // Every attempt has a timeout, so this never waits forever. If the task ends abnormally the receiver gets an error, which is ignored.
         for attempt in first_attempts {
             let _ = attempt.await;
         }
@@ -212,19 +212,19 @@ impl Gateway {
         Ok(())
     }
 
-    /// 启动时用的配置。
+    /// The configuration used at startup.
     pub fn config(&self) -> &GatewayConfig {
         &self.config
     }
 
-    /// 当前全部状态的快照。
+    /// A snapshot of all current status.
     pub fn snapshot(&self) -> Snapshot {
         self.rx.borrow().clone()
     }
 
-    /// 某种能力的当前状态。
+    /// The current status of one capability.
     pub fn capability(&self, capability: Capability) -> CapabilityStatus {
-        // 快照总是包含全部能力,所以这里不会失败。
+        // The snapshot always contains all capabilities, so this does not fail.
         self.snapshot()
             .capability(capability)
             .cloned()
@@ -232,19 +232,19 @@ impl Gateway {
                 capability,
                 state: crate::status::ServiceState::Unavailable,
                 reason: StatusReason::NotConfigured,
-                detail: "状态快照缺少该能力".to_string(),
+                detail: "status snapshot is missing this capability".to_string(),
                 route: None,
             })
     }
 
-    /// 订阅状态变化。接收端的 `borrow` 总是得到最新快照;`changed` 在有新快照时返回。
+    /// Subscribes to status changes. The receiver's `borrow` always gives the latest snapshot; `changed` returns when a new snapshot is available.
     pub fn subscribe(&self) -> watch::Receiver<Snapshot> {
         self.rx.clone()
     }
 
-    /// 某能力当前所在的后端连接。能力不可用、没有路由或没有连接时返回 `None`。
+    /// The backend connection a capability currently lives on. Returns `None` when the capability is unavailable, has no route, or has no connection.
     ///
-    /// 只读登记表,不发起任何调用。
+    /// Reads the registry only; makes no calls.
     pub(crate) fn link_for(&self, capability: Capability) -> Option<Link> {
         let slots = self.inner.lock();
         let status = route::capability_status(capability, &slots);
@@ -262,7 +262,7 @@ impl Gateway {
         })
     }
 
-    /// 取得某能力对应后端的客户端句柄。能力不可用(含降级以外的任何不可用)时返回错误。
+    /// Obtains the client handle of the backend for a capability. Returns an error when the capability is unavailable (any state other than degraded).
     pub fn backend_for(&self, capability: Capability) -> Result<BackendHandle, GatewayError> {
         let slots = self.inner.lock();
         let status = route::capability_status(capability, &slots);
@@ -300,12 +300,12 @@ impl Drop for Gateway {
     }
 }
 
-/// 某个后端的客户端句柄。调用经 [`BackendHandle::call`] 带超时执行。
+/// The client handle of one backend. Calls run with a timeout through [`BackendHandle::call`].
 pub struct BackendHandle {
     index: usize,
-    /// 创建句柄时的连接代数。之后后端重连,这个句柄的失败不再影响新连接。
+    /// The connection generation when the handle was created. If the backend reconnects later, failures on this handle no longer affect the new connection.
     generation: u64,
-    /// 创建句柄时的后端代数(见 [`Link::epoch`])。
+    /// The backend epoch when the handle was created (see [`Link::epoch`]).
     epoch: u64,
     id: String,
     client: EngineServiceClient<Channel>,
@@ -314,17 +314,17 @@ pub struct BackendHandle {
 }
 
 impl BackendHandle {
-    /// 后端标识。
+    /// Backend identifier.
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// 请求超时。
+    /// Request timeout.
     pub fn request_timeout(&self) -> Duration {
         self.timeout
     }
 
-    /// 句柄所对应的连接。与 [`Gateway::link_for`] 的结果比较,判断句柄取得之后连接是否已经变化。
+    /// The connection the handle corresponds to. Compared with the result of [`Gateway::link_for`] to tell whether the connection has changed since the handle was obtained.
     pub(crate) fn link(&self) -> Link {
         Link {
             index: self.index,
@@ -333,18 +333,18 @@ impl BackendHandle {
         }
     }
 
-    /// 生成的 gRPC 客户端。拿到的是副本,可以随意使用。
+    /// The generated gRPC client. The value is a copy and may be used freely.
     pub fn client(&self) -> EngineServiceClient<Channel> {
         self.client.clone()
     }
 
-    /// 带超时执行一次后端调用。
+    /// Runs one backend call with a timeout.
     ///
-    /// - 超时:返回 [`CallError::Timeout`],该后端的能力标为不可用(原因超时),后台任务重连。
-    /// - 传输层失败(不可用、连接中断等):返回 [`CallError::Status`],该能力标为不可用,后台任务重连。
-    /// - 其他 gRPC 错误只返回给调用方,不改变能力状态。
+    /// - Timeout: returns [`CallError::Timeout`]; the backend's capability is marked unavailable (reason: timeout), and the background task reconnects.
+    /// - Transport-level failure (unavailable, connection interrupted, etc.): returns [`CallError::Status`]; the capability is marked unavailable and the background task reconnects.
+    /// - Other gRPC errors are only returned to the caller and do not change the capability state.
     ///
-    /// 业务错误(例如引擎返回的 ENGINE_UNAVAILABLE)在响应里,由调用方解释,这里不处理。
+    /// Business errors (for example ENGINE_UNAVAILABLE returned by the engine) are in the response and are interpreted by the caller; they are not handled here.
     pub async fn call<T, F>(&self, request: F) -> Result<T, CallError>
     where
         F: Future<Output = Result<T, tonic::Status>>,

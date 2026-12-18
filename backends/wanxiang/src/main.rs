@@ -1,12 +1,12 @@
-//! 万象后端的命令行入口。
+//! Command-line entry point of the Wanxiang backend.
 //!
-//! 先起 gRPC 服务,健康状态是"启动中";再在后台线程里检查依赖、启动 librime(首次要部署万象方案,
-//! 十几秒)、挂上引擎。启动失败或缺依赖时服务仍在,健康状态报告原因,Gateway 那一路显示失败,其余照常。
+//! Starts the gRPC service first, with health status "starting"; then, on a background thread, checks dependencies, starts librime (the first run has to deploy the Wanxiang scheme,
+//! which takes over ten seconds), and attaches the engine. If startup fails or a dependency is missing, the service stays up and the health status reports the reason; the Gateway shows that path as failed, and the rest carries on.
 //!
-//! 退出码:0 正常结束(收到 Ctrl-C);2 参数或取值无效,未启动;1 启动或运行失败。
-//! 取值无效时直接报错,不静默改用默认值。
+//! Exit codes: 0 normal end (Ctrl-C received); 2 invalid argument or value, not started; 1 startup or run failure.
+//! Invalid values are reported as errors directly; they never silently fall back to defaults.
 //!
-//! 隐私:标准错误里只有状态、数量和路径,没有拼音或候选文字。
+//! Privacy: standard error contains only status, counts and paths, never pinyin or candidate text.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,43 +21,43 @@ use pinshuo_backend_wanxiang::{start, ListenAddr};
 #[command(
     name = "pinshuo-backend-wanxiang",
     version,
-    about = "拼说万象后端:用 librime 驱动万象拼音方案,只提供拼音"
+    about = "Pinshuo Wanxiang backend: drives the Wanxiang pinyin scheme with librime, providing pinyin only"
 )]
 struct Cli {
-    /// 监听地址:unix:/绝对路径,或 tcp:127.0.0.1:端口(只允许回环地址)
+    /// Listen address: unix:/absolute path, or tcp:127.0.0.1:port (loopback addresses only)
     #[arg(long, value_name = "ADDR")]
     listen: ListenAddr,
 
-    /// 引擎标识,写在能力声明里
+    /// Engine identifier, written into the capability declaration
     #[arg(long, value_name = "ID", default_value = "wanxiang")]
     engine_id: String,
 
-    /// 用户数据目录,必须可写:万象方案文件、部署产物 build/、用户词库都在这里
+    /// User data directory, must be writable: Wanxiang scheme files, deployment output build/, and user dictionaries all live here
     #[arg(long, value_name = "DIR", default_value = "/var/lib/pinshuo/wanxiang")]
     user_data_dir: PathBuf,
 
-    /// 共享数据目录(可只读)。不写就只用用户数据目录
+    /// Shared data directory (may be read-only). If not given, only the user data directory is used
     #[arg(long, value_name = "DIR")]
     shared_data_dir: Option<PathBuf>,
 
-    /// 方案标识
+    /// Scheme identifier
     #[arg(long, value_name = "ID", default_value = "wanxiang")]
     schema: String,
 
-    /// 每次最多取多少个候选
+    /// Maximum number of candidates per query
     #[arg(long, value_name = "N", default_value_t = 100)]
     max_candidates: usize,
 
-    /// 读深最多读几页(一页 5 个)。大于 0 时按键只返回第 1 页,更深的候选由 Gateway 在停顿后经 PinyinCandidates 读。
-    /// 默认 0(关):librime 在进程内,取全表几乎不花时间,让 Gateway 第一次融合就看到全表,多路优选的第 1 页更准
+    /// Deep candidate paging: how many pages may be read (5 per page). When greater than 0, key presses return only page 1, and deeper candidates are read by the Gateway through PinyinCandidates after a pause.
+    /// Default 0 (off): librime runs in-process and fetching the full table takes almost no time; letting the Gateway see the full table on the first merge makes page 1 of multi-path ranking more accurate
     #[arg(long, value_name = "N", default_value_t = 0)]
     depth_pages: u32,
 
-    /// librime 的日志级别:0 信息、1 警告、2 错误、3 致命。默认只留错误,免得内容进日志
+    /// librime log level: 0 info, 1 warning, 2 error, 3 fatal. Defaults to errors only, so content does not end up in the logs
     #[arg(long, value_name = "N", default_value_t = 2)]
     rime_log_level: i32,
 
-    /// 部署时完整检查(重新编译全部方案)
+    /// Full check at deployment (recompile all schemes)
     #[arg(long)]
     full_check: bool,
 }
@@ -65,19 +65,19 @@ struct Cli {
 impl Cli {
     fn validate(&self) -> Result<(), String> {
         if self.engine_id.trim().is_empty() {
-            return Err("engine_id 不能为空".to_string());
+            return Err("engine_id must not be empty".to_string());
         }
         if self.schema.trim().is_empty() || self.schema.contains('/') {
-            return Err("schema 必须是方案标识,例如 wanxiang".to_string());
+            return Err("schema must be a scheme identifier, for example wanxiang".to_string());
         }
         if !(1..=1000).contains(&self.max_candidates) {
-            return Err("max_candidates 须在 1 到 1000 之间".to_string());
+            return Err("max_candidates must be between 1 and 1000".to_string());
         }
         if self.depth_pages > 20 {
-            return Err("depth_pages 须在 0 到 20 之间".to_string());
+            return Err("depth_pages must be between 0 and 20".to_string());
         }
         if !(0..=3).contains(&self.rime_log_level) {
-            return Err("rime_log_level 须在 0 到 3 之间".to_string());
+            return Err("rime_log_level must be between 0 and 3".to_string());
         }
         self.listen.validate().map_err(|e| e.to_string())
     }
@@ -97,13 +97,13 @@ impl Cli {
     }
 }
 
-/// 启动输入法并挂到引擎上。阻塞(首次部署要十几秒),在阻塞线程里跑。
+/// Starts the input method and attaches it to the engine. Blocking (the first deployment takes over ten seconds); runs on a blocking thread.
 fn bring_up(engine: &Engine, options: &RimeOptions) {
-    // 用户目录要能写:部署产物和用户词库都在里面。
+    // The user directory must be writable: deployment output and user dictionaries are kept there.
     let probe = options.user_data_dir.join("build");
     if let Err(e) = std::fs::create_dir_all(&probe) {
-        eprintln!("pinshuo-backend-wanxiang: 用户数据目录不可写: {e}");
-        engine.set_health(Health::Failed("用户数据目录不可写".to_string()));
+        eprintln!("pinshuo-backend-wanxiang: user data directory is not writable: {e}");
+        engine.set_health(Health::Failed("user data directory is not writable".to_string()));
         return;
     }
     let schema_file = format!("{}.schema.yaml", options.schema);
@@ -111,24 +111,24 @@ fn bring_up(engine: &Engine, options: &RimeOptions) {
         .iter()
         .any(|dir| Path::new(dir).join(&schema_file).is_file());
     if !has_schema {
-        eprintln!("pinshuo-backend-wanxiang: 找不到方案文件 {schema_file}(需要挂载万象数据)");
+        eprintln!("pinshuo-backend-wanxiang: scheme file {schema_file} not found (Wanxiang data must be mounted)");
         engine.set_health(Health::DependencyMissing(format!(
-            "找不到万象方案文件 {schema_file},需要把万象数据挂进用户数据目录"
+            "Wanxiang scheme file {schema_file} not found; the Wanxiang data must be mounted into the user data directory"
         )));
         return;
     }
-    eprintln!("pinshuo-backend-wanxiang: 启动 librime(首次要部署方案,可能要十几秒)");
+    eprintln!("pinshuo-backend-wanxiang: starting librime (the first run must deploy the scheme, which can take over ten seconds)");
     match RimeIme::start(options) {
         Ok(ime) => {
             engine.attach(Arc::new(ime));
-            eprintln!("pinshuo-backend-wanxiang: 万象引擎就绪");
+            eprintln!("pinshuo-backend-wanxiang: Wanxiang engine ready");
         }
         Err(e @ RimeStartError::NotCompiledIn) => {
             eprintln!("pinshuo-backend-wanxiang: {e}");
             engine.set_health(Health::DependencyMissing(e.to_string()));
         }
         Err(e) => {
-            eprintln!("pinshuo-backend-wanxiang: 启动失败: {e}");
+            eprintln!("pinshuo-backend-wanxiang: startup failed: {e}");
             engine.set_health(Health::Failed(e.to_string()));
         }
     }
@@ -149,12 +149,12 @@ async fn main() -> ExitCode {
     let mut server = match start(cli.listen.clone(), engine.clone()).await {
         Ok(server) => server,
         Err(e) => {
-            eprintln!("pinshuo-backend-wanxiang: 启动失败: {e}");
+            eprintln!("pinshuo-backend-wanxiang: startup failed: {e}");
             return ExitCode::FAILURE;
         }
     };
     eprintln!(
-        "pinshuo-backend-wanxiang: 监听 {} 引擎 {} 能力 pinyin",
+        "pinshuo-backend-wanxiang: listening on {} engine {} capability pinyin",
         server.addr(),
         cli.engine_id
     );
@@ -170,16 +170,16 @@ async fn main() -> ExitCode {
     let result = match closed_early {
         None => server.shutdown().await,
         Some(result) => {
-            eprintln!("pinshuo-backend-wanxiang: 服务已结束(传输中断)");
+            eprintln!("pinshuo-backend-wanxiang: service ended (transport interrupted)");
             result
         }
     };
-    // 引擎(和里面的 librime)随这里的丢弃而收尾。
+    // The engine (and the librime inside it) is wound down when it is dropped here.
     drop(engine);
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("pinshuo-backend-wanxiang: 运行失败: {e}");
+            eprintln!("pinshuo-backend-wanxiang: run failed: {e}");
             ExitCode::FAILURE
         }
     }

@@ -1,6 +1,6 @@
 [package]
 name = "pinshuo-gateway"
-description = "拼说mini Gateway:登记后端、发现能力、健康检查与降级,并提供前端 gRPC 服务(ClientService)。"
+description = "Pinshuo mini Gateway: registers backends, discovers capabilities, checks health and degrades, and serves the frontend gRPC service (ClientService)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -27,6 +27,6 @@ toml.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [dev-dependencies]
-# 测试用的后端用万象后端自带的 MockIme,不需要 librime;运行时的 Gateway 不依赖它。
+# The backend used by tests is the MockIme that ships with the wanxiang backend, which needs no librime; the runtime Gateway does not depend on it.
 pinshuo-backend-wanxiang = { path = "../backends/wanxiang" }
 tempfile.workspace = true

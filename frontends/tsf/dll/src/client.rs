@@ -1,5 +1,5 @@
-//! DLL 一侧的代理客户端:连命名管道、必要时拉起 pinshuo-mini-proxy.exe、同步请求与应答。
-//! 重叠 I/O:同步句柄上的 ReadFile 会挡住同一句柄上的 WriteFile,重叠句柄上读写各用自己的事件。
+//! Proxy client on the DLL side: connects to the named pipe, starts pinshuo-mini-proxy.exe when needed, and synchronizes requests and replies.
+//! Overlapped I/O: on a synchronous handle, ReadFile blocks WriteFile on the same handle; on an overlapped handle, reads and writes each use their own event.
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -14,10 +14,10 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Pipes::*;
 use windows::Win32::System::Threading::*;
 
-/// 代理处理一个请求时最多等 Gateway 一个选词超时(2500 毫秒),留出余量。
+/// While the proxy handles a request, it waits at most one Gateway word-selection timeout (2500 ms), with some margin left over.
 const REPLY_TIMEOUT_MS: u32 = 3500;
 const LAUNCH_RETRY: Duration = Duration::from_millis(5000);
-/// 连不上(代理起不来、没有 Gateway 地址)之后的冷却:这段时间里按键直接交还应用,不再等。
+/// Cool-down after a failed connection (proxy will not start, or no Gateway address): during this time key presses are handed straight back to the application without waiting.
 const RETRY_AFTER_FAILURE: Duration = Duration::from_millis(5000);
 const CONNECT_WAIT_MS: u32 = 300;
 
@@ -125,7 +125,7 @@ impl PipeIo {
         IoStatus::Ok
     }
 
-    /// 读一帧的载荷。超时后连接可能读到一半,所以调用方超时就要关连接。
+    /// Read one frame's payload. After a timeout the connection may be half-read, so the caller must close the connection on timeout.
     fn read_frame(&self, timeout_ms: u32) -> Result<Vec<u8>, IoStatus> {
         let mut header = [0u8; 4];
         match self.read_exact(&mut header, timeout_ms) {
@@ -134,7 +134,7 @@ impl PipeIo {
         }
         let len = u32::from_le_bytes(header);
         if len == 0 || len > MAX_FRAME_PAYLOAD {
-            return Err(IoStatus::Closed); // 协议错误按断开处理
+            return Err(IoStatus::Closed); // protocol errors are treated as a disconnect
         }
         let mut payload = vec![0u8; len as usize];
         match self.read_exact(&mut payload, timeout_ms) {
@@ -168,7 +168,7 @@ fn current_user_sid() -> String {
     sid
 }
 
-/// 当前用户的管道名:`\\.\pipe\pinshuo-mini-tsf-<用户 SID>`。环境变量 PINSHUO_MINI_TSF_PIPE 非空时用它(测试用)。
+/// Pipe name for the current user: `\\.\pipe\pinshuo-mini-tsf-<user SID>`. If the environment variable PINSHUO_MINI_TSF_PIPE is non-empty, it is used instead (for tests).
 fn pipe_name() -> Vec<u16> {
     let name = match std::env::var("PINSHUO_MINI_TSF_PIPE") {
         Ok(v) if !v.is_empty() => v,
@@ -202,7 +202,7 @@ fn connect_to_proxy(wait_ms: u32) -> Option<PipeIo> {
     }
 }
 
-/// pinshuo-mini-proxy.exe 与本 DLL 同目录。
+/// pinshuo-mini-proxy.exe is in the same directory as this DLL.
 fn proxy_path() -> Option<Vec<u16>> {
     let mut module = HMODULE::default();
     unsafe {
@@ -236,7 +236,7 @@ impl ProxyClient {
         ProxyClient { io: None, last_launch: None, retry_after: None, instance }
     }
 
-    /// 已经连着。失焦、重置这类"通知"只在连着时才发:没连着说明这个应用还没用过拼说,不要为它拉起代理。
+    /// Already connected. Notifications such as focus loss and reset are only sent while connected: not being connected means this application has not used Pinshuo yet, so do not start the proxy for it.
     pub fn connected(&self) -> bool {
         self.io.is_some()
     }
@@ -245,7 +245,7 @@ impl ProxyClient {
         let now = Instant::now();
         if let Some(t) = self.last_launch {
             if now.duration_since(t) < LAUNCH_RETRY {
-                return false; // 刚试过,不要每个按键都拉起一次
+                return false; // Just tried; do not start it on every key press
             }
         }
         self.last_launch = Some(now);
@@ -254,7 +254,7 @@ impl ProxyClient {
         let mut cmd: Vec<u16> = cmd_text.encode_utf16().chain(Some(0)).collect();
         let si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
         let mut pi = PROCESS_INFORMATION::default();
-        // 脱离宿主应用的作业对象,免得应用退出时把代理一起带走;不允许脱离时退而求其次。
+        // Detach from the host application's job object, so the proxy is not taken down with the application when it exits; if detaching is not allowed, fall back to the next best option.
         let mut flags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB;
         let mut ok = unsafe { CreateProcessW(PCWSTR(path.as_ptr()), Some(PWSTR(cmd.as_mut_ptr())), None, None, false, flags, None, PCWSTR::null(), &si, &mut pi).is_ok() };
         if !ok {
@@ -291,7 +291,7 @@ impl ProxyClient {
                 return self.fail();
             }
             for _ in 0..20 {
-                // 最多等 2 秒让代理开始监听
+                // wait at most 2 seconds for the proxy to start listening
                 std::thread::sleep(Duration::from_millis(100));
                 io = connect_to_proxy(CONNECT_WAIT_MS);
                 if io.is_some() {
@@ -313,7 +313,7 @@ impl ProxyClient {
         true
     }
 
-    /// 请求;失败(连不上、超时、协议错误)返回 None,连接随之关闭,下次请求重连。
+    /// Request. On failure (cannot connect, timeout, protocol error) it returns None, the connection is closed, and the next request reconnects.
     fn request(&mut self, msg: &ToProxy) -> Option<Reply> {
         if !self.ensure_connected() {
             return None;
@@ -351,7 +351,7 @@ impl ProxyClient {
     }
     pub fn focus(&mut self, focus_in: bool) -> Option<Reply> {
         if !focus_in && !self.connected() {
-            return None; // 没连过就没有会话要放手
+            return None; // never connected, so there is no session to release
         }
         self.request(&ToProxy::Focus { focus_in })
     }

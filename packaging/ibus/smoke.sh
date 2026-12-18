@@ -1,7 +1,7 @@
 #!/bin/bash
-# 装好的 IBus 引擎能不能真的起来:在一次性的 D-Bus 会话里起 ibus-daemon,再按组件文件里的方式(--ibus)起引擎,
-# 它必须一直运行(被 timeout 终止,退出码 124),且没有报"布局不一致"。引擎是手写 libibus FFI,启动时核对 IBusEngine 的大小,
-# 发行版的 ibus 版本不同于 1.5.35 时这里会暴露出来。在容器里运行(包装好之后,引擎和 ibus 都已装好)。
+# Check whether the installed IBus engine really starts: start ibus-daemon in a one-off D-Bus session, then start the engine the way the component file does (--ibus),
+# it must keep running (killed by timeout, exit code 124), and must not report "layout mismatch". The engine is a hand-written libibus FFI, and checks the size of IBusEngine at startup,
+# which shows up here when the distribution's ibus version differs from 1.5.35. Run it in a container (after packaging, both the engine and ibus are installed).
 #
 #   packaging/ibus/smoke.sh /path/to/ibus-engine-pinshuo-mini
 set -euo pipefail

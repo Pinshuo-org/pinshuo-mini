@@ -1,11 +1,11 @@
-//! 拼说mini 的 fcitx5 前端核心(Rust cdylib):把 `pinshuo-frontend-core`(框架无关的核心)经手写的 C ABI 交给最薄的 C++ 壳。
-//! ABI 见 `include/pinshuo_mini_fcitx5.h`;壳在 `../src`,只做 fcitx5 对象和这些调用之间的翻译,没有业务逻辑。
+//! Core of the Pinshuo mini fcitx5 frontend (Rust cdylib): passes `pinshuo-frontend-core` (the framework-independent core) through a hand-written C ABI to the thinnest C++ shell.
+//! The ABI is in `include/pinshuo_mini_fcitx5.h`. The shell is in `../src` and only translates between fcitx5 objects and these calls; it has no business logic.
 //!
-//! 规矩:
-//! - **panic 不越过 ABI**:每个 `extern "C"` 入口都经 [`guarded`] 用 `catch_unwind` 兜住,出错返回默认值并往 stderr 写一行
-//!   (只有函数名,不含任何输入内容),同时给 [`panic_count`] 加一。包的 panic 策略必须是 unwind(见 Cargo.toml)。
-//! - **主线程**:`PinshuoMini`、`PinshuoIc` 和它们里面的 `Rc` 只在 fcitx5 的主线程上使用(核心的控制器不是 `Send`)。
-//! - **卸载安全**:见 `host.rs` 的 `Gate`。库本身带 `-z nodelete`(见 build.rs),线程和线程局部析构不会跑进已卸载的代码。
+//! Rules:
+//! - **Panics do not cross the ABI**: every `extern "C"` entry point is wrapped by [`guarded`] with `catch_unwind`. On error it returns a default value and writes one line to stderr
+//!   (only the function name, no input content), and increments [`panic_count`]. The package's panic strategy must be unwind (see Cargo.toml).
+//! - **Main thread**: `PinshuoMini`, `PinshuoIc` and the `Rc`s inside them are used only on fcitx5's main thread (the core's controller is not `Send`).
+//! - **Unload safety**: see `Gate` in `host.rs`. The library itself carries `-z nodelete` (see build.rs), so thread and thread-local destructors never run in unloaded code.
 
 pub mod config;
 pub mod host;
@@ -21,27 +21,27 @@ use pinshuo_frontend_core::{Client, Connection, PinyinController, DEFAULT_CALL_T
 
 use host::{PinshuoHost, PinshuoTask, PluginShared, ShellHost};
 
-/// `OpenSession` 的 frontend_id(只用于 Gateway 的日志和状态展示)。
+/// The frontend_id for `OpenSession` (used only for the Gateway's logs and status display).
 pub(crate) const FRONTEND_ID: &str = "fcitx5";
 
 // ---------------------------------------------------------------------------
-// panic 兜底
+// Panic fallback
 // ---------------------------------------------------------------------------
 
 static PANICS: AtomicUsize = AtomicUsize::new(0);
 
-/// 兜住过的 panic 次数(测试和诊断用)。
+/// Number of panics caught so far (for tests and diagnostics).
 pub fn panic_count() -> usize {
     PANICS.load(Ordering::SeqCst)
 }
 
 pub(crate) fn stderr_line(text: &str) {
     use std::io::Write;
-    // 不用 eprintln!:stderr 关闭时它会 panic。
+    // Not eprintln!: it panics when stderr is closed.
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// 执行 `f`;panic 时返回 `default`。
+/// Runs `f`; returns `default` on panic.
 fn guarded<T>(name: &str, default: T, f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(value) => value,
@@ -53,7 +53,7 @@ fn guarded<T>(name: &str, default: T, f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// 把 `text` 写进 C 缓冲(NUL 结尾,放不下就在字符边界截断)。
+/// Writes `text` into a C buffer (NUL-terminated; truncated at a character boundary if it does not fit).
 fn write_c_buffer(out: *mut c_char, out_len: usize, text: &str) {
     if out.is_null() || out_len == 0 {
         return;
@@ -62,7 +62,7 @@ fn write_c_buffer(out: *mut c_char, out_len: usize, text: &str) {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    // SAFETY: 调用方保证 out 可写 out_len 字节;end < out_len。
+    // SAFETY: the caller guarantees out is writable for out_len bytes; end < out_len.
     unsafe {
         std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast::<u8>(), end);
         *out.add(end) = 0;
@@ -70,17 +70,17 @@ fn write_c_buffer(out: *mut c_char, out_len: usize, text: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// 插件
+// Plugin
 // ---------------------------------------------------------------------------
 
-/// 头文件里的 `PinshuoMini`:到 Gateway 的连接(所有输入上下文共用)加壳的回调表。
+/// `PinshuoMini` in the header: the connection to the Gateway (shared by all input contexts) plus the shell's callback table.
 pub struct PinshuoMini {
     shared: Arc<PluginShared>,
     client: Rc<Client>,
 }
 
 /// # Safety
-/// `host` 指向一个完整填好的回调表;`err` 为 NULL 或指向 `err_len` 字节可写内存。
+/// `host` points to a fully filled callback table; `err` is NULL or points to `err_len` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_mini_new(
     host: *const PinshuoHost,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn pinshuo_mini_new(
             write_c_buffer(err, err_len, "no host callbacks");
             return std::ptr::null_mut();
         }
-        // 没有地址的前端要明确报错,不用别的地址凑合运行。
+        // A frontend with no address must report the error explicitly rather than run on some other address.
         let address = match config::load() {
             Ok(address) => address,
             Err(message) => {
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn pinshuo_mini_new(
                 return std::ptr::null_mut();
             }
         };
-        // SAFETY: 调用方保证 host 有效;回调表按值复制。
+        // SAFETY: the caller guarantees host is valid; the callback table is copied by value.
         let ops = unsafe { *host };
         Box::into_raw(Box::new(PinshuoMini {
             shared: PluginShared::new(ops),
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn pinshuo_mini_new(
 }
 
 /// # Safety
-/// `mini` 来自 `pinshuo_mini_new`;`out` 为 NULL 或指向 `out_len` 字节可写内存。
+/// `mini` comes from `pinshuo_mini_new`; `out` is NULL or points to `out_len` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_mini_capabilities(
     mini: *mut PinshuoMini,
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn pinshuo_mini_capabilities(
     out_len: usize,
 ) -> c_int {
     guarded("pinshuo_mini_capabilities", 0, || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         let Some(mini) = (unsafe { mini.as_ref() }) else {
             return 0;
         };
@@ -148,11 +148,11 @@ pub unsafe extern "C" fn pinshuo_mini_capabilities(
 }
 
 /// # Safety
-/// `mini` 来自 `pinshuo_mini_new`。
+/// `mini` comes from `pinshuo_mini_new`.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_mini_close(mini: *mut PinshuoMini) {
     guarded("pinshuo_mini_close", (), || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         let Some(mini) = (unsafe { mini.as_ref() }) else {
             return;
         };
@@ -163,34 +163,34 @@ pub unsafe extern "C" fn pinshuo_mini_close(mini: *mut PinshuoMini) {
 }
 
 /// # Safety
-/// `mini` 来自 `pinshuo_mini_new`,只释放一次。
+/// `mini` comes from `pinshuo_mini_new` and is released only once.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_mini_free(mini: *mut PinshuoMini) {
     guarded("pinshuo_mini_free", (), || {
         if !mini.is_null() {
-            // SAFETY: 来自 Box::into_raw。
+            // SAFETY: from Box::into_raw.
             drop(unsafe { Box::from_raw(mini) });
         }
     })
 }
 
 // ---------------------------------------------------------------------------
-// 拼音
+// Pinyin
 // ---------------------------------------------------------------------------
 
-/// 头文件里的 `PinshuoIc`:一个输入上下文里的拼音控制器加它的壳适配。
+/// `PinshuoIc` in the header: the pinyin controller for one input context, plus its shell adapter.
 pub struct PinshuoIc {
-    // 字段顺序即销毁顺序:控制器先于它用到的适配器销毁。
+    // Field order is destruction order: the controller is destroyed before the adapter it uses.
     controller: PinyinController,
     host: Rc<ShellHost>,
 }
 
 /// # Safety
-/// `mini` 有效。
+/// `mini` is valid.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_new(mini: *mut PinshuoMini, ic_user: *mut c_void) -> *mut PinshuoIc {
     guarded("pinshuo_ic_new", std::ptr::null_mut(), || {
-        // SAFETY: 调用方保证 mini 有效。
+        // SAFETY: the caller guarantees mini is valid.
         let Some(mini) = (unsafe { mini.as_ref() }) else {
             return std::ptr::null_mut();
         };
@@ -201,23 +201,23 @@ pub unsafe extern "C" fn pinshuo_ic_new(mini: *mut PinshuoMini, ic_user: *mut c_
 }
 
 /// # Safety
-/// `ic` 来自 `pinshuo_ic_new`,只释放一次。
+/// `ic` comes from `pinshuo_ic_new` and is released only once.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_free(ic: *mut PinshuoIc) {
     guarded("pinshuo_ic_free", (), || {
         if ic.is_null() {
             return;
         }
-        // SAFETY: 来自 Box::into_raw。
+        // SAFETY: from Box::into_raw.
         let ic = unsafe { Box::from_raw(ic) };
-        // 销毁控制器会放手会话(组合还在就先 PinyinReset),但不再刷新已经半拆的输入上下文。
+        // Destroying the controller releases the session (PinyinReset first if a composition is still open), but does not refresh the input context that is already half torn down.
         ic.host.detach();
         drop(ic);
     })
 }
 
 /// # Safety
-/// `ic` 来自 `pinshuo_ic_new`。
+/// `ic` comes from `pinshuo_ic_new`.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_key(
     ic: *mut PinshuoIc,
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn pinshuo_ic_key(
     is_release: c_int,
 ) -> c_int {
     guarded("pinshuo_ic_key", 0, || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         let Some(ic) = (unsafe { ic.as_ref() }) else {
             return 0;
         };
@@ -238,11 +238,11 @@ pub unsafe extern "C" fn pinshuo_ic_key(
 }
 
 /// # Safety
-/// `ic` 来自 `pinshuo_ic_new`。
+/// `ic` comes from `pinshuo_ic_new`.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_pick(ic: *mut PinshuoIc, row: c_int) {
     guarded("pinshuo_ic_pick", (), || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         if let (Some(ic), Ok(row)) = (unsafe { ic.as_ref() }, u32::try_from(row)) {
             ic.controller.pick_row(row);
         }
@@ -250,11 +250,11 @@ pub unsafe extern "C" fn pinshuo_ic_pick(ic: *mut PinshuoIc, row: c_int) {
 }
 
 /// # Safety
-/// `ic` 来自 `pinshuo_ic_new`。
+/// `ic` comes from `pinshuo_ic_new`.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_reset(ic: *mut PinshuoIc) {
     guarded("pinshuo_ic_reset", (), || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         if let Some(ic) = unsafe { ic.as_ref() } {
             ic.controller.reset_by_application();
         }
@@ -262,11 +262,11 @@ pub unsafe extern "C" fn pinshuo_ic_reset(ic: *mut PinshuoIc) {
 }
 
 /// # Safety
-/// `ic` 来自 `pinshuo_ic_new`。
+/// `ic` comes from `pinshuo_ic_new`.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_ic_release(ic: *mut PinshuoIc) {
     guarded("pinshuo_ic_release", (), || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         if let Some(ic) = unsafe { ic.as_ref() } {
             ic.controller.release();
         }
@@ -274,15 +274,15 @@ pub unsafe extern "C" fn pinshuo_ic_release(ic: *mut PinshuoIc) {
 }
 
 // ---------------------------------------------------------------------------
-// 任务
+// Task
 // ---------------------------------------------------------------------------
 
 /// # Safety
-/// `task` 来自核心交给壳的任务,且还没有被释放。
+/// `task` is a task the core handed to the shell, and it has not been released yet.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_task_run(task: *mut PinshuoTask) {
     guarded("pinshuo_task_run", (), || {
-        // SAFETY: 调用方保证指针有效。
+        // SAFETY: the caller guarantees the pointers are valid.
         if let Some(task) = unsafe { task.as_mut() } {
             if let Some(run) = task.run.take() {
                 run();
@@ -292,19 +292,19 @@ pub unsafe extern "C" fn pinshuo_task_run(task: *mut PinshuoTask) {
 }
 
 /// # Safety
-/// `task` 来自核心交给壳的任务,只释放一次。
+/// `task` is a task the core handed to the shell; it is released only once.
 #[no_mangle]
 pub unsafe extern "C" fn pinshuo_task_free(task: *mut PinshuoTask) {
     guarded("pinshuo_task_free", (), || {
         if !task.is_null() {
-            // SAFETY: 来自 Box::into_raw。
+            // SAFETY: from Box::into_raw.
             drop(unsafe { Box::from_raw(task) });
         }
     })
 }
 
-/// 测试钩子:造一个任务,运行时调 `run(arg)`,任务销毁(运行过或没运行)时恰好调一次 `dropped(arg)`。
-/// 只在 `test-hooks` 特性下导出,发行的库不带它。
+/// Test hook: creates a task that calls `run(arg)` when it runs, and calls `dropped(arg)` exactly once when the task is destroyed (whether or not it ran).
+/// Exported only under the `test-hooks` feature; the released library does not include it.
 #[cfg(feature = "test-hooks")]
 #[no_mangle]
 pub extern "C" fn pinshuo_test_task_new(

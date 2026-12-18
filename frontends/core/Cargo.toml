@@ -1,6 +1,6 @@
 [package]
 name = "pinshuo-frontend-core"
-description = "拼说mini 前端核心(框架无关):Gateway 地址与连接、会话、拼音控制器。IBus、fcitx5 和 Windows TSF 共用。"
+description = "Pinshuo mini frontend core (framework-independent): Gateway address and connection, session, pinyin controller. Shared by IBus, fcitx5 and Windows TSF."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ tower = { workspace = true, features = ["util"] }
 hyper-util.workspace = true
 
 [dev-dependencies]
-# 测试用的假 Gateway 和临时 socket 目录;生产代码不依赖它们。
+# Fake Gateway and temporary socket directories used by tests; production code does not depend on them.
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
 tokio-stream.workspace = true

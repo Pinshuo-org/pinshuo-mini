@@ -1,7 +1,7 @@
-//! IBus 一侧的适配层:核心的 [`UiHost`] 和 [`PinyinHost`] 在 GLib 上的实现。
+//! The IBus-side adapter layer: GLib implementations of the core's [`UiHost`] and [`PinyinHost`].
 //!
-//! 预编辑、候选表和上屏都经 `IBusEngine` 的接口走;引擎对象用弱引用持有(引擎拥有状态,状态拥有适配器,强引用会成环)。
-//! 日志经 GLib 的日志函数写到 ibus-daemon 的日志里,只含核心给的方法名、状态码和状态变化,不含输入内容。
+//! Preedit, the candidate table and commit all go through the `IBusEngine` interface. The engine object is held by a weak reference (the engine owns the state and the state owns the adapter, so a strong reference would form a cycle).
+//! Logs go through GLib's logging functions into the ibus-daemon log. They contain only the method names, status codes and state changes the core provides, never input content.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +21,7 @@ pub fn log_warn(message: &str) {
 }
 
 pub struct IbusHost {
-    /// 弱引用:引擎拥有控制器,控制器拥有这个适配器,强引用会成环。
+    /// Weak reference: the engine owns the controller and the controller owns this adapter, so a strong reference would form a cycle.
     engine: glib::WeakRef<IBusEngine>,
 }
 
@@ -35,16 +35,16 @@ impl IbusHost {
     }
 }
 
-/// 核心的光标位置是字节偏移;IBus 要字符下标。预编辑只有拼音字母,两者相同,但仍按字符数换算,不假设。
+/// The core's cursor position is a byte offset; IBus wants a character index. Preedit holds only pinyin letters, so the two match, but the conversion still counts characters and does not assume they match.
 pub fn char_cursor(text: &str, byte_cursor: u32) -> u32 {
-    // 只数整个落在光标之前的字符:光标落在多字节字符中间时,那个字符不算。
+    // Count only characters that lie entirely before the cursor: when the cursor falls inside a multi-byte character, that character is not counted.
     text.char_indices()
         .take_while(|(i, c)| i + c.len_utf8() <= byte_cursor as usize)
         .count() as u32
 }
 
 impl UiHost for IbusHost {
-    /// 核心的同步控制器不调用定时器。这里给出的是不可取消的一次性定时器;需要取消时再补。
+    /// The core's synchronous controller does not call timers. What is given here is a one-shot timer that cannot be cancelled; add cancellation when it is needed.
     fn start_timer(&self, delay: Duration, f: Box<dyn FnOnce()>) -> TimerHandle {
         let mut f = Some(f);
         glib::timeout_add_local_once(delay, move || {
@@ -99,9 +99,9 @@ mod tests {
         assert_eq!(char_cursor("ni", 0), 0);
         assert_eq!(char_cursor("ni", 1), 1);
         assert_eq!(char_cursor("ni", 2), 2);
-        // 多字节字符:"é" 占两个字节,光标在它后面是 1 个字符。
+        // Multi-byte character: "é" takes two bytes, so a cursor after it is 1 character.
         assert_eq!(char_cursor("aé", 3), 2);
-        assert_eq!(char_cursor("aé", 2), 1, "光标落在字符中间时只算完整的字符");
-        assert_eq!(char_cursor("ni", 99), 2, "超出长度就是全部字符");
+        assert_eq!(char_cursor("aé", 2), 1, "a cursor inside a character counts only whole characters");
+        assert_eq!(char_cursor("ni", 99), 2, "past the end means all characters");
     }
 }

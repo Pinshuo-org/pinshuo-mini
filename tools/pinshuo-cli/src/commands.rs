@@ -1,6 +1,6 @@
-//! 各子命令的流程。每个会话都在结束时关闭(即使中途出错),错误通过返回值交给调用方决定退出码。
+//! The flow of each subcommand. Every session is closed when it ends (even if an error happens midway); errors are returned so the caller decides the exit code.
 //!
-//! 输出都经过 `out`,调用方决定写到哪里(标准输出或测试用的缓冲区)。
+//! All output goes through `out`; the caller decides where it goes (standard output or a test buffer).
 
 use std::io::{BufRead, Write};
 
@@ -11,7 +11,7 @@ use crate::error::CliError;
 use crate::format;
 use crate::keys;
 
-/// `status`:打印协议版本、每种能力和每个后端的状态。拼音不可用时返回 [`CliError::Unavailable`]。
+/// `status`: prints the protocol version, the status of each capability and each backend. Returns [`CliError::Unavailable`] when pinyin is unavailable.
 pub async fn status<W: Write>(client: &mut Client, out: &mut W) -> Result<(), CliError> {
     let caps = client.capabilities().await?;
     writeln!(out, "protocol_version={}", caps.protocol_version)?;
@@ -24,11 +24,11 @@ pub async fn status<W: Write>(client: &mut Client, out: &mut W) -> Result<(), Cl
     if pinyin_usable(&caps) {
         Ok(())
     } else {
-        Err(CliError::Unavailable("拼音能力当前不可用".to_string()))
+        Err(CliError::Unavailable("pinyin capability is currently unavailable".to_string()))
     }
 }
 
-/// `type`:开会话,逐键输入,打印每步,最后关闭会话。
+/// `type`: opens a session, types key by key, prints each step, and finally closes the session.
 pub async fn type_pinyin<W: Write>(
     client: &mut Client,
     out: &mut W,
@@ -40,7 +40,7 @@ pub async fn type_pinyin<W: Write>(
     finish(client, &session, outcome).await
 }
 
-/// `pick`:输入拼音后选第 `index` 个候选(页内下标)上屏。
+/// `pick`: types pinyin, then picks the candidate at `index` (index on the page) to commit.
 pub async fn pick<W: Write>(
     client: &mut Client,
     out: &mut W,
@@ -53,7 +53,7 @@ pub async fn pick<W: Write>(
     finish(client, &session, outcome).await
 }
 
-/// `session` 脚本化:输入 → 翻到下一页 → 选词 → 重置。
+/// `session` scripted: type → page to the next page → pick → reset.
 pub async fn session_scripted<W: Write>(
     client: &mut Client,
     out: &mut W,
@@ -66,9 +66,9 @@ pub async fn session_scripted<W: Write>(
     finish(client, &session, outcome).await
 }
 
-/// `session --interactive`:从 `input` 逐行读命令,直到 `quit` 或输入结束。
+/// `session --interactive`: reads commands line by line from `input`, until `quit` or end of input.
 ///
-/// 单行出错时打印错误(到标准错误)并继续读下一行;整个过程中第一个错误决定最终退出码。
+/// On an error in one line, prints the error (to standard error) and continues with the next line; the first error in the whole run decides the final exit code.
 pub async fn session_interactive<W: Write, R: BufRead>(
     client: &mut Client,
     input: R,
@@ -126,7 +126,7 @@ async fn scripted_steps<W: Write>(
     Ok(())
 }
 
-/// 翻到下一页。只有一页时不发请求,打印跳过的原因,页不变。
+/// Pages to the next page. With only one page, no request is sent; the reason for skipping is printed and the page does not change.
 async fn turn_next<W: Write>(
     client: &mut Client,
     session: &str,
@@ -154,7 +154,7 @@ async fn turn_next<W: Write>(
     }
 }
 
-/// 按页内下标选词。没有候选时在本地报错,不发请求。
+/// Picks by index on the page. With no candidates, reports the error locally without sending a request.
 async fn select<W: Write>(
     client: &mut Client,
     session: &str,
@@ -162,7 +162,7 @@ async fn select<W: Write>(
     page: Option<&CandidatePage>,
     out: &mut W,
 ) -> Result<PinyinResult, CliError> {
-    let page = page.ok_or_else(|| CliError::Failed("当前没有候选可选".to_string()))?;
+    let page = page.ok_or_else(|| CliError::Failed("there are no candidates to pick".to_string()))?;
     let result = client.select(session, index, page.snapshot).await?;
     writeln!(
         out,
@@ -237,7 +237,7 @@ async fn interactive_step<W: Write>(
         "pick" => {
             let index = argument
                 .parse::<u32>()
-                .map_err(|_| CliError::Usage("pick 后面要写页内下标,从 0 开始".to_string()))?;
+                .map_err(|_| CliError::Usage("pick needs an index on the page, starting from 0".to_string()))?;
             let result = select(client, session, index, page.as_ref(), out).await?;
             *page = result.page;
         }
@@ -248,19 +248,19 @@ async fn interactive_step<W: Write>(
         }
         _ => {
             return Err(CliError::Usage(
-                "未知命令,可用 type、next、prev、pick、reset、quit".to_string(),
+                "unknown command, available: type, next, prev, pick, reset, quit".to_string(),
             ))
         }
     }
     Ok(())
 }
 
-/// 先检查拼音,再由调用方开会话,这样参数错误不需要 Gateway 也能报告。
+/// Checks the pinyin first, then the caller opens the session, so argument errors can be reported without a Gateway.
 fn validated_keys(pinyin: &str) -> Result<Vec<u32>, CliError> {
     keys::virtual_keys(pinyin).map_err(|err| CliError::Usage(err.message()))
 }
 
-/// 关闭会话。操作失败优先报告操作本身的错误。
+/// Closes the session. If the operation failed, its own error is reported first.
 async fn finish(
     client: &mut Client,
     session: &str,

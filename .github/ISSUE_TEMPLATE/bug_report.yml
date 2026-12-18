@@ -1,76 +1,75 @@
-name: Bug report / 缺陷报告
-description: Something does not install, start or type correctly. / 安装、启动或打字出了问题。
+name: Bug report
+description: Something does not install, start or type correctly.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for reporting. For security problems do **not** use this form, see SECURITY.md.
-        谢谢反馈。安全问题请**不要**用这个表单,见 SECURITY.md。
   - type: input
     id: version
     attributes:
-      label: Version / 版本
-      description: "Output of `pinshuo-mini version`, or the release you installed (for example v0.4.1). / `pinshuo-mini version` 的输出,或你装的发布版本。"
+      label: Version
+      description: "Output of `pinshuo-mini version`, or the release you installed (for example v0.4.1)."
     validations:
       required: true
   - type: dropdown
     id: system
     attributes:
-      label: System / 系统
+      label: System
       options:
         - Fedora
         - Debian
         - Ubuntu
         - Arch / Manjaro
-        - Other Linux / 其他 Linux
+        - Other Linux
         - Windows
     validations:
       required: true
   - type: dropdown
     id: frontend
     attributes:
-      label: Input method framework / 输入法框架
+      label: Input method framework
       options:
         - fcitx5
         - IBus
         - Windows TSF
-        - Not applicable / 不涉及
+        - Not applicable
     validations:
       required: true
   - type: input
     id: desktop
     attributes:
-      label: Desktop and session / 桌面与会话
-      description: "For example KDE Wayland, GNOME X11. / 例如 KDE Wayland、GNOME X11。"
+      label: Desktop and session
+      description: "For example KDE Wayland, GNOME X11."
   - type: dropdown
     id: install
     attributes:
-      label: How you installed it / 安装方式
+      label: How you installed it
       options:
-        - One-command script / 一条命令脚本
-        - Distribution package (COPR, PPA, APT) / 发行版软件包
-        - Windows installer / Windows 安装包
+        - One-command script
+        - Distribution package (COPR, PPA, APT)
+        - Windows installer
         - compose
-        - Built from source / 从源码构建
+        - Built from source
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
-      label: What happened / 发生了什么
-      description: "Steps to reproduce, what you expected and what you saw. / 复现步骤、预期结果和实际现象。"
+      label: What happened
+      description: "Steps to reproduce, what you expected and what you saw."
     validations:
       required: true
   - type: textarea
     id: doctor
     attributes:
-      label: "`pinshuo-mini doctor` output / 输出"
-      description: "Linux, one-command install only. Remove anything private. / 仅 Linux 一键脚本安装;请去掉隐私内容。"
+      label: "`pinshuo-mini doctor` output"
+      description: "Linux, one-command install only. Remove anything private."
       render: text
   - type: textarea
     id: logs
     attributes:
-      label: Logs / 日志
-      description: "For example `pinshuo-mini logs wanxiang`. Do not paste text you typed that is private. / 例如 `pinshuo-mini logs wanxiang`;不要贴你输入的私人内容。"
+      label: Logs
+      description: "For example `pinshuo-mini logs wanxiang`. Do not paste text you typed that is private."
       render: text

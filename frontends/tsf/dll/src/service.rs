@@ -1,7 +1,7 @@
-//! 拼说mini 文本服务(TIP):按键 → 代理 → 预编辑、候选窗、上屏。
+//! Pinshuo mini text service (TIP): key → proxy → preedit, candidate window, commit.
 //!
-//! 线程模型:ThreadingModel=Apartment,所有回调都在创建它的线程上,所以用 Rc/RefCell。
-//! 借用规则:不在持有 RefCell 借用时调用 COM(编辑会话、代理请求会同步回到本对象)。
+//! Threading model: ThreadingModel=Apartment, so all callbacks run on the thread that created the object, and Rc/RefCell are used.
+//! Borrow rule: do not call COM while holding a RefCell borrow (edit sessions and proxy requests call back into this object synchronously).
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -19,7 +19,7 @@ use crate::keys::{is_modifier_keysym, keysym_from_key};
 use crate::text::{utf16_offset, widen};
 use crate::window::CandidateWindow;
 
-/// panic 不能穿出 COM 边界进到宿主应用里:每个入口都包一层。
+/// A panic must not cross the COM boundary into the host application: every entry point is wrapped.
 fn guard<T>(default: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
 }
@@ -45,16 +45,16 @@ fn current_mods() -> u32 {
     m
 }
 
-// ---- 编辑会话:在 DoEditSession 里执行一个函数 ----
+// ---- Edit session: runs a function inside DoEditSession ----
 
 type SessionFn = Box<dyn FnOnce(u32) -> Result<()>>;
 
-/// `#[implement]` 要求对象 Send + Sync,而单元线程(STA)里的对象用 Rc/RefCell 才自然。
-/// 这个包装只在一种前提下成立:对象只在创建它的线程上被调用。注册表里 ThreadingModel=Apartment,
-/// COM 因此保证接口调用都落在那个线程;编辑会话(同步和异步)也由 TSF 在同一线程上回调。
-/// 对象若被塞进别的线程的指针(例如自己 CoMarshal 出去),这个假设就不成立,所以不要那样做。
+/// `#[implement]` requires the object to be Send + Sync, but for an object in a single-threaded apartment (STA), Rc/RefCell is the natural choice.
+/// This wrapper is only valid under one assumption: the object is only called on the thread that created it. In the registry, ThreadingModel=Apartment,
+/// so COM guarantees that interface calls land on that thread; edit sessions (synchronous and asynchronous) are also called back by TSF on the same thread.
+/// If a pointer to the object is handed to another thread (for example by marshalling it with CoMarshal), this assumption no longer holds, so do not do that.
 struct Sta<T>(T);
-// SAFETY: 见上。
+// SAFETY: see above.
 unsafe impl<T> Send for Sta<T> {}
 unsafe impl<T> Sync for Sta<T> {}
 impl<T> std::ops::Deref for Sta<T> {
@@ -87,14 +87,14 @@ impl ITfEditSession_Impl for EditSession_Impl {
     }
 }
 
-// ---- 文本服务的状态与逻辑 ----
+// ---- Text service state and logic ----
 
 struct Core {
     thread_mgr: RefCell<Option<ITfThreadMgr>>,
     client_id: Cell<u32>,
     thread_sink_cookie: Cell<u32>,
     key_sink_advised: Cell<bool>,
-    /// 组合的 sink 就是文本服务自己:Activate 时存下,Deactivate 时放掉(解开引用环)。
+    /// The composition sink is the text service itself: stored on Activate, released on Deactivate (to break the reference cycle).
     comp_sink: RefCell<Option<ITfCompositionSink>>,
     focus_doc: RefCell<Option<ITfDocumentMgr>>,
     last_context: RefCell<Option<ITfContext>>,
@@ -102,7 +102,7 @@ struct Core {
     composition_ctx: RefCell<Option<ITfContext>>,
     window: RefCell<Option<Rc<CandidateWindow>>>,
     proxy: RefCell<ProxyClient>,
-    /// 按下时吃了的键,抬起也吃掉,免得应用只看到半截按键。
+    /// A key consumed on key down is also consumed on key up, so the application does not see half a keypress.
     eaten_keys: RefCell<HashSet<usize>>,
 }
 
@@ -164,7 +164,7 @@ impl Core {
             }
         }));
         *self.window.borrow_mut() = Some(Rc::new(window));
-        // 激活时输入框已经有焦点(切换输入法):记下它。不用通知代理:第一个字母才开始组合,才连代理。
+        // On activation the input box already has focus (IME switch): note it. No need to notify the proxy: composition only starts with the first letter, and only then is the proxy connected.
         if let Ok(doc) = unsafe { thread_mgr.GetFocus() } {
             *self.focus_doc.borrow_mut() = Some(doc);
         }
@@ -199,7 +199,7 @@ impl Core {
         self.client_id.set(0);
     }
 
-    /// 文档焦点换了(切窗口、切输入框):丢掉当前组合,放手会话。
+    /// Document focus changed (switched window or input box): drop the current composition and release the session.
     fn on_doc_focus(self: &Rc<Self>, focus: Option<&ITfDocumentMgr>) {
         let same = {
             let cur = self.focus_doc.borrow();
@@ -217,7 +217,7 @@ impl Core {
     }
 
     fn on_composition_terminated(self: &Rc<Self>, composition: Option<&ITfComposition>) {
-        // 应用自己结束了组合(例如点了别处):本地状态作废,代理那边的组合也重置。
+        // The application ended the composition itself (for example by clicking elsewhere): local state is discarded, and the composition on the proxy side is reset too.
         let same = match (self.composition.borrow().as_ref(), composition) {
             (Some(a), Some(b)) => a.as_raw() == b.as_raw(),
             _ => false,
@@ -232,18 +232,18 @@ impl Core {
 
     fn release_focus(&self) {
         self.hide_window();
-        let _ = self.proxy.borrow_mut().focus(false); // 重置组合并放手会话;失败(代理不在)就算了
+        let _ = self.proxy.borrow_mut().focus(false); // reset the composition and release the session; if that fails (proxy not running), ignore it
     }
 
     fn process_key(self: &Rc<Self>, context: &ITfContext, wp: usize, lp: isize, probe: bool) -> bool {
         let mods = current_mods();
         let keysym = keysym_from_key(wp as u32, lp);
         if keysym == 0 || is_modifier_keysym(keysym) {
-            return false; // 不认识的键和单独的修饰键(语音键接入后另议)
+            return false; // Unrecognized keys and standalone modifier keys (to be decided once voice keys are added)
         }
-        // 这些键代理也会交还应用(见 Connection::on_key),在这里就挡掉,省一次管道往返:
-        // 带 Ctrl、Alt、Super、Shift 的键(与 IBus 前端一致,字母加 Shift 也交还应用);
-        // 没有组合时除小写字母以外的键(字母开始组合)。
+        // the proxy also hands these keys back to the application (see Connection::on_key), so they are filtered out here to save a pipe round trip:
+        // Keys with Ctrl, Alt, Super or Shift (consistent with the IBus frontend; letters with Shift are also handed back to the application);
+        // Keys other than lowercase letters when there is no composition (letters start a composition).
         if mods & (MOD_CTRL | MOD_ALT | MOD_SUPER | MOD_SHIFT) != 0 {
             return false;
         }
@@ -270,7 +270,7 @@ impl Core {
     }
 
     fn apply_effects(self: &Rc<Self>, context: &ITfContext, effects: Vec<Effect>, synchronous: bool) -> bool {
-        let core = self.clone(); // 异步会话到来时服务可能已被应用放手:闭包持有 Core
+        let core = self.clone(); // the service may already have been released by the application when the async session arrives: the closure holds Core
         let ctx = context.clone();
         let session = EditSession::new(move |ec| core.apply_in_session(ec, &ctx, effects));
         let flags = TF_ES_READWRITE | if synchronous { TF_ES_SYNC } else { TF_ES_ASYNCDONTCARE };
@@ -290,7 +290,7 @@ impl Core {
         Ok(())
     }
 
-    /// 上屏:有组合就把预编辑换成文字并结束组合;没有组合就在选区处插入。光标落在文字之后。
+    /// Commit: if there is a composition, replace the preedit with the text and end the composition; if not, insert at the selection. The cursor ends up after the text.
     fn commit_text(self: &Rc<Self>, ec: u32, context: &ITfContext, text: &[u16]) -> Result<()> {
         if text.is_empty() {
             return Ok(());
@@ -316,7 +316,7 @@ impl Core {
         Ok(())
     }
 
-    /// 显示或更新组合(预编辑)和候选窗;composing 为假就收掉。
+    /// Show or update the composition (preedit) and the candidate window; hide them when composing is false.
     fn show_composition(self: &Rc<Self>, ec: u32, context: &ITfContext, state: &RenderState) -> Result<()> {
         if !state.composing {
             if self.composition.borrow().is_some() {
@@ -341,7 +341,7 @@ impl Core {
             let range = comp.GetRange()?;
             range.SetText(ec, 0, &preedit)?;
 
-            // 编辑光标放在预编辑里 cursor 的位置。
+            // Place the edit cursor at the cursor position within the preedit.
             if let Ok(caret) = range.Clone() {
                 let mut moved = 0i32;
                 let _ = caret.Collapse(ec, TF_ANCHOR_START);
@@ -350,10 +350,10 @@ impl Core {
                 set_caret(ec, context, &caret);
             }
 
-            // 组合文字的屏幕位置。取不到(应用不支持)就没有候选窗,拼音仍然在预编辑里。
+            // Screen position of the composition text. If it cannot be obtained (application does not support it), there is no candidate window, but the pinyin is still in the preedit.
             let mut rc = windows::Win32::Foundation::RECT::default();
             let mut clipped = BOOL(0);
-            // 空范围有的应用报不出位置:没有候选窗,拼音仍然在预编辑里。
+            // Some applications cannot report a position for an empty range: no candidate window, but the pinyin is still in the preedit.
             let located = context.GetActiveView().and_then(|view| view.GetTextExt(ec, &range, &mut rc, &mut clipped));
             if let Some(window) = self.window() {
                 if located.is_ok() {
@@ -380,7 +380,7 @@ impl Core {
         }
     }
 
-    /// 失焦或停用时丢弃还在的组合:删掉预编辑文字。此刻不一定在回调里能同步请求会话,所以用异步。
+    /// On focus loss or deactivation, drop any remaining composition: delete the preedit text. The session cannot always be requested synchronously inside the callback at this point, so it is asynchronous.
     fn cancel_composition(&self) {
         let comp = self.composition.borrow_mut().take();
         let ctx = self.composition_ctx.borrow_mut().take();
@@ -404,7 +404,7 @@ unsafe fn set_caret(ec: u32, context: &ITfContext, range: &ITfRange) {
     drop(std::mem::ManuallyDrop::into_inner(sel.range));
 }
 
-// ---- COM 对象 ----
+// ---- COM objects ----
 
 #[implement(ITfTextInputProcessorEx, ITfThreadMgrEventSink, ITfKeyEventSink, ITfCompositionSink)]
 pub struct TextService {
@@ -501,7 +501,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         })
         .or(Ok(BOOL(0)))
     }
-    // 抬起:按下时吃了的键,抬起也吃掉,免得应用只看到半截按键。
+    // Key-up: a key consumed on key down is also consumed on key up, so the application does not see half a keypress.
     fn OnTestKeyUp(&self, _pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
         Ok(BOOL(guard(false, || self.core.eaten_keys.borrow().contains(&wparam.0)) as i32))
     }

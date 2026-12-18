@@ -1,54 +1,54 @@
-//! 核心对外的数据类型:拼音结果、候选页、调用失败、画给用户看的状态。
+//! The core's public data types: pinyin results, candidate pages, call failures, and the state shown to the user.
 //!
-//! 适配层只看到这里的类型,不需要依赖 `pinshuo-proto`(协议生成代码)。
-//! 字段含义与 `protocol/client/client.proto` 一致。
+//! The adapter sees only the types here and does not need to depend on `pinshuo-proto` (the generated protocol code).
+//! Field meanings match `protocol/client/client.proto`.
 
 use pinshuo_proto::client as pb;
 
-/// 候选页。`texts` 只有当前页,每页多少个由 Gateway 决定(`page_size` 回显)。
+/// Candidate page. `texts` holds only the current page; the number per page is decided by the Gateway (echoed as `page_size`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CandidatePageView {
-    /// 候选快照号。组合变化时更新;选词时回传,Gateway 据此判断候选是否已过期。
+    /// Candidate snapshot number. Updated when the composition changes; sent back when picking so the Gateway can tell whether the candidates have expired.
     pub snapshot: u64,
-    /// 当前页,从 0 开始。
+    /// Current page, starting from 0.
     pub page_index: u32,
-    /// 总页数。
+    /// Total number of pages.
     pub page_count: u32,
-    /// 每页候选数。
+    /// Number of candidates per page.
     pub page_size: u32,
-    /// 候选总数。
+    /// Total number of candidates.
     pub total: u32,
-    /// 当前页的候选文字。含输入内容:只用于显示,不进日志。
+    /// Candidate texts on the current page. Contains input: only for display, never logged.
     pub texts: Vec<String>,
-    /// 高亮项在当前页内的下标。空格上屏的就是它。页为空时为 0。
+    /// Index within the current page of the highlighted item. Space commits this one. 0 when the page is empty.
     pub highlight_in_page: u32,
 }
 
-/// 拼音按键的结果(`PinyinOutcome`)。
+/// Result of a pinyin key (`PinyinOutcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// 未处理:按键原样交还应用。
+    /// Unhandled: the key is handed back to the application as is.
     Unhandled,
-    /// 组词中:预编辑和候选已更新。
+    /// Composing: the preedit and candidates have been updated.
     Composing,
-    /// 取消:组合已清空,不上屏。
+    /// Cancelled: the composition is cleared; nothing is committed.
     Cancelled,
-    /// 已上屏:`commit_text` 是要上屏的文字。
+    /// Committed: `commit_text` is the text to commit.
     Committed,
 }
 
-/// Gateway 返回的业务错误码(`ClientErrorCode`)。mini 用到的全部列出;未知的编码归为 `Unspecified`。
+/// Business error codes returned by the Gateway (`ClientErrorCode`). All the ones mini uses are listed; unknown codes map to `Unspecified`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     Unspecified,
     InvalidRequest,
-    /// 会话不存在或已关闭(例如 Gateway 重启过)。
+    /// The session does not exist or has been closed (for example after a Gateway restart).
     UnknownSession,
-    /// 拼音能力不可用(后端降级或不可用)。按键应交还应用,会话仍有效。
+    /// Pinyin capability unavailable (backend degraded or unavailable). Keys should be handed back to the application; the session remains valid.
     CapabilityUnavailable,
-    /// 候选快照已过期。
+    /// The candidate snapshot has expired.
     StaleCandidates,
-    /// `index_in_page` 超出当前页。
+    /// `index_in_page` is beyond the current page.
     InvalidCandidate,
     Internal,
 }
@@ -67,18 +67,18 @@ impl ErrorCode {
     }
 }
 
-/// 调用失败的两类:传输层(连不上、超时、gRPC 状态错误、响应缺结果),或 Gateway 明确拒绝(`ClientError`)。
+/// Two kinds of call failure: the transport layer (cannot connect, timeout, gRPC status error, response missing its result), or an explicit refusal by the Gateway (`ClientError`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
     Transport,
     Refused,
 }
 
-/// 一次调用的失败。`detail` 只含方法名、gRPC 状态码或错误码,不含输入内容,可以直接写进日志。
+/// A failed call. `detail` contains only the method name, gRPC status code or error code, never input, and can be written to the log directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallFailure {
     pub kind: FailureKind,
-    /// 只有 `Refused` 时有意义;`Transport` 时为 `Unspecified`。
+    /// Meaningful only for `Refused`; `Unspecified` for `Transport`.
     pub code: ErrorCode,
     pub detail: String,
 }
@@ -89,51 +89,51 @@ impl CallFailure {
     }
 }
 
-/// `PinyinKey`、`PinyinSelect` 的结果。
+/// Result of `PinyinKey` and `PinyinSelect`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinyinReply {
     pub outcome: Outcome,
-    /// 仅 `Committed` 时有效:要上屏的文字。含输入内容。
+    /// Valid only for `Committed`: the text to commit. Contains input.
     pub commit_text: String,
-    /// 预编辑:尚未上屏的拼音字母。部分选词后即为剩余拼音。含输入内容。
+    /// Preedit: the pinyin letters not yet committed. After a partial pick, these are the remaining pinyin. Contains input.
     pub preedit: String,
-    /// 预编辑中的光标位置,由 Gateway 给出,原样使用。
+    /// Cursor position within the preedit, given by the Gateway and used as is.
     pub cursor: u32,
-    /// 仍有候选时才有。
+    /// Present only while candidates remain.
     pub page: Option<CandidatePageView>,
-    /// 组合在 Gateway 上已丢失(后端断开、重连或不可用)。为真时,先清空本地预编辑,再应用本次结果。
+    /// The composition is lost on the Gateway (backend disconnected, reconnected or unavailable). When true, clear the local preedit first, then apply this result.
     pub composition_lost: bool,
 }
 
-/// 能力快照(`GetCapabilities`),只给适配层显示状态用。
+/// Capability snapshot (`GetCapabilities`), used only by the adapter to display status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Capabilities {
-    /// Gateway 报告的客户端协议版本。
+    /// The client protocol version reported by the Gateway.
     pub protocol_version: u32,
-    /// 拼音当前是否可用(`AVAILABLE` 或 `DEGRADED`)。
+    /// Whether pinyin is currently usable (`AVAILABLE` or `DEGRADED`).
     pub pinyin_usable: bool,
-    /// 给人看的简短说明,不含输入内容。
+    /// A short description for people; contains no input.
     pub pinyin_detail: String,
 }
 
-/// 翻页方向(`PageDirection`)。
+/// Paging direction (`PageDirection`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageDirection {
-    /// 上一页(PgUp)。
+    /// Previous page (PgUp).
     Previous,
-    /// 下一页(PgDn)。
+    /// Next page (PgDn).
     Next,
 }
 
-/// 画给用户看的拼音状态:适配层据此画预编辑和候选窗。
+/// Pinyin state drawn for the user: the adapter uses it to draw the preedit and candidate window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PinyinView {
-    /// 有组合。为假时适配层清空预编辑和候选窗。
+    /// Has a composition. When false, the adapter clears the preedit and candidate window.
     pub composing: bool,
-    /// 预编辑。含输入内容。
+    /// Preedit. Contains input.
     pub preedit: String,
-    /// 预编辑中的光标位置,原样来自 Gateway。
+    /// Cursor position within the preedit, taken as is from the Gateway.
     pub cursor: u32,
-    /// 当前页。
+    /// Current page.
     pub page: CandidatePageView,
 }

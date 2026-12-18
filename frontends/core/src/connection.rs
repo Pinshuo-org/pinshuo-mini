@@ -1,9 +1,9 @@
-//! 前端到 Gateway 的唯一连接:一个惰性的 tonic `Channel`,加上"带截止时间的同步调用"。对应完整版的 `gateway-connection.*`。
+//! The single connection from the frontend to the Gateway: a lazy tonic `Channel`, plus "synchronous calls with a deadline". Corresponds to `gateway-connection.*` in the full version.
 //!
-//! 线程模型:进程里有一个共享的 tokio 多线程运行时([`runtime`]),主线程用 `block_on(timeout(..))` 同步等待,
-//! 所以主线程最多等一个超时长度。不能在这个运行时的线程上调用同步方法(`block_on` 会 panic):适配层只在框架的主线程上调用。
+//! Threading model: the process has one shared tokio multi-thread runtime ([`runtime`]); the main thread waits synchronously with `block_on(timeout(..))`,
+//! so the main thread waits at most one timeout. Synchronous methods must not be called on this runtime's threads (`block_on` would panic): the adapter calls them only on the framework's main thread.
 //!
-//! 连接是惰性的:Gateway 还没起来也不会在创建时失败,按键时才连;Gateway 重启后下一次调用自动重连。
+//! The connection is lazy: it does not fail at creation even if the Gateway is not up yet; it connects on the first key. After a Gateway restart, the next call reconnects automatically.
 
 use std::future::Future;
 use std::sync::OnceLock;
@@ -15,7 +15,7 @@ use tonic::{Response, Status};
 
 use crate::address::GatewayAddress;
 
-/// 进程内共享的运行时。第一次用到时才创建。
+/// Runtime shared within the process. Created on first use.
 pub fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -28,12 +28,12 @@ pub fn runtime() -> &'static Runtime {
     })
 }
 
-/// 在主线程上同步等一次 gRPC 调用,最多 `timeout`。超时返回 `DeadlineExceeded`。
+/// Waits synchronously on one gRPC call on the main thread, for at most `timeout`. Returns `DeadlineExceeded` on timeout.
 pub(crate) fn call_with_deadline<T>(
     timeout: Duration,
     fut: impl Future<Output = Result<Response<T>, Status>>,
 ) -> Result<T, Status> {
-    // timeout() 要在运行时上下文里创建(它建一个定时器),所以包进 async 块再 block_on。
+    // timeout() must be created inside the runtime context (it creates a timer), so it is wrapped in an async block before block_on.
     match runtime().block_on(async move { tokio::time::timeout(timeout, fut).await }) {
         Ok(Ok(response)) => Ok(response.into_inner()),
         Ok(Err(status)) => Err(status),
@@ -41,20 +41,20 @@ pub(crate) fn call_with_deadline<T>(
     }
 }
 
-/// 到 Gateway 的连接。克隆很便宜(共享同一个 channel)。
+/// Connection to the Gateway. Cloning is cheap (they share the same channel).
 #[derive(Clone)]
 pub struct Connection {
     channel: Channel,
 }
 
 impl Connection {
-    /// 创建惰性 channel。地址格式不对时报错;连接本身不在这里建立。
+    /// Creates a lazy channel. Reports an error when the address format is wrong; the connection itself is not established here.
     pub fn new(address: &GatewayAddress) -> Result<Self, String> {
         let _guard = runtime().enter();
         let channel = match address {
             GatewayAddress::Unix(path) => unix_channel(path)?,
             GatewayAddress::Tcp(addr) => Endpoint::from_shared(format!("http://{addr}"))
-                .map_err(|e| format!("Gateway 地址无效: {e}"))?
+                .map_err(|e| format!("invalid Gateway address: {e}"))?
                 .connect_timeout(Duration::from_secs(2))
                 .connect_lazy(),
         };
@@ -72,7 +72,7 @@ fn unix_channel(path: &std::path::Path) -> Result<Channel, String> {
     use tonic::codegen::http::Uri;
 
     let path = path.to_path_buf();
-    // Endpoint 只是占位,真正的连接由 connector 完成。
+    // The Endpoint is only a placeholder; the real connection is made by the connector.
     Ok(
         Endpoint::from_static("http://pinshuo.local").connect_with_connector_lazy(
             tower::service_fn(move |_: Uri| {
@@ -85,5 +85,5 @@ fn unix_channel(path: &std::path::Path) -> Result<Channel, String> {
 
 #[cfg(not(unix))]
 fn unix_channel(_path: &std::path::Path) -> Result<Channel, String> {
-    Err("unix: 地址只在 Unix 系统上可用,这里请用 tcp:127.0.0.1:端口".to_string())
+    Err("unix: addresses are only available on Unix systems; use tcp:127.0.0.1:port here".to_string())
 }

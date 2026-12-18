@@ -1,10 +1,10 @@
-//! `ClientService` 的 gRPC 实现:每个 RPC 映射到会话(session.rs)或拼音(pinyin.rs)。
+//! gRPC implementation of `ClientService`: each RPC maps to a session (session.rs) or pinyin (pinyin.rs) operation.
 //!
-//! 约定:
-//! - 业务错误放在响应的 error 分支里(`ClientError`),gRPC 状态不用于业务错误。
-//!   未知或已关闭的会话、缺失字段、能力不可用,都是 `ClientError`,不是 gRPC 传输错误。
-//! - OpenSession 在拼音不可用时直接返回 CAPABILITY_UNAVAILABLE,不打开会话,前端可以稍后重试。
-//! - 连接编号由传输层放进请求扩展(`ConnId`),打开会话时记下它。
+//! Conventions:
+//! - Business errors go in the error branch of the response (`ClientError`); gRPC status is not used for business errors.
+//!   Unknown or closed sessions, missing fields and unavailable capabilities are all `ClientError`, not gRPC transport errors.
+//! - OpenSession returns CAPABILITY_UNAVAILABLE immediately when pinyin is unavailable, without opening a session; the frontend may retry later.
+//! - The connection ID is placed into the request extensions (`ConnId`) by the transport layer and recorded when a session is opened.
 
 use std::sync::Arc;
 
@@ -30,20 +30,20 @@ impl ClientServiceImpl {
         Self { core }
     }
 
-    /// 按会话 id 查找会话。空 id 是请求错误,找不到是 UNKNOWN_SESSION。
+    /// Looks up a session by session id. An empty id is a request error; not found is UNKNOWN_SESSION.
     fn session(&self, session_id: &str) -> Result<Arc<Session>, Failure> {
         if session_id.is_empty() {
-            return Err(Failure::invalid_request("会话标识为空"));
+            return Err(Failure::invalid_request("session identifier is empty"));
         }
         self.core
             .get(session_id)
             .ok_or_else(Failure::unknown_session)
     }
 
-    /// 打开会话。拼音不可用时失败;前端标识只做校验(非空、不超过 64 字节),不保存:它不影响任何后续行为。
+    /// Opens a session. Fails when pinyin is unavailable. The frontend identifier is only validated (non-empty, at most 64 bytes) and not stored: it does not affect any later behavior.
     fn open(&self, frontend_id: &str, conn: ConnId) -> Result<String, Failure> {
         if frontend_id.is_empty() || frontend_id.len() > 64 {
-            return Err(Failure::invalid_request("前端标识为空或超过 64 字节"));
+            return Err(Failure::invalid_request("frontend identifier is empty or longer than 64 bytes"));
         }
         self.core
             .gateway
@@ -51,12 +51,12 @@ impl ClientServiceImpl {
             .map_err(|err| Failure::unavailable(&err.to_string()))?;
         let id = session::new_session_id()?;
         if !self.core.insert(Session::new(id.clone(), conn)) {
-            return Err(Failure::unavailable("前端服务正在关闭,会话未打开"));
+            return Err(Failure::unavailable("frontend service is shutting down; the session was not opened"));
         }
         Ok(id)
     }
 
-    /// 关闭会话:先从会话表移出(之后任何查找都找不到),再释放它的后端占用。
+    /// Closes a session: first removes it from the session table (so any later lookup fails), then releases its backend resources.
     async fn close(&self, session_id: &str) -> Result<(), Failure> {
         let session = self.session(session_id)?;
         let removed = self
@@ -68,13 +68,13 @@ impl ClientServiceImpl {
     }
 }
 
-/// 从请求扩展里取出连接编号。传输层总是放入它;缺失时返回内部错误,不猜测。
+/// Takes the connection ID out of the request extensions. The transport layer always puts it there; if it is missing, an internal error is returned rather than guessing.
 fn connection_of<T>(request: &Request<T>) -> Result<ConnId, Failure> {
     request
         .extensions()
         .get::<ConnId>()
         .copied()
-        .ok_or_else(|| Failure::internal("连接信息缺失,会话未打开"))
+        .ok_or_else(|| Failure::internal("connection information is missing; the session was not opened"))
 }
 
 #[tonic::async_trait]

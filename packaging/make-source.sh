@@ -1,14 +1,14 @@
 #!/bin/bash
-# 生成发行版打包用的源码包(COPR、DEB 用;AUR 直接用 GitHub 的标签压缩包,不需要这个脚本)。
+# Generate the source packages for distribution packaging (used by COPR and DEB; AUR uses the GitHub tag archive directly and does not need this script).
 #
 #   packaging/make-source.sh --version X.Y.Z [--outdir DIR]
 #
-# 产物(都在 DIR 里,默认 packaging/dist):
-#   pinshuo-mini-X.Y.Z.tar.gz          源码:git 已跟踪的文件加未被忽略的新文件(取工作区内容,所以没提交的改动也在,方便本地试打包)
-#   pinshuo-mini-X.Y.Z-vendor.tar.xz   `cargo vendor --locked` 的结果(顶层目录 vendor/),打包环境没有网络时靠它构建
+# Output (all in DIR, default packaging/dist):
+#   pinshuo-mini-X.Y.Z.tar.gz          Source: git-tracked files plus new files that are not ignored (taken from the working tree, so uncommitted changes are included, for convenient local packaging tests)
+#   pinshuo-mini-X.Y.Z-vendor.tar.xz   Result of `cargo vendor --locked` (top-level directory vendor/); used for building when the packaging environment has no network
 #
-# 版本号只写进文件名和目录名;Cargo.toml 和 CMake 里的 0.1.0 是占位,不改。
-# 需要联网(下载 crate)。依赖版本由 Cargo.lock 决定。
+# The version number is written only into file names and directory names; the 0.1.0 in Cargo.toml and CMake is a placeholder and is not changed.
+# Requires the network (to download crates). Dependency versions are determined by Cargo.lock.
 set -euo pipefail
 
 version=""
@@ -32,7 +32,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cd "$root"
-# 删掉的文件还在索引里:过滤掉工作区里不存在的。
+# Deleted files are still in the index: filter out those that do not exist in the working tree.
 git ls-files -z --cached --others --exclude-standard \
     | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done \
     | tar --null -T - --transform "s,^,$name/," --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 -czf "$outdir/$name.tar.gz"

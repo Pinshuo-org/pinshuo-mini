@@ -1,4 +1,4 @@
-//! 日志里不能出现拼音、预编辑、候选和上屏文字。单独一个测试文件(单独一个进程):它设置日志文件的环境变量,不影响别的测试。
+//! Logs must not contain pinyin, preedit, candidates or committed text. This is a separate test file (a separate process): it sets the log file environment variable without affecting other tests.
 
 mod common;
 
@@ -14,7 +14,7 @@ fn the_proxy_log_never_contains_what_the_user_typed_or_the_candidates() {
     let mut h = Harness::start();
     {
         let mut c = h.connect();
-        // 正常输入、上屏、取消、重置、焦点离开
+        // normal input, commit, cancel, reset, focus out
         c.type_keys(&[K_H, K_A, K_O]);
         c.key(digit(1));
         c.type_keys(&[K_N, K_I]);
@@ -23,7 +23,7 @@ fn the_proxy_log_never_contains_what_the_user_typed_or_the_candidates() {
         c.request(&ToProxy::Reset);
         c.type_keys(&[K_H, K_A, K_O]);
         c.request(&ToProxy::Focus { focus_in: false });
-        // 失败路径:传输失败、能力不可用、会话过期、组合丢失
+        // failure paths: transport failure, capability unavailable, session expired, composition lost
         c.type_keys(&[K_H, K_A, K_O]);
         h.gateway.stop();
         c.key(K_SPACE);
@@ -39,11 +39,11 @@ fn the_proxy_log_never_contains_what_the_user_typed_or_the_candidates() {
     drop(h);
 
     let log = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(!log.is_empty(), "失败路径应当留下日志,否则这个测试什么也没检查");
+    assert!(!log.is_empty(), "failure paths should leave log lines, otherwise this test checks nothing");
     for secret in ["hao", "ni", "好", "你", "尼", "妮", "号", "浩"] {
-        // 日志行里的英文词里可能含 "ni"(例如 "connection" 没有,但保险起见按整词查)。
+        // English words in log lines may contain "ni" ("connection" does not, but match whole words to be safe).
         let hit = log.split(|c: char| !c.is_alphanumeric()).any(|w| w == secret) || (secret.chars().any(|c| !c.is_ascii()) && log.contains(secret));
-        assert!(!hit, "日志里出现了 {secret:?}:\n{log}");
+        assert!(!hit, "log contains {secret:?}:\n{log}");
     }
     let _ = std::fs::remove_file(&path);
 }

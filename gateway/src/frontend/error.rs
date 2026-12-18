@@ -1,8 +1,8 @@
-//! 前端服务的错误:两类。
+//! Frontend service errors: two kinds.
 //!
-//! - [`FrontendError`]:启动和运行时的传输层错误(绑定失败、服务异常结束)。对应 Gateway 进程的退出码 1。
-//! - [`Failure`]:业务错误,即 `client.proto` 的 `ClientError`。它进入响应的 error 分支,不会变成 gRPC 状态。
-//!   `invalidates` 表示这次失败之后,会话的拼音组合不再可信,需要丢弃。
+//! - [`FrontendError`]: transport-level errors at startup and at runtime (bind failure, service ended abnormally). They correspond to exit code 1 of the Gateway process.
+//! - [`Failure`]: business errors, i.e. `ClientError` in `client.proto`. They go into the error branch of the response and never become gRPC status.
+//!   `invalidates` means that after this failure the session's pinyin composition can no longer be trusted and must be discarded.
 
 use std::io;
 use std::path::PathBuf;
@@ -10,44 +10,44 @@ use std::path::PathBuf;
 use pinshuo_proto::client as pb;
 use pinshuo_proto::client::ClientErrorCode;
 
-/// 前端监听和服务的错误。信息只说明地址和原因。
+/// Errors from the frontend listener and service. Messages only state the address and the cause.
 #[derive(Debug, thiserror::Error)]
 pub enum FrontendError {
-    /// 监听地址已被占用(端口已被别的进程使用)。
-    #[error("监听地址 {address} 已被占用")]
+    /// The listen address is already in use (the port is used by another process).
+    #[error("listen address {address} is already in use")]
     AddressInUse { address: String },
 
-    /// Unix socket 路径已存在。Gateway 不覆盖、不删除已有文件,由使用者处理。
-    #[error("unix socket 路径已存在,不会覆盖: {}", path.display())]
+    /// The Unix socket path already exists. The Gateway does not overwrite or delete existing files; the user must handle it.
+    #[error("unix socket path already exists and will not be overwritten: {}", path.display())]
     SocketPathExists { path: PathBuf },
 
-    /// Unix socket 路径的父目录不存在。
-    #[error("unix socket 路径的父目录不存在: {}", path.display())]
+    /// The parent directory of the Unix socket path does not exist.
+    #[error("parent directory of the unix socket path does not exist: {}", path.display())]
     SocketParentMissing { path: PathBuf },
 
-    /// 其他绑定失败。
-    #[error("监听 {address} 失败: {source}")]
+    /// Other bind failure.
+    #[error("failed to listen on {address}: {source}")]
     Bind {
         address: String,
         #[source]
         source: io::Error,
     },
 
-    /// 服务运行时的传输错误。
-    #[error("前端服务运行失败: {0}")]
+    /// Transport error while the service runs.
+    #[error("frontend service failed: {0}")]
     Serve(#[from] tonic::transport::Error),
 
-    /// 服务任务异常结束(例如 panic)。
-    #[error("前端服务任务异常结束: {0}")]
+    /// The service task ended abnormally (for example, a panic).
+    #[error("frontend service task ended abnormally: {0}")]
     Join(#[from] tokio::task::JoinError),
 }
 
-/// 业务失败:对应 `ClientError`。`message` 是给人看的简短说明,不含识别文字或拼音内容。
+/// Business failure: corresponds to `ClientError`. `message` is a short explanation for humans and contains no recognized text or pinyin content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub code: ClientErrorCode,
     pub message: String,
-    /// 为真:会话的拼音组合不可信(后端可能仍持有它),需要丢弃,并在下次使用前重置后端。
+    /// True: the session's pinyin composition cannot be trusted (the backend may still hold it); it must be discarded and the backend reset before the next use.
     pub invalidates: bool,
 }
 
@@ -60,28 +60,28 @@ impl Failure {
         }
     }
 
-    /// 能力不可用:后端不可用、调用超时或断开。前端应把按键交还应用。
-    /// `detail` 是 Gateway 给出的说明(不含输入内容),附在说明后面。
+    /// Capability unavailable: the backend is unavailable, the call timed out, or it disconnected. The frontend should hand the key back to the application.
+    /// `detail` is the explanation given by the Gateway (containing no input content), appended after the message.
     pub fn unavailable(detail: &str) -> Self {
         Self::new(
             ClientErrorCode::CapabilityUnavailable,
-            format!("拼音能力不可用,按键已交还应用:{detail}"),
+            format!("pinyin capability unavailable; the key was handed back to the application: {detail}"),
             true,
         )
     }
 
-    /// 组合已丢弃:后端断开、重连或不可用时,会话里未完成的拼音组合被结束。
-    /// 前端应清空预编辑并把按键交还应用;之后第一次成功的按键或选词结果里带 `composition_lost`。
+    /// Composition discarded: when the backend disconnects, reconnects or becomes unavailable, the session's unfinished pinyin composition is ended.
+    /// The frontend should clear the preedit and hand the key back to the application; the first successful key or selection result afterwards carries `composition_lost`.
     pub fn composition_lost() -> Self {
         Self::new(
             ClientErrorCode::CapabilityUnavailable,
-            "后端连接已变化,拼音组合已丢弃,按键已交还应用",
+            "backend connection changed; the pinyin composition was discarded and the key was handed back to the application",
             false,
         )
     }
 
     pub fn unknown_session() -> Self {
-        Self::new(ClientErrorCode::UnknownSession, "会话不存在或已关闭", false)
+        Self::new(ClientErrorCode::UnknownSession, "session does not exist or has been closed", false)
     }
 
     pub fn invalid_request(message: &str) -> Self {
@@ -91,7 +91,7 @@ impl Failure {
     pub fn stale_candidates() -> Self {
         Self::new(
             ClientErrorCode::StaleCandidates,
-            "候选已过期或当前没有候选",
+            "candidates have expired or there are no candidates",
             false,
         )
     }
@@ -99,7 +99,7 @@ impl Failure {
     pub fn invalid_candidate() -> Self {
         Self::new(
             ClientErrorCode::InvalidCandidate,
-            "候选下标超出当前页",
+            "candidate index is outside the current page",
             false,
         )
     }
@@ -108,7 +108,7 @@ impl Failure {
         Self::new(ClientErrorCode::Internal, message, true)
     }
 
-    /// 转成协议消息。
+    /// Converts to a protocol message.
     pub fn to_proto(&self) -> pb::ClientError {
         pb::ClientError {
             code: self.code as i32,

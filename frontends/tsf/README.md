@@ -1,126 +1,126 @@
-# Windows TSF 前端(`frontends/tsf`)
+# Windows TSF frontend (`frontends/tsf`)
 
-拼说mini 的 Windows 文本服务(TSF)前端,只做拼音。**在 GitHub Actions 的 `windows-latest` 上跑过:命名管道测试(权限、低完整性标签、拒绝远程客户端、单实例、断开清理等)原生通过;桌面端到端测试在 zh-CN 加进语言列表后 9 项断言全部通过**(DLL 被加载、代理启动并监听、预编辑是 TSF 组合、候选窗出现、数字键上屏、无组合时空格交还应用)。连续两次运行通过。构建、Linux 上的逻辑测试、交叉编译和 NSIS 安装包在容器里跑过;安装包的安装和卸载、个人桌面版 Windows 上的行为没有验证。
+The Windows TSF text-service frontend of Pinshuo mini, pinyin only. **Run on a GitHub Actions `windows-latest` runner: the named-pipe tests (permissions, low integrity label, remote-client rejection, single instance, disconnect cleanup, etc.) pass natively; the desktop end-to-end test passes all 9 assertions after zh-CN is added to the language list** (the DLL is loaded, the proxy starts and listens, the preedit is a TSF composition, the candidate window appears, a digit key commits, and a space with no composition is handed back to the application). Two consecutive runs passed. The build, the Linux logic tests, cross-compilation and the NSIS installer were run in a container; installing and uninstalling the installer, and behavior on a personal (non-enterprise) desktop edition of Windows, have not been verified.
 
-**前提:用户的语言列表里要有中文(zh-CN)。** 配置文件登记在 zh-CN 下,系统的语言列表里没有它时不会加载 DLL:输入法看上去已激活,按键却原样交给应用,代理也不会启动。第一次在 runner 上跑就是这样失败的(默认只有 en-US)。CI 里用 `Set-WinUserLanguageList` 加入 zh-CN 后通过。
+**Prerequisite: the user's language list must include Chinese (zh-CN).** The profile is registered under zh-CN. Without it in the system language list the DLL is not loaded: the input method looks active, but keys pass straight through to the application and the proxy does not start. This is how the first run on the runner failed (the default list has only en-US). CI adds zh-CN with `Set-WinUserLanguageList` and then passes.
 
-结构沿用完整版的 TSF 前端:DLL 要被加载进每一个应用,所以只做薄薄一层 COM,不带 gRPC;按键经命名管道交给一个每用户一个的代理进程,代理用 `frontends/core`(`pinshuo-frontend-core`)里的拼音控制器连 Gateway。这个目录是**独立的 Cargo 工作区**(有自己的 `Cargo.toml` 和 `Cargo.lock`),通过路径依赖用根工作区的 `frontends/core` 和 `crates/pinshuo-proto`。
+The structure follows the full version's TSF frontend. The DLL is loaded into every application, so it is only a thin COM layer with no gRPC. Keys go over a named pipe to one proxy process per user, which uses the pinyin controller in `frontends/core` (`pinshuo-frontend-core`) to talk to the Gateway. This directory is a **standalone Cargo workspace** (with its own `Cargo.toml` and `Cargo.lock`) and uses `frontends/core` and `crates/pinshuo-proto` from the root workspace as path dependencies.
 
-## 与完整版的差别
+## Differences from the full version
 
-- 只有拼音。没有语音、界面辅助进程、候选卡片、悬浮工具栏、托盘、符号设置、词库、事件流。
-- 候选画在 DLL 自己的 GDI 候选窗里(类名 `PinshuoMiniCandidateWindow`)。
-- 线协议去掉了 `Caret`(0x06)和 `Render` 末尾的 `card` 标志,其余字节与完整版一致。
-- 名字全部带 mini,不会和完整版冲突(见下表)。
+- Pinyin only. No voice, UI helper process, candidate cards, floating toolbar, tray, symbol settings, lexicon or event stream.
+- Candidates are drawn in the DLL's own GDI candidate window (class name `PinshuoMiniCandidateWindow`).
+- The wire protocol drops `Caret` (0x06) and the trailing `card` flag of `Render`; the other bytes match the full version.
+- All names carry the mini suffix so they do not conflict with the full version (see the table below).
 
-| 项 | 取值 |
+| Item | Value |
 | --- | --- |
 | DLL | `pinshuo_mini_tsf.dll` |
-| 代理 | `pinshuo-mini-proxy.exe`(DLL 在自己所在目录找它,第一个字母键时才拉起) |
+| Proxy | `pinshuo-mini-proxy.exe` (the DLL looks for it in its own directory and starts it on the first letter key) |
 | CLSID | `{ACA3475B-A4E4-400A-B75D-E3ED2ED36363}` |
-| 语言配置 GUID | `{BA5073AE-1544-4A8B-9878-95C208F239AC}` |
-| 显示名 | `拼说mini`(语言 0x0804,注册时 `bEnabledByDefault=false`:只注册,不启用) |
-| 命名管道 | `\\.\pipe\pinshuo-mini-tsf-<用户SID>` |
-| 单实例互斥量 | `Local\pinshuo-mini-tsf-proxy-<用户SID>` |
-| 环境变量 | `PINSHUO_MINI_GATEWAY`、`PINSHUO_MINI_TSF_PIPE`(测试用管道名)、`PINSHUO_MINI_PROXY_LOG`(日志文件) |
-| 配置文件 | `%APPDATA%\pinshuo-mini\frontend.toml` |
-| 安装包 | `pinshuo-mini-windows-x86_64-setup.exe`,卸载键 `PinshuoMini` |
-| 镜像与卷前缀 | `pinshuo-mini-tsf` |
+| Language profile GUID | `{BA5073AE-1544-4A8B-9878-95C208F239AC}` |
+| Display name | `拼说mini` (language 0x0804; registered with `bEnabledByDefault=false`: registered only, not enabled) |
+| Named pipe | `\\.\pipe\pinshuo-mini-tsf-<user SID>` |
+| Single-instance mutex | `Local\pinshuo-mini-tsf-proxy-<user SID>` |
+| Environment variables | `PINSHUO_MINI_GATEWAY`, `PINSHUO_MINI_TSF_PIPE` (pipe name for tests), `PINSHUO_MINI_PROXY_LOG` (log file) |
+| Config file | `%APPDATA%\pinshuo-mini\frontend.toml` |
+| Installer | `pinshuo-mini-windows-x86_64-setup.exe`, uninstall key `PinshuoMini` |
+| Image and volume prefix | `pinshuo-mini-tsf` |
 
-## 布局
+## Layout
 
-| 目录 | crate | 作用 |
+| Directory | crate | Role |
 | --- | --- | --- |
-| `ipc/` | `pinshuo-mini-tsf-ipc` | DLL 与代理之间的线协议(`u32` 小端长度 + `u8` 类型 + 字段),黄金字节测试 |
-| `proxy/` | `pinshuo-mini-tsf-proxy`(库 `pinshuo_mini_tsf_proxy`,可执行文件 `pinshuo-mini-proxy`) | `addr` Gateway 地址解析;`host` 核心的 `UiHost`/`PinyinHost` 实现(收集效果);`conn` 一条连接一个控制器;`server` 主循环;`transport` 传输抽象;`winpipe` 命名管道(仅 Windows);`log` |
-| `dll/` | `pinshuo-mini-tsf-dll`(库 `pinshuo_mini_tsf`,cdylib) | `com` COM 类与注册;`service` 按键与组合;`client` 管道客户端;`keys` 虚拟键转 keysym;`window` GDI 候选窗;`text` UTF-16 换算 |
-| `desktop-test/` | `pinshuo-mini-tsf-desktop-test` | `fake-gateway`(只听回环 TCP 的假 Gateway,真 tonic 服务)和 Windows 桌面测试程序 `desktop-test` |
+| `ipc/` | `pinshuo-mini-tsf-ipc` | Wire protocol between the DLL and the proxy (`u32` little-endian length + `u8` type + fields), golden-byte tests |
+| `proxy/` | `pinshuo-mini-tsf-proxy` (library `pinshuo_mini_tsf_proxy`, executable `pinshuo-mini-proxy`) | `addr` Gateway address parsing; `host` implementations of the core's `UiHost`/`PinyinHost` (collect effects); `conn` one controller per connection; `server` main loop; `transport` transport abstraction; `winpipe` named pipe (Windows only); `log` |
+| `dll/` | `pinshuo-mini-tsf-dll` (library `pinshuo_mini_tsf`, cdylib) | `com` COM classes and registration; `service` keys and composition; `client` pipe client; `keys` virtual key to keysym; `window` GDI candidate window; `text` UTF-16 conversion |
+| `desktop-test/` | `pinshuo-mini-tsf-desktop-test` | `fake-gateway` (a fake Gateway that only listens on loopback TCP, a real tonic service) and the Windows desktop test program `desktop-test` |
 | `scripts/` | | `build.sh`、`build-installer.sh`、`sign.sh`、`register.ps1`、`desktop-test.ps1` |
-| `installer/` | | NSIS 脚本 `pinshuo-mini.nsi` |
+| `installer/` | | NSIS script `pinshuo-mini.nsi` |
 | `tests/` | | `run-in-container.sh` |
 
-## 按键规则
+## Key handling
 
-与 IBus 前端一致:抬起事件和带 Ctrl、Alt、Super、Shift 的键一律交还应用。没有组合时只有 a 到 z 会开始一个组合,空格、数字、Esc、翻页键、标点都交还应用;有组合时按键交给拼音控制器(数字选词、空格上屏、Esc 取消、翻页键翻页)。`OnTestKeyDown` 走探测(`probe`)请求,只回答"会不会吃掉",不碰 Gateway。焦点离开时先重置组合,再关会话,下次输入重新开会话。Gateway 不可用或传输失败时丢弃本地组合,按键交还应用。
+Consistent with the IBus frontend: key-release events and keys with Ctrl, Alt, Super or Shift are always handed back to the application. With no composition, only a to z start one; space, digits, Esc, paging keys and punctuation are handed back to the application. With a composition, keys go to the pinyin controller (digits select a candidate, space commits, Esc cancels, paging keys page). `OnTestKeyDown` sends a `probe` request that only answers "would this key be swallowed" and does not touch the Gateway. When focus leaves, the composition is reset first and then the session is closed; the next input opens a new session. If the Gateway is unavailable or the transport fails, the local composition is dropped and the key is handed back to the application.
 
-DLL 等代理应答最多 3500 毫秒(比核心的选词超时 2500 毫秒长一点)。
+The DLL waits at most 3500 ms for the proxy's reply (slightly longer than the core's 2500 ms candidate-selection timeout).
 
-## Gateway 地址
+## Gateway address
 
-代理的地址来源,优先级从高到低:
+The proxy's address sources, highest priority first:
 
-1. 环境变量 `PINSHUO_MINI_GATEWAY`。
-2. 配置文件 `%APPDATA%\pinshuo-mini\frontend.toml`,只认一个键 `gateway`,未知键报错:
+1. The environment variable `PINSHUO_MINI_GATEWAY`.
+2. The config file `%APPDATA%\pinshuo-mini\frontend.toml`. Only the key `gateway` is recognized; unknown keys are an error:
 
    ```toml
    gateway = "tcp:127.0.0.1:7001"
    ```
 
-**默认值是 `tcp:127.0.0.1:7001`**,即 `deploy/compose.tcp.yaml` 映射到宿主回环的端口,两处都没有配置时用它。写了但无效的值,代理报错退出(日志里写原因),不会退回默认值。Gateway 没起来不影响代理启动:连接是惰性的,连不上就把按键交还应用。
+**The default is `tcp:127.0.0.1:7001`**, the port that `deploy/compose.tcp.yaml` maps to the host's loopback; it is used when neither source is set. An invalid value that is set makes the proxy exit with an error (the reason is written to the log); it does not fall back to the default. The Gateway not running does not stop the proxy from starting: the connection is lazy, and if it cannot connect, keys are handed back to the application.
 
-## 怎么让 Windows 连上 Gateway
+## Connecting Windows to the Gateway
 
-Gateway 在容器里,容器里监听 `127.0.0.1` 时宿主经端口映射连不上(在本机 podman 6.2.1、rootless、pasta 下实验过);监听 `0.0.0.0` 才能映射出来。所以:
+The Gateway runs in a container. When it listens on `127.0.0.1` inside the container, the host cannot connect through the port mapping (tested with podman 6.2.1, rootless, pasta on this machine); it must listen on `0.0.0.0` to be mapped. So:
 
-- Gateway 多了配置项 `allow_non_loopback`(默认 false,仍然只接受回环地址)。
-- `deploy/compose.tcp.yaml` 让容器里的 Gateway 监听 `0.0.0.0:7001`,并把端口**只**映射到宿主的 `127.0.0.1:7001`。前端协议没有鉴权,映射到别的地址会把输入内容暴露出去。
-- 前端连 `tcp:127.0.0.1:7001`。
+- The Gateway has a new config option `allow_non_loopback` (default false; it still only accepts loopback addresses).
+- `deploy/compose.tcp.yaml` makes the Gateway in the container listen on `0.0.0.0:7001` and maps the port **only** to the host's `127.0.0.1:7001`. The frontend protocol has no authentication; mapping it to any other address would expose the typed input.
+- The frontend connects to `tcp:127.0.0.1:7001`.
 
 ```bash
 podman compose -f deploy/compose.tcp.yaml up -d --build
 ```
 
-验证过:Linux 上宿主经 `tcp:127.0.0.1:7001` 走完五步冒烟(`PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh`,CI 每次都跑)。**没验证:** Windows 上的 podman 把虚拟机里的端口转到 Windows 的 `127.0.0.1`,以及真的 TSF 代理连到容器里的 Gateway(Windows runner 没有 Linux 容器)。也可以在 Windows 本机直接跑 Gateway,但万象后端依赖 librime,没有 Windows 版。
+Verified: on Linux, the host runs the five-step smoke test over `tcp:127.0.0.1:7001` (`PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh`; CI runs it every time). **Not verified:** podman on Windows forwarding the VM's port to the Windows `127.0.0.1`, and a real TSF proxy connecting to the Gateway in the container (Windows runners have no Linux containers). The Gateway could also run directly on Windows, but the Wanxiang backend depends on librime, which has no Windows build.
 
-## 构建与测试
+## Build and test
 
-宿主需要 podman。Rust 工具链、`cargo-xwin`、`makensis` 都只在容器镜像里(`Containerfile`,镜像 `pinshuo-mini-tsf-test`),宿主不需要装。依赖和 Windows SDK 在 `lock`/`cross` 里联网下到卷里(`pinshuo-mini-tsf-cargo`、`-target`、`-xwin`),之后的 `cargo` 都是 `--offline --locked`。
+The host needs podman. The Rust toolchain, `cargo-xwin` and `makensis` are only in the container image (`Containerfile`, image `pinshuo-mini-tsf-test`); the host does not need them. Dependencies and the Windows SDK are downloaded over the network into volumes during `lock`/`cross` (`pinshuo-mini-tsf-cargo`, `-target`, `-xwin`); later `cargo` runs are all `--offline --locked`.
 
 ```bash
-frontends/tsf/tests/run-in-container.sh lock       # 生成/更新 Cargo.lock 并把依赖下到卷里(联网)
-frontends/tsf/tests/run-in-container.sh unit       # Linux 上 cargo test --workspace(--network=none)
-frontends/tsf/tests/run-in-container.sh cross      # 交叉编译到 x86_64-pc-windows-msvc,Windows 测试只 --no-run,产物放进 dist/x86_64/
-frontends/tsf/tests/run-in-container.sh installer  # 在 cross 的产物上用 makensis 生成安装包,放进 dist/
-frontends/tsf/tests/run-in-container.sh all        # unit、cross、installer
+frontends/tsf/tests/run-in-container.sh lock       # generate/update Cargo.lock and download dependencies into the volume (network)
+frontends/tsf/tests/run-in-container.sh unit       # cargo test --workspace on Linux (--network=none)
+frontends/tsf/tests/run-in-container.sh cross      # cross-compile for x86_64-pc-windows-msvc; Windows tests are --no-run only; artifacts go into dist/x86_64/
+frontends/tsf/tests/run-in-container.sh installer  # build the installer with makensis from the cross artifacts, into dist/
+frontends/tsf/tests/run-in-container.sh all        # unit, cross, installer
 ```
 
-`dist/` 已被 `frontends/tsf/.gitignore` 忽略。不用容器时:`scripts/build.sh [x86_64|i686|aarch64]` 和 `scripts/build-installer.sh`(需要 `cargo-xwin` 和 `makensis`);容器里只构建过 x86_64。
+`dist/` is ignored by `frontends/tsf/.gitignore`. Without a container: `scripts/build.sh [x86_64|i686|aarch64]` and `scripts/build-installer.sh` (they need `cargo-xwin` and `makensis`); only x86_64 has been built in the container.
 
-`unit` 跑的测试(Linux,共 43 个):
+Tests run by `unit` (Linux, 43 in total):
 
-- `dll`(8):`keys` 虚拟键转 keysym(字母、数字与小键盘、美式标点、回车区分小键盘、修饰键、未知键为 0),`text` UTF-16 偏移与代理对。
-- `ipc`(6):黄金字节(两个方向)、拒绝垃圾输入、帧长上限、有损 UTF-8 不 panic、`Caret` 不在 mini 协议里。
-- `proxy` 单元(9):`addr` 的优先级、空值、写错报错、未知键报错、配置目录;`host` 效果顺序和画面换算。
-- `proxy/tests/behavior.rs`(19):真的 `Server` + 真的 tonic 假 Gateway,回环 TCP 代替命名管道,线协议客户端扮演 DLL。场景:Hello/HelloAck;输入 `n i` 得到预编辑和第一页候选;数字上屏后先 `Commit` 再清空;空格上屏;翻页后选词;超出当前页的数字被吞掉且不发请求;Esc 取消不上屏;鼠标点选一行;抬起事件和各种修饰键不发请求;没有组合时只有字母开始组合、不开会话;探测不碰 Gateway 且不改状态;焦点离开先 Reset 再 CloseSession、再输入重新开会话;应用重置保留会话;连接断开也先 Reset 再关会话;`Bye`;两条连接各有会话;Gateway 停掉时丢弃组合并交还按键、Gateway 回来后恢复;拼音能力不可用;Gateway 丢了组合;版本不对、未知类型、方向不对、超长帧长只断开那一条连接;没有 Hello 就发按键。
-- `proxy/tests/logging.rs`(1):走一遍正常路径和各条失败路径,日志文件里不能出现拼音、预编辑、候选和上屏文字,并且日志不能是空的。
+- `dll` (8): `keys` virtual key to keysym (letters, digits and numeric keypad, US punctuation, Enter distinguished from keypad Enter, modifier keys, unknown keys map to 0); `text` UTF-16 offsets and surrogate pairs.
+- `ipc` (6): golden bytes (both directions), rejects garbage input, frame length limit, lossy UTF-8 does not panic, `Caret` is not in the mini protocol.
+- `proxy` unit tests (9): `addr` priority, empty values, malformed-value errors, unknown-key errors, config directory; `host` effect order and screen conversion.
+- `proxy/tests/behavior.rs` (19): a real `Server` and a real tonic fake Gateway, with loopback TCP in place of the named pipe and a wire-protocol client playing the DLL. Scenarios: Hello/HelloAck; typing `n i` gets the preedit and the first page of candidates; after a digit commit, `Commit` is sent before clearing; space commits; selecting after paging; digits beyond the current page are swallowed without a request; Esc cancels without committing; mouse-clicking a row; key releases and various modifier keys send no request; without a composition only letters start one and no session is opened; probes do not touch the Gateway or change state; focus loss sends Reset then CloseSession, and typing again opens a new session; app reset keeps the session; a dropped connection also sends Reset before closing the session; `Bye`; two connections each have their own session; when the Gateway stops the composition is dropped and keys are handed back, and it recovers when the Gateway returns; pinyin capability unavailable; the Gateway loses the composition; wrong version, unknown type, wrong direction or oversized frame length disconnect only that one connection; sending keys without Hello.
+- `proxy/tests/logging.rs` (1): runs the normal path and each failure path; the log file must not contain pinyin, preedit, candidate or committed text, and the log must not be empty.
 
-Windows 专用、只做了编译检查(`cargo xwin test --no-run`),**没有运行过**:
+Windows-only; only compile-checked (`cargo xwin test --no-run`), **not run**:
 
-- `proxy/tests/winpipe.rs`:真的命名管道。首实例抢占(同名第二个监听器被拒、被别的管道占了名字也被拒)、DACL 只有当前用户和应用容器、低完整性标签、拒绝远程客户端(尽力而为的间接验证,验证不了时打印说明)、坏帧只断开一条连接、突然断开后的清理、并发连接、`SECURITY_IDENTIFICATION` 客户端、停服后管道名释放、单实例互斥量(默认 `#[ignore]`)。
-- `desktop-test`:见下。
+- `proxy/tests/winpipe.rs`: a real named pipe. First-instance takeover (a second listener with the same name is rejected, and so is a name already taken by another pipe), a DACL granting only the current user and the app container, low integrity label, rejecting remote clients (a best-effort indirect check; it prints a note when it cannot verify), a bad frame disconnects only one connection, cleanup after a sudden disconnect, concurrent connections, `SECURITY_IDENTIFICATION` clients, the pipe name is released after the server stops, and the single-instance mutex (`#[ignore]` by default).
+- `desktop-test`: see below.
 
-变异检查:把 `proxy/src/conn.rs` 里 `on_key` 的"抬起事件和修饰键交还应用"判断改成永远不成立,`behavior` 里有 2 个测试变红(`releases_and_modifier_chords_are_handed_back_without_a_request`、`a_probe_answers_without_changing_anything`),改回后恢复全绿。
+Mutation check: making the "key release and modifier keys are handed back to the application" check in `on_key` in `proxy/src/conn.rs` never true turns 2 `behavior` tests red (`releases_and_modifier_chords_are_handed_back_without_a_request` and `a_probe_answers_without_changing_anything`); reverting it restores all green.
 
-`cross` 与 `installer` 的结果:`pinshuo_mini_tsf.dll`(约 228 KB)、`pinshuo-mini-proxy.exe`(约 1.6 MB)、`desktop-test.exe`、`fake-gateway.exe` 都是 PE32+ x86-64;安装包 `pinshuo-mini-windows-x86_64-setup.exe` 约 800 KB,`file` 识别为 Nullsoft 安装器。构建没有警告。
+Results of `cross` and `installer`: `pinshuo_mini_tsf.dll` (about 228 KB), `pinshuo-mini-proxy.exe` (about 1.6 MB), `desktop-test.exe` and `fake-gateway.exe` are all PE32+ x86-64; the installer `pinshuo-mini-windows-x86_64-setup.exe` is about 800 KB and `file` identifies it as a Nullsoft installer. The build produced no warnings.
 
-## 在 Windows 上手动验证(没有做过)
+## Manual verification on Windows (not done)
 
-下面是写给将来要在真实 Windows 上验证的人的步骤,**未经验证**:
+The steps below are for whoever verifies this on real Windows later. **Unverified**:
 
-1. 管理员 PowerShell:`.\scripts\register.ps1 -Dir .\dist\x86_64`(卸载加 `-Unregister`)。注册只让系统认得"拼说mini",不会设成当前输入法。
-2. 交互式桌面会话里:`.\scripts\desktop-test.ps1 -Dir .\dist\x86_64 -Out C:\temp\pinshuo-mini-desktop`。它启动 `fake-gateway.exe`,再运行 `desktop-test.exe`:只对测试进程自己激活输入法,敲 `n i`,断言组合期间缓冲区为空、候选窗可见,再敲 `1` 上屏"你",随后一个空格得到"你 "。会话 0(SSH)里没有桌面,不能跑。
-3. 或者用安装包 `pinshuo-mini-windows-x86_64-setup.exe`(`/S` 静默),再在"设置 > 时间和语言 > 语言和区域 > 中文 > 键盘"里添加"拼说mini",并设置 `PINSHUO_MINI_GATEWAY` 或 `frontend.toml`。
+1. Administrator PowerShell: `.\scripts\register.ps1 -Dir .\dist\x86_64` (add `-Unregister` to uninstall). Registration only makes the system recognize the input method "拼说mini"; it does not make it the current one.
+2. In an interactive desktop session: `.\scripts\desktop-test.ps1 -Dir .\dist\x86_64 -Out C:\temp\pinshuo-mini-desktop`. It starts `fake-gateway.exe`, then runs `desktop-test.exe`: it activates the input method only for the test process itself, types `n i`, asserts that the buffer is empty during composition and the candidate window is visible, then types `1` to commit "你", and a following space gives "你 ". Session 0 (SSH) has no desktop and cannot run it.
+3. Or use the installer `pinshuo-mini-windows-x86_64-setup.exe` (`/S` for silent install), then add "拼说mini" under Settings > 时间和语言 > 语言和区域 > 中文 > 键盘 (the zh-CN Settings labels), and set `PINSHUO_MINI_GATEWAY` or `frontend.toml`.
 
-## 签名
+## Signing
 
-`scripts/sign.sh` 是签名钩子:设了 `PINSHUO_MINI_SIGN_CMD`(待签文件路径在 `$PINSHUO_MINI_SIGN_FILE`)就签载荷里的 DLL 和代理、卸载器和安装器;没设就提示后放过;`PINSHUO_MINI_REQUIRE_SIGN=1` 时没设就失败。只验证过"没设命令"的两条路径和一个占位命令,没有用真实证书签过。
+`scripts/sign.sh` is the signing hook. If `PINSHUO_MINI_SIGN_CMD` is set (the file path is in `$PINSHUO_MINI_SIGN_FILE`), it signs the DLL and proxy in the payload, the uninstaller and the installer; if not set, it prints a notice and continues; with `PINSHUO_MINI_REQUIRE_SIGN=1` it fails when not set. Only the two "command not set" paths and a placeholder command have been verified; nothing has been signed with a real certificate.
 
-## 日志
+## Logging
 
-只写方法名、状态码、错误码一类的短说明,不含拼音、预编辑、候选和上屏文字(`proxy/tests/logging.rs` 检查)。代理没有控制台:设了 `PINSHUO_MINI_PROXY_LOG` 就把日志追加到那个文件,Windows 上同时发给 `OutputDebugString`。
+Logs only brief notes such as method names, status codes and error codes. They never contain pinyin, preedit, candidate or committed text (checked by `proxy/tests/logging.rs`). The proxy has no console: if `PINSHUO_MINI_PROXY_LOG` is set, logs are appended to that file; on Windows they are also sent to `OutputDebugString`.
 
-## 其他
+## Other
 
-- Release 配置保持 `panic = "unwind"`,COM 入口用 `catch_unwind` 拦住 panic,不让它穿过 C 帧。
-- 代理主循环是单线程(核心控制器和 `Client` 用 `Rc`),读线程把任务投进通道。
-- 管道:重叠 I/O,DACL 只给当前用户和应用容器,低完整性标签,`PIPE_REJECT_REMOTE_CLIENTS`,`FILE_FLAG_FIRST_PIPE_INSTANCE`。这些都只在源码层面,没有在 Windows 上运行验证。
+- The release profile keeps `panic = "unwind"`; COM entry points use `catch_unwind` to stop panics so they do not unwind through C frames.
+- The proxy main loop is single-threaded (the core controller and `Client` use `Rc`); a reader thread sends tasks through a channel.
+- Pipe: overlapped I/O, a DACL granting only the current user and the app container, low integrity label, `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`. These exist only at the source level and have not been verified by running on Windows.

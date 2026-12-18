@@ -1,86 +1,86 @@
-# 开发与发布
+# Development and release
 
-拼说mini 的实现范围、进度、构建测试、持续集成和发布流程。产品介绍和安装见 [README.md](../README.md),组件关系见 [architecture.md](architecture.md)。
+Scope, progress, build and test, continuous integration, and the release process for Pinshuo mini. For the product overview and installation, see [README.md](../README.md); for how the components fit together, see [architecture.md](architecture.md).
 
-## 目标
+## Goal
 
-把 Pinshuo 的核心结构在本仓库里实现一遍,范围是两部分:
+Implement the core structure of Pinshuo again in this repository. The scope has two parts:
 
-- **Gateway**:会话的中枢,前端通过它拿到候选,后端通过它接入。
-- **万象拼音后端**:用 `librime` 驱动万象方案(`rime_wanxiang`)的拼音提供者,作为第一条要走通的路径。
+- **Gateway**: the hub of sessions. Frontends get candidates through it; backends connect through it.
+- **Wanxiang pinyin backend**: a pinyin provider that drives the Wanxiang scheme (`rime_wanxiang`) with `librime`; it is the first path to make work end to end.
 
-完整版里这两部分的设计见 Pinshuo 仓库的决策记录 `docs/decisions/0010-wanxiang-pinyin-provider.md` 和 `docs/decisions/0017-wanxiang-ffi-in-rust.md`。
+The design of these two parts in the full version is in the Pinshuo repository's decision records `docs/decisions/0010-wanxiang-pinyin-provider.md` and `docs/decisions/0017-wanxiang-ffi-in-rust.md`.
 
-## 范围
+## Scope
 
-- **只做拼音**:不做语音,也不做语音相关的协议、特性和错误码。
-- **一次只接一个拼音后端**:不做多路融合、候选来源和慢路淘汰。Gateway 配置里登记的拼音后端只有一个;可选的开源后端有万象(默认)、雾凇、白霜、青简(原型)、libime(原型),换后端是换配置加换容器,见 [`deploy/README.md`](../deploy/README.md#换后端)。后端的许可证核对见 [`compliance/open-source-pinyin-samples.md`](compliance/open-source-pinyin-samples.md)。
-- **前端用各平台的默认输入法框架**:Linux 上支持 IBus 和 fcitx5,Windows 上支持 TSF。候选用框架自带的候选窗显示(IBus 的 `IBusLookupTable`、fcitx5 的候选窗);TSF 没有通用的系统候选窗可用,由 DLL 自己画一个 GDI 窗口。**不做独立的候选面板或界面辅助进程**。命令行客户端只用于测试和冒烟,不是产品前端。
+- **Pinyin only**: no voice, and no voice-related protocol, features or error codes.
+- **Only one pinyin backend at a time**: no multi-backend fusion, candidate sources or slow-path elimination. The Gateway config registers only one pinyin backend. The optional open-source backends are Wanxiang (default), Rime-ice, Rime-frost, Qingjian (prototype) and libime (prototype). Switching backends means switching the config and the containers; see [`deploy/README.md`](../deploy/README.md#switching-backends). License checks for the backends are in [`compliance/open-source-pinyin-samples.md`](compliance/open-source-pinyin-samples.md).
+- **Frontends use each platform's default input method framework**: IBus and fcitx5 on Linux, TSF on Windows. Candidates are shown in the framework's own candidate window (IBus's `IBusLookupTable`, fcitx5's candidate window). TSF has no general system candidate window to use, so the DLL draws its own GDI window. **No standalone candidate panel and no UI helper process.** The command-line client is only for testing and smoke tests; it is not a product frontend.
 
-协议是完整版的子集,字段号和名字与完整版一致,见 [`protocol/README.md`](../protocol/README.md)。代码从完整版复制后精简,不引用完整版仓库。
+The protocol is a subset of the full version; field numbers and names match the full version. See [`protocol/README.md`](../protocol/README.md). The code was copied from the full version and trimmed; it does not reference the full version's repository.
 
-## 状态
+## Status
 
-进行中。
+In progress.
 
-| 步骤 | 内容 | 状态 |
+| Step | Content | Status |
 | --- | --- | --- |
-| M0 | 协议子集([`protocol/`](../protocol/README.md)) | 完成 |
-| M1 | 协议 crate([`crates/pinshuo-proto`](../crates/pinshuo-proto)) | 完成 |
-| M2 | 万象后端([`backends/wanxiang`](../backends/wanxiang/README.md)) | 完成(宿主机和 Fedora 45 容器里的真 `librime` 测试都通过) |
-| M3 | Gateway 核心([`gateway`](../gateway)):配置、后端登记、能力发现、健康检查、超时降级、断线重连 | 完成(没有前端服务) |
-| M4 | Gateway 的 `ClientService`(会话、拼音按键、翻页、选词、重置),供 IBus 引擎连接 | 完成(`gateway/tests/frontend.rs` 22 个集成测试:经真 gRPC 客户端,回环 TCP 和 unix socket 各有覆盖,后端为 MockIme,未用真 librime;`cargo test --offline --locked` 全工作区通过) |
-| M5 | 前端核心([`frontends/core`](../frontends/core/README.md),框架无关)和 IBus 引擎([`frontends/ibus`](../frontends/ibus/README.md),纯 Rust):按键转给 Gateway,候选交给 IBus 自带的候选表显示 | 完成(范围只到核心和 IBus:核心 45 个测试通过,对着进程内假 Gateway,未对接真 Gateway;IBus 在 Fedora 45 容器里 15 个单元测试和 35 项端到端检查全部通过,真 ibus-daemon 拉起引擎进程;未在真桌面会话或真应用里验证打字;fcitx5 和 TSF 未做) |
-| M5b | fcitx5 引擎([`frontends/fcitx5`](../frontends/fcitx5/README.md)):Rust cdylib 加一层 C++ 薄壳,用 fcitx5 自带的候选窗 | 完成(范围只到容器里的集成测试:Fedora 45、fcitx5 5.1.23,Rust 核心 14 个单元测试加 19 个 C ABI 测试,真 fcitx5 加载插件 7 个模式、拼音场景 16 个、壳回调 6 个全部通过,对着假 Gateway;RPM 打包检查 77 项通过;另有 COPR、AUR、APT 三条发行版通道的打包,见 [`packaging/`](../packaging/README.md);未在真桌面里验证打字,未对接真 Gateway) |
-| M5c | Windows TSF 前端([`frontends/tsf`](../frontends/tsf/README.md)):薄 TSF DLL 加代理进程,候选画在 DLL 自己的 GDI 窗口里;独立 Cargo 工作区 | 完成(Linux 上 43 个测试通过;`x86_64-pc-windows-msvc` 编出 DLL、代理和 NSIS 安装器;GitHub 的 `windows-latest` 上命名管道测试原生通过,桌面端到端 9 项断言在 zh-CN 加进语言列表后连续两次通过,**要求用户的语言列表里有 zh-CN**;安装包在 `windows-latest` 上静默安装后检查文件和注册表、对安装出来的副本再跑一遍桌面端到端、静默卸载后确认目录、注册表和代理进程都清理干净(`tsf-installer`);个人桌面版 Windows 未验证;只构建了 x86_64;连 Gateway 用 `deploy/compose.tcp.yaml`(容器监听 0.0.0.0,端口只映射到宿主 127.0.0.1),Linux 上走通五步冒烟,Windows 上 podman 的端口转发未验证,见该目录 README) |
-| M6 | 编排(`deploy/compose.yaml`、`gateway.toml`)、命令行客户端冒烟 | 完成(`tools/pinshuo-cli` 29 个测试:单元 10、集成 16、示例配置 3;`deploy/smoke.sh` 用测试方案(真 librime、真 Gateway、真 socket)连续两次通过全部五步;真实万象数据的冒烟归 M7;`cargo test --offline --locked` 全工作区 191 通过) |
-| M7 | 用真实万象数据,在各平台前端里端到端冒烟(含真桌面里的 IBus、fcitx5,真实 Windows 上的 TSF,以及 Windows 连 Gateway 的方式) | 未开始 |
-| M8 | 更多开源拼音后端(可切换的单后端):雾凇、白霜(万象后端镜像换数据,[`backends/wanxiang`](../backends/wanxiang/README.md#其他-rime-方案雾凇白霜))、青简([`backends/qingjian`](../backends/qingjian/README.md),原型)、libime([`backends/libime`](../backends/libime/README.md),原型) | 完成(范围到后端和编排:四个后端各用 `compose.yaml` 的 profile 服务加对应的 `gateway.<id>.example.toml` 起容器,经 mini 的 Gateway 用 `pinshuo-cli` 输入 `nihao`、选词上屏"你好"、翻页、重置,全部通过(雾凇 14 秒、白霜 24 秒就绪,青简和 libime 秒级);青简适配测试 6 项、libime 6 项在 Fedora 45 容器里对着真引擎通过,CI 的 `backends-extra` 跑同样的脚本;根工作区 `cargo test` 通过。**没有验证**:真桌面里的 IBus、fcitx5 打字(归 M7)、青简真词库(只用样例词库,候选很少)、libime 的延迟和质量、最终镜像在 GitHub 上的发布(`backends-extra` 已在 GitHub 上通过;发布的 `images` 任务要等下一次真实发布才会跑到)) |
+| M0 | Protocol subset ([`protocol/`](../protocol/README.md)) | Done |
+| M1 | Protocol crate ([`crates/pinshuo-proto`](../crates/pinshuo-proto)) | Done |
+| M2 | Wanxiang backend ([`backends/wanxiang`](../backends/wanxiang/README.md)) | Done (the real `librime` tests pass on the host and in a Fedora 45 container) |
+| M3 | Gateway core ([`gateway`](../gateway)): config, backend registration, capability discovery, health checks, fallback on timeout, reconnect after disconnect | Done (no frontend service) |
+| M4 | Gateway `ClientService` (sessions, pinyin keys, paging, picking, reset), for the IBus engine to connect to | Done (`gateway/tests/frontend.rs`, 22 integration tests: through a real gRPC client, covering both loopback TCP and Unix socket; the backend is MockIme, not the real librime; `cargo test --offline --locked` passes across the whole workspace) |
+| M5 | Frontend core ([`frontends/core`](../frontends/core/README.md), framework-independent) and the IBus engine ([`frontends/ibus`](../frontends/ibus/README.md), pure Rust): keys go to the Gateway, candidates are shown in IBus's own candidate table | Done (scope limited to the core and IBus: 45 core tests pass against an in-process fake Gateway, not a real Gateway; IBus passes 15 unit tests and 35 end-to-end checks in a Fedora 45 container, with a real ibus-daemon launching the engine process; typing has not been verified in a real desktop session or real application; fcitx5 and TSF were not done) |
+| M5b | fcitx5 engine ([`frontends/fcitx5`](../frontends/fcitx5/README.md)): Rust cdylib plus a thin C++ shell, using fcitx5's own candidate window | Done (scope limited to integration tests in a container: Fedora 45, fcitx5 5.1.23; 14 Rust core unit tests plus 19 C ABI tests; the real fcitx5 loads the plugin, with 7 modes, 16 pinyin scenarios and 6 shell callbacks all passing against a fake Gateway; 77 RPM packaging checks pass; packaging for three distribution channels (COPR, AUR, APT) is in [`packaging/`](../packaging/README.md); typing not verified on a real desktop; not connected to a real Gateway) |
+| M5c | Windows TSF frontend ([`frontends/tsf`](../frontends/tsf/README.md)): thin TSF DLL plus a proxy process, with candidates drawn in the DLL's own GDI window; separate Cargo workspace | Done (43 tests pass on Linux; the DLL, proxy and NSIS installer build for `x86_64-pc-windows-msvc`; the named-pipe tests pass natively on GitHub's `windows-latest`; the desktop end-to-end, 9 assertions, passed twice in a row after zh-CN was added to the language list, **which requires zh-CN in the user's language list**; the installer, on `windows-latest`, is silently installed and its files and registry checked, the desktop end-to-end is run again against the installed copy, then it is silently uninstalled and the directory, registry and proxy process are confirmed cleaned up (`tsf-installer`); a personal Windows desktop has not been verified; only x86_64 is built; the Gateway is reached with `deploy/compose.tcp.yaml` (container listens on 0.0.0.0, port mapped only to the host's 127.0.0.1); the five smoke-test steps pass on Linux; port forwarding in podman on Windows is not verified; see the README in that directory) |
+| M6 | Orchestration (`deploy/compose.yaml`, `gateway.toml`), command-line client smoke test | Done (`tools/pinshuo-cli` has 29 tests: unit 10, integration 16, example config 3; `deploy/smoke.sh` passes all five steps twice in a row with the test scheme (real librime, real Gateway, real socket); the smoke test with real Wanxiang data is under M7; `cargo test --offline --locked` passes 191 across the whole workspace) |
+| M7 | End-to-end smoke test with real Wanxiang data in each platform's frontend (including IBus and fcitx5 on a real desktop, TSF on a real Windows machine, and the way Windows connects to the Gateway) | Not started |
+| M8 | More open-source pinyin backends (switchable, one at a time): Rime-ice and Rime-frost (the Wanxiang backend image with different data, [`backends/wanxiang`](../backends/wanxiang/README.md#other-rime-schemes-rime-ice-rime-frost)), Qingjian ([`backends/qingjian`](../backends/qingjian/README.md), prototype), libime ([`backends/libime`](../backends/libime/README.md), prototype) | Done (scope covers the backends and orchestration: each of the four backends starts a container through its `compose.yaml` profile service and the matching `gateway.<id>.example.toml`; through mini's Gateway, `pinshuo-cli` types `nihao`, picks and commits "你好", pages and resets, all passing (Rime-ice ready in 14 seconds, Rime-frost in 24 seconds, Qingjian and libime in seconds); Qingjian adapter tests (6) and libime tests (6) pass against the real engines in a Fedora 45 container; CI's `backends-extra` runs the same scripts; the root workspace `cargo test` passes. **Not verified**: IBus and fcitx5 typing on a real desktop (under M7), the real Qingjian dictionary (only the sample dictionary is used, so few candidates), libime latency and quality, and publishing the final images on GitHub (`backends-extra` has passed on GitHub; the release `images` job only runs on the next real release) |
 
-## 构建和测试
+## Build and test
 
 ```bash
-cargo test            # 协议 crate、万象后端(没有 librime-devel 时用模拟输入法)和 Gateway
-backends/wanxiang/tests/run-in-container.sh test   # Fedora 45 容器里,含真 librime
-backends/qingjian/tests/run-in-container.sh test   # 青简(原型),要联网取青简源码
-backends/libime/tests/run-in-container.sh test     # libime(原型)
+cargo test            # protocol crate, Wanxiang backend (uses a mock input method without librime-devel), and Gateway
+backends/wanxiang/tests/run-in-container.sh test   # in a Fedora 45 container, with the real librime
+backends/qingjian/tests/run-in-container.sh test   # Qingjian (prototype); fetches the Qingjian source over the network
+backends/libime/tests/run-in-container.sh test     # libime (prototype)
 ```
 
-## 持续集成
+## Continuous integration
 
-所有测试都在 GitHub Actions 里跑([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)),每次推送到 `main`、每个拉取请求和手动触发各一遍。中转库(Gitea)不跑。
+All tests run in GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)), once on each push to `main`, each pull request, and on manual trigger. The relay repository (Gitea) does not run them.
 
-| 任务 | 平台 | 测什么 | 必须通过 |
+| Job | Platform | What it tests | Required to pass |
 | --- | --- | --- | --- |
-| `rust` | Linux | 协议契约、Gateway、万象后端(模拟输入法)、命令行客户端、前端核心、fcitx5 核心 | 是 |
-| `wanxiang-librime` | Linux 容器 | 万象后端对着真 `librime` | 是 |
-| `backends-extra` | Linux 容器 | 青简后端(`backends/qingjian/tests/run-in-container.sh test`,取源码后对着真 `qingjian-core`)和 libime 后端(`backends/libime/tests/run-in-container.sh test`,对着真 libime 和 `libime-data`;出现"跳过"算失败) | 是 |
-| `ibus` | Linux 容器 | 真 `ibus-daemon` 拉起真引擎进程,按键、候选、上屏 | 是 |
-| `fcitx5` | Linux 容器 | 真 fcitx5 加载插件并走完拼音场景;构建 RPM,装进干净系统后复测 | 是 |
-| `tsf-cross` | Linux 容器 | TSF 的逻辑测试,交叉编译 DLL、代理和 NSIS 安装器 | 是 |
-| `tsf-windows` | `windows-latest` | TSF 全部测试,含只能在 Windows 上跑的命名管道测试(已通过) | 是 |
-| `tsf-desktop` | `windows-latest` | 注册 DLL,在桌面会话里端到端测试 | 是(先把 zh-CN 加进语言列表) |
-| `tsf-installer` | `windows-latest` | 静默安装 NSIS 安装包、检查文件和注册表项、静默卸载并确认清理干净 | 是 |
-| `compose-smoke` | Linux 容器 | Gateway 和万象后端两个容器,用 `pinshuo-cli` 走一条完整路径 | 是 |
-| `deploy-script` | Linux 容器 | 一键脚本 `deploy/pinshuo-mini.sh`:`shellcheck`、装前端命令的 `--dry-run`(Fedora、Debian、Ubuntu、Arch、不认识的发行版)、构建镜像(不内置万象数据)、`podman run` 起两个容器(不用 `podman.socket`)、容器里的 `pinshuo-cli` 核对拼音、`down` | 是 |
+| `rust` | Linux | Protocol contracts, Gateway, Wanxiang backend (mock input method), command-line client, frontend core, fcitx5 core | Yes |
+| `wanxiang-librime` | Linux container | Wanxiang backend against the real `librime` | Yes |
+| `backends-extra` | Linux container | Qingjian backend (`backends/qingjian/tests/run-in-container.sh test`; fetches the source, then runs against the real `qingjian-core`) and libime backend (`backends/libime/tests/run-in-container.sh test`; runs against the real libime and `libime-data`; a "skipped" result counts as a failure) | Yes |
+| `ibus` | Linux container | Real `ibus-daemon` launches the real engine process; keys, candidates, commit | Yes |
+| `fcitx5` | Linux container | Real fcitx5 loads the plugin and runs the pinyin scenarios; builds the RPM, installs it in a clean system, and retests | Yes |
+| `tsf-cross` | Linux container | TSF logic tests; cross-compiles the DLL, proxy and NSIS installer | Yes |
+| `tsf-windows` | `windows-latest` | All TSF tests, including the named-pipe tests that can only run on Windows (passing) | Yes |
+| `tsf-desktop` | `windows-latest` | Registers the DLL and runs end-to-end tests in a desktop session | Yes (add zh-CN to the language list first) |
+| `tsf-installer` | `windows-latest` | Silently installs the NSIS package, checks files and registry entries, silently uninstalls and confirms clean removal | Yes |
+| `compose-smoke` | Linux container | Gateway and Wanxiang backend in two containers; walks one full path with `pinshuo-cli` | Yes |
+| `deploy-script` | Linux container | The one-command script `deploy/pinshuo-mini.sh`: `shellcheck`, `--dry-run` of the frontend install commands (Fedora, Debian, Ubuntu, Arch, unrecognized distributions), building images (without bundled Wanxiang data), starting the two containers with `podman run` (without `podman.socket`), checking pinyin with `pinshuo-cli` inside the container, then `down` | Yes |
 
-分支保护只需要要求 `ci-pass`。不在 CI 里的:真实万象数据和真桌面里的打字(M7)、macOS(没有前端)。
+Branch protection only needs to require `ci-pass`. Not covered by CI: typing with real Wanxiang data and on a real desktop (M7), and macOS (there is no frontend).
 
-## 发布
+## Release
 
-发布走"先起草,再发布"两步,工作流都只在 GitHub 上跑:
+Releases are done in two steps: "draft first, then publish". The workflows all run only on GitHub:
 
-| 工作流 | 触发 | 做什么 |
+| Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`release-draft-action.yml`](../.github/workflows/release-draft-action.yml) | 推送到 `main`、手动 | 用 `HagiCode-org/hagi-release-drafter` 按 Conventional Commits 起草下一个 `vX.Y.Z` 草稿,只起草不发布。手动运行可填 `version` 指定版本号 |
-| [`release-publish-scheduled.yml`](../.github/workflows/release-publish-scheduled.yml) | 每天太平洋时间 00:00、手动 | 夜间发布:草稿目标提交上的 `ci-pass` 成功,才把最新草稿发布(GitHub 随之创建标签),并启动 `release.yml`;没成功就留着草稿。手动运行可选 `dry_run`(只检查、不发布)和 `ignore_ci_gate`(跳过门禁) |
-| [`release.yml`](../.github/workflows/release.yml) | 夜间发布之后自动、在 GitHub 界面手动发布草稿后自动、手动(填 `tag`) | 构建 Windows 安装器、fcitx5 和 IBus 的 RPM 与 deb,把一键脚本(`DEFAULT_VERSION` 写成版本号)连同 `SHA256SUMS` 挂到发布上并核对;核对通过后推到包管理器(COPR、AUR、APT 仓库、Launchpad PPA,见 [`packaging/README.md`](../packaging/README.md),缺机密就跳过;PPA 传的是源码包,orig 压缩包也挂在发布上),并构建 Gateway、万象后端、青简后端和 libime 后端镜像,用一键脚本在 CI 里起一遍万象(内置的真实万象数据)、用 `deploy/smoke-image.sh` 各起一遍青简和 libime,通过才推到 GHCR(`images` 任务,版本号和 `latest` 两个标签);不填 `tag` 只构建 |
+| [`release-draft-action.yml`](../.github/workflows/release-draft-action.yml) | Push to `main`, manual | Uses `HagiCode-org/hagi-release-drafter` to draft the next `vX.Y.Z` from Conventional Commits. Only drafts, does not publish. A manual run can set `version` to choose the version number |
+| [`release-publish-scheduled.yml`](../.github/workflows/release-publish-scheduled.yml) | Daily at 00:00 Pacific time, manual | Nightly release: publishes the latest draft only if `ci-pass` succeeded on the draft's target commit (GitHub then creates the tag), and starts `release.yml`; if it did not succeed, the draft is left as is. A manual run can set `dry_run` (only checks, does not publish) and `ignore_ci_gate` (skips the gate) |
+| [`release.yml`](../.github/workflows/release.yml) | Automatically after the nightly release, automatically after a draft is published in the GitHub UI, manual (with `tag`) | Builds the Windows installer, the fcitx5 and IBus RPMs and debs; attaches the one-command script (with `DEFAULT_VERSION` set to the version number) and `SHA256SUMS` to the release and verifies them. After verification, pushes to the package managers (COPR, AUR, APT repository, Launchpad PPA; see [`packaging/README.md`](../packaging/README.md); skipped when secrets are missing; the PPA receives a source package, and the orig tarball is also attached to the release). It also builds the Gateway, Wanxiang backend, Qingjian backend and libime backend images; runs the one-command script in CI to start Wanxiang (with the bundled real Wanxiang data) and runs `deploy/smoke-image.sh` for Qingjian and libime; only if these pass are the images pushed to GHCR (`images` job, with the version number and `latest` tags). Without a `tag`, it only builds |
 
-- `release.yml` 里与平台无关的步骤(校验标签、收集资产、写入一键脚本的版本号、生成校验和、挂到发布、核对资产)由 [`pinshuo-release-kit`](https://github.com/Pinshuo-org/pinshuo-release-kit) 的 `bin/release` 完成。工作流顶部的 `RELEASE_KIT_REF` 把它固定到一个提交,各任务先检出到 `.release-kit` 再调用;升级就改这个提交号。发布上必须有哪些资产写在 [`.release/assets.expect`](../.release/assets.expect),新增一种安装包时在那里加一行。COPR、AUR、APT 仓库、PPA 和镜像这几个任务也调用它(跳过判断、GPG 导入、COPR 提交、AUR 更新、收集已发布的 deb、APT 仓库的构建和签名、PPA 的签名上传、镜像构建和推送);包名、PKGBUILD 路径这类产品相关的值写在工作流的命令行里。`packaging/` 下只留各平台自己的打包脚本(含 PPA 源码包的生成)。镜像清单在 [`.release/images.conf`](../.release/images.conf)。这些任务只在带标签的发布里运行。
-- 提交标题要写成 Conventional Commits(`feat(scope): …`、`fix(scope): …`):标题决定版本号和发布说明。标题里带 `skip-release-notes` 的提交不进说明、不升版本。
-- 版本号只取自标签;`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,不要为发布去改。
-- 发布里有 Windows 安装器(`pinshuo-mini-<版本>-windows-x86_64-setup.exe`)、fcitx5 的 RPM(`pinshuo-mini-fcitx5-<版本>-1.x86_64.rpm`,Fedora 45 构建)、deb(`pinshuo-mini-fcitx5_<版本>-1_amd64.deb`,Debian 13 构建)和 `SHA256SUMS`,文件本身都**未签名**(APT 仓库的元数据有签名)。IBus 的 RPM 和 deb(`pinshuo-mini-ibus-<版本>-1.x86_64.rpm`、`pinshuo-mini-ibus_<版本>-1_amd64.deb`)也在发布里,还有一键脚本 `pinshuo-mini.sh`。镜像不在发布资产里,在 GHCR:`ghcr.io/pinshuo-org/pinshuo-mini-gateway`、`ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang`,以及备选后端(原型)`ghcr.io/pinshuo-org/pinshuo-mini-backend-qingjian`(**GPL-3.0-or-later**,镜像里的 `/usr/share/licenses/pinshuo-backend-qingjian/` 有许可证文本和对应源码说明)、`ghcr.io/pinshuo-org/pinshuo-mini-backend-libime`,标签是版本号和 `latest`;后端镜像里有万象数据(CC-BY-4.0,见 [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#万象数据在镜像里))。
-- **第一次推镜像之后要做一次手动设置**:GHCR 的包默认是私有的。在组织的 Packages 里把两个包改成公开(镜像带 `org.opencontainers.image.source` 标签,通常会自动关联到本仓库,没有就在包设置里手动关联),否则 `pinshuo-mini.sh install` 拉不下来。公开之前一键命令不可用,README 的手动安装方式仍然可用。(v0.3.0 的两个包已经设成公开,匿名拉取和一键脚本在本机验证过;以后新增镜像包,第一次推送后同样要手动公开一次。**`pinshuo-mini-backend-qingjian` 和 `pinshuo-mini-backend-libime` 是新包,第一次发布后各要手动公开一次**,检查关联到本仓库;没公开之前别人拉不下来。)
-- 在 GitHub 界面直接发布草稿也会触发 `release.yml`(`release: published` 事件,标签取自这次发布);夜间发布用 `GITHUB_TOKEN`,不触发这个事件,仍由 `release-publish-scheduled.yml` 显式 dispatch,所以不会重复构建。
-- 手动发布前先确认:运行 `release-publish-scheduled.yml` 并勾选 `dry_run`,在运行摘要里看草稿、目标提交的 `ci-pass` 和发布说明,没问题再不勾选重跑。
-- 推送到 `main` 之后,发布前检查 `gh release list -R Pinshuo-org/pinshuo-mini`:草稿名不对就用 `gh workflow run release-draft-action.yml -f version=X.Y.Z` 重新起草。
+- The platform-independent steps in `release.yml` (checking the tag, collecting assets, writing the version number into the one-command script, generating checksums, attaching to the release, verifying assets) are done by `bin/release` from [`pinshuo-release-kit`](https://github.com/Pinshuo-org/pinshuo-release-kit). The `RELEASE_KIT_REF` at the top of the workflow pins it to one commit; each job checks it out to `.release-kit` before calling it. To upgrade, change this commit. The assets that must be on a release are listed in [`.release/assets.expect`](../.release/assets.expect); when adding a new kind of package, add a line there. The COPR, AUR, APT repository, PPA and image jobs also call it (skip logic, GPG import, COPR submission, AUR update, collecting published debs, building and signing the APT repository, signed PPA upload, image build and push); product-specific values such as package names and PKGBUILD paths are written on the workflow's command line. `packaging/` keeps only each platform's own packaging scripts (including generating the PPA source package). The image manifest is in [`.release/images.conf`](../.release/images.conf). These jobs only run for tagged releases.
+- Commit titles must use Conventional Commits (`feat(scope): …`, `fix(scope): …`): the title decides the version number and the release notes. Commits with `skip-release-notes` in the title are not included in the notes and do not bump the version.
+- The version number comes only from the tag. The `0.1.0` in `Cargo.toml` and CMake is a placeholder; do not change it for a release.
+- A release includes the Windows installer (`pinshuo-mini-<version>-windows-x86_64-setup.exe`), the fcitx5 RPM (`pinshuo-mini-fcitx5-<version>-1.x86_64.rpm`, built on Fedora 45), the deb (`pinshuo-mini-fcitx5_<version>-1_amd64.deb`, built on Debian 13) and `SHA256SUMS`. The files themselves are **unsigned** (the APT repository metadata is signed). The IBus RPM and deb (`pinshuo-mini-ibus-<version>-1.x86_64.rpm`, `pinshuo-mini-ibus_<version>-1_amd64.deb`) are also in the release, along with the one-command script `pinshuo-mini.sh`. Images are not release assets; they are on GHCR: `ghcr.io/pinshuo-org/pinshuo-mini-gateway`, `ghcr.io/pinshuo-org/pinshuo-mini-backend-wanxiang`, and the alternative (prototype) backends `ghcr.io/pinshuo-org/pinshuo-mini-backend-qingjian` (**GPL-3.0-or-later**; the image contains the license text and a description of the corresponding source under `/usr/share/licenses/pinshuo-backend-qingjian/`) and `ghcr.io/pinshuo-org/pinshuo-mini-backend-libime`, tagged with the version number and `latest`. The backend images contain Wanxiang data (CC-BY-4.0; see [`backends/wanxiang/README.md`](../backends/wanxiang/README.md#wanxiang-data-in-the-image)).
+- **After the first image push, one manual setting is needed**: GHCR packages are private by default. In the organization's Packages, change the two packages to public (the images carry the `org.opencontainers.image.source` label, which usually links them to this repository automatically; if not, link them manually in the package settings); otherwise `pinshuo-mini.sh install` cannot pull them. Until they are public, the one-command install does not work; the manual installation in the README still works. (The two v0.3.0 packages are already public; anonymous pulls and the one-command script were verified on this machine. For any new image package, the first push likewise needs a one-time manual change to public. **`pinshuo-mini-backend-qingjian` and `pinshuo-mini-backend-libime` are new packages; each must be made public manually once after the first release**, and check that it is linked to this repository; others cannot pull them until it is public.)
+- Publishing a draft directly in the GitHub UI also triggers `release.yml` (the `release: published` event; the tag comes from that release). The nightly release uses `GITHUB_TOKEN`, which does not trigger that event, so `release-publish-scheduled.yml` still dispatches it explicitly, and nothing is built twice.
+- Before a manual release, check: run `release-publish-scheduled.yml` with `dry_run` checked, look at the draft, the `ci-pass` of the target commit and the release notes in the run summary, and if all is well, run it again without `dry_run`.
+- After pushing to `main`, before releasing, check `gh release list -R Pinshuo-org/pinshuo-mini`: if the draft name is wrong, redraft with `gh workflow run release-draft-action.yml -f version=X.Y.Z`.

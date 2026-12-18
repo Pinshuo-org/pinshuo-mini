@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 include /usr/share/dpkg/architecture.mk
-# SOURCE_DATE_EPOCH:changelog 的日期(见 override_dh_builddeb)。
+# SOURCE_DATE_EPOCH: the changelog date (see override_dh_builddeb).
 include /usr/share/dpkg/pkg-info.mk
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
@@ -10,40 +10,40 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
 override_dh_auto_configure:
 	@command -v cargo >/dev/null || { echo "cargo not found: install a stable Rust toolchain (rustup) first" >&2; exit 1; }
-	# PPA(Launchpad)的构建环境没有网络:源码包里带 vendor/(cargo vendor --locked 的结果)时,让 cargo 只用它。
-	# 在 Debian 13 容器里联网构建(build-deb.sh)时没有 vendor/,这一步不做任何事。
+	# The PPA (Launchpad) build environment has no network: when the source package contains vendor/ (the result of cargo vendor --locked), make cargo use only it.
+	# When building with network in a Debian 13 container (build-deb.sh) there is no vendor/, and this step does nothing.
 	@if [ -d vendor ]; then \
 		mkdir -p .cargo && \
 		printf '%s\n' '[source.crates-io]' 'replace-with = "vendored-sources"' '' '[source.vendored-sources]' 'directory = "vendor"' >.cargo/config.toml; \
 	fi
-	# 版本号只影响 CMake 里的 RPM 打包,对 deb 没有影响;cargo 步骤带 --locked。
+	# The version number only affects RPM packaging in CMake and has no effect on the deb; the cargo step uses --locked.
 	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DPINSHUO_BUILD_TESTS=OFF -DPINSHUO_TEST_HOOKS=OFF
 
-# IBus 引擎是纯 Rust(不走 CMake),不在工作区的 default-members 里,要 -p 显式指定;cargo 步骤带 --locked。
+# The IBus engine is pure Rust (it does not go through CMake) and is not in the workspace default-members, so it must be given with -p explicitly; the cargo step uses --locked.
 override_dh_auto_build:
 	dh_auto_build
 	cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
 
-# 两个二进制包:cmake 的安装结果在 debian/tmp,由 debian/*.install 分给各包。IBus 的布局由三种包格式共用的脚本决定。
+# Two binary packages: the cmake install result is in debian/tmp, and debian/*.install assigns it to each package. The IBus layout is determined by the script shared by the three package formats.
 override_dh_auto_install:
 	dh_auto_install
 	packaging/ibus/install.sh --binary target/release/ibus-engine-pinshuo-mini \
 		--destdir debian/tmp --prefix /usr --libexecdir /usr/lib/ibus-pinshuo-mini
 
-# 没有测试程序可跑(测试在 CI 的容器里做)。
+# There are no test programs to run (tests are done in CI containers).
 override_dh_auto_test:
 
-# 插件库靠 RUNPATH $ORIGIN 找同目录的核心库,两个库在同一个包里:告诉 shlibdeps 去包的目录里找,免得报"找不到库"。
+# The plugin library finds the core library in the same directory through RUNPATH $ORIGIN, and the two libraries are in the same package: tell shlibdeps to look in the package directory, so it does not report "library not found".
 override_dh_shlibdeps:
 	dh_shlibdeps -l$(CURDIR)/debian/pinshuo-mini-fcitx5/usr/lib/$(DEB_HOST_MULTIARCH)/fcitx5
 
-# vendor/ 里每个 crate 都带 Cargo.toml.orig,cargo 校验它的存在(.cargo-checksum.json);dh_clean 默认会删掉 *.orig。
+# Every crate in vendor/ carries Cargo.toml.orig, and cargo checks that it exists (.cargo-checksum.json); dh_clean deletes *.orig by default.
 override_dh_clean:
 	dh_clean -X.orig
 
-# Launchpad 拒收带"太久以前"时间戳的文件(早于 1984 年):orig 压缩包里的文件时间戳固定为 1970-01-01(为了同样的输入得到逐字节相同的压缩包),
-# 图标等文件原样装进包里就会被拒("has N file(s) with a time stamp too far in the past")。
-# 打包之前把早于 2001 年的文件改成 changelog 的日期(dpkg-deb 只会把过新的时间截到这个值,不会抬高过旧的)。
+# Launchpad rejects files with timestamps "too far in the past" (earlier than 1984): files in the orig archive have timestamps fixed at 1970-01-01 (so the same input gives a byte-identical archive),
+# so installing icons and other files unchanged into the package gets it rejected ("has N file(s) with a time stamp too far in the past").
+# Before packaging, set files older than 2001 to the changelog date (dpkg-deb only clamps timestamps that are too new to this value; it does not raise ones that are too old).
 override_dh_builddeb:
 	find debian/pinshuo-mini-fcitx5 debian/pinshuo-mini-ibus ! -newermt 2001-01-01 -exec touch -h -d @$(SOURCE_DATE_EPOCH) {} +
 	dh_builddeb

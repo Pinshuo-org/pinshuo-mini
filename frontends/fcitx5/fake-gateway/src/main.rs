@@ -1,12 +1,12 @@
-//! 集成测试用的假 Gateway(可执行文件)。
+//! Fake Gateway for the integration tests (an executable).
 //!
-//! 用法:`pinshuo-fcitx5-fake-gateway --listen <unix:/绝对路径|tcp:127.0.0.1:端口> --snapshot <文件>`。
-//! 启动后打印 `ready` 并一直运行,直到被杀掉。实现和测试共用件都在核心的 `tests/common/mod.rs`,这里只是把它包成进程。
-//! 拼音表只有 `ni`、`hao`(见那个文件);没有故障注入,断开和重连由测试杀掉进程再起一个来做。
+//! Usage: `pinshuo-fcitx5-fake-gateway --listen <unix:/absolute/path|tcp:127.0.0.1:port> --snapshot <file>`.
+//! After startup it prints `ready` and keeps running until killed. The implementation and shared test code are both in the core's `tests/common/mod.rs`; this only wraps it in a process.
+//! The pinyin table has only `ni` and `hao` (see that file); there is no fault injection. Disconnects and reconnects are done by the test, which kills the process and starts another one.
 //!
-//! 测试看到的 Gateway 一侧:`--snapshot` 文件每 20 毫秒原子地重写一次,内容是
-//! `sessions=<会话数>`、每个方法的调用次数(`<方法>=<次数>`)和 `keys=<收到的虚拟键,十六进制,空格分隔>`。
-//! 这些只有会话数、方法名和虚拟键码,没有拼音和候选文字。
+//! The Gateway side as the tests see it: the `--snapshot` file is rewritten atomically every 20 milliseconds, with the contents being
+//! `sessions=<session count>`, the call count of each method (`<method>=<count>`), and `keys=<received virtual keys, hex, space-separated>`.
+//! These contain only the session count, method names and virtual key codes; no pinyin or candidate text.
 
 #[path = "../../../core/tests/common/mod.rs"]
 #[allow(dead_code)]
@@ -52,7 +52,7 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(2);
     });
-    // 服务端跑在核心的共享运行时上;这里的主线程只负责写快照。
+    // The server runs on the core's shared runtime; the main thread here only writes snapshots.
     let gateway = match &address {
         GatewayAddress::Unix(path) => common::FakeGateway::start_unix(path),
         GatewayAddress::Tcp(addr) => common::FakeGateway::start_tcp(addr.port()),
@@ -63,7 +63,7 @@ fn main() {
             let _ = std::fs::rename(&temporary, &snapshot);
         }
     };
-    write_snapshot(); // 第一份快照先写好再说 ready:测试一看到 ready 就能读
+    write_snapshot(); // write the first snapshot before printing ready: the test can read as soon as it sees ready
     println!("ready");
     let _ = std::io::stdout().flush();
     loop {

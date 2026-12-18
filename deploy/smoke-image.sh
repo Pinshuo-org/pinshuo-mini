@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# 冒烟:用已构建的镜像起一个备选拼音后端(青简、libime)加 Gateway,在 Gateway 容器里用 pinshuo-cli 输入 ni,
-# 候选里要有"你"。只用 podman run,不需要 compose 和 podman.socket,发布前(release.yml 的 images 任务)和 CI 都用它。
+# Smoke test: starts an alternative pinyin backend (Qingjian, libime) and the Gateway from the built images, then types ni with pinshuo-cli inside the Gateway container;
+# the candidates must include "你". It uses only podman run, with no compose and no podman.socket; it is used before release (the images job in release.yml) and in CI.
 #
-# 用法:
-#   deploy/smoke-image.sh <后端 id> <后端镜像> <Gateway 镜像>
-#   例:deploy/smoke-image.sh libime pinshuo-mini-backend-libime:local pinshuo-mini-gateway:local
+# Usage:
+#   deploy/smoke-image.sh <backend id> <backend image> <Gateway image>
+#   e.g.: deploy/smoke-image.sh libime pinshuo-mini-backend-libime:local pinshuo-mini-gateway:local
 #
-# 后端 id 对应 deploy/gateway.<id>.example.toml;后端镜像的默认命令监听 /run/pinshuo/<id>.sock。
-# 容器参数和 deploy/compose.yaml 一致(keep-id:uid=1000、SIGINT 停止、label=disable)。
+# The backend id corresponds to deploy/gateway.<id>.example.toml; the default command of the backend image listens on /run/pinshuo/<id>.sock.
+# The container options match deploy/compose.yaml (keep-id:uid=1000, SIGINT stop, label=disable).
 set -euo pipefail
 
-[ "$#" -eq 3 ] || { echo "用法: $0 <后端 id> <后端镜像> <Gateway 镜像>" >&2; exit 2; }
+[ "$#" -eq 3 ] || { echo "Usage: $0 <backend id> <backend image> <Gateway image>" >&2; exit 2; }
 id=$1 backend_image=$2 gateway_image=$3
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 config="$here/gateway.$id.example.toml"
-[ -f "$config" ] || { echo "没有 $config" >&2; exit 2; }
+[ -f "$config" ] || { echo "$config not found" >&2; exit 2; }
 
 run_dir=$(mktemp -d)
 chmod 700 "$run_dir"
@@ -24,8 +24,8 @@ gateway="smoke-image-$id-gateway"
 cleanup() {
   status=$?
   if [ "$status" -ne 0 ]; then
-    echo "---- 后端日志" >&2; podman logs "$backend" 2>&1 | tail -20 >&2 || true
-    echo "---- Gateway 日志" >&2; podman logs "$gateway" 2>&1 | tail -20 >&2 || true
+    echo "---- Backend logs" >&2; podman logs "$backend" 2>&1 | tail -20 >&2 || true
+    echo "---- Gateway logs" >&2; podman logs "$gateway" 2>&1 | tail -20 >&2 || true
   fi
   podman rm -f "$backend" "$gateway" >/dev/null 2>&1 || true
   rm -rf "$run_dir"
@@ -47,5 +47,5 @@ done
 "${cli[@]}" status
 out=$("${cli[@]}" type ni)
 echo "$out"
-grep -q '你' <<<"$out" || { echo "候选里没有\"你\"" >&2; exit 1; }
-echo "冒烟通过: $id"
+grep -q '你' <<<"$out" || { echo "No \"你\" among the candidates" >&2; exit 1; }
+echo "Smoke test passed: $id"

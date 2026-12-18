@@ -1,285 +1,286 @@
-# 架构与交互
+# Architecture and interaction
 
-拼说mini 的组件关系和一次打字的调用过程。图是画好的 AVIF(在 [`images/`](images/README.md),英文版在同一目录),Mermaid 源留在每张图下面的折叠块里,改内容时两边一起改。
+The component relationships of Pinshuo mini and the call flow of one keystroke. The diagrams are finished AVIF images (in [`images/`](images/README.md); the Chinese versions are in the same directory). The Mermaid source is kept in a collapsed block under each diagram; change both together when the content changes.
 
-换后端(雾凇、白霜、青简、libime)只是 Gateway 配置里登记的那一个后端不同,Gateway 和协议不变,见 [`deploy/README.md`](../deploy/README.md#换后端)。
+Switching backends (Rime-ice, Rime-frost, Qingjian, libime) only changes which backend is registered in the Gateway config. The Gateway and the protocol stay the same; see [`deploy/README.md`](../deploy/README.md#switching-backends).
 
-依据:`protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md`、`deploy/compose.yaml`。改了这些之后,这里要同步。
+Sources: `protocol/`, `gateway/src/frontend/pinyin.rs`, `gateway/src/route.rs`, `frontends/core/README.md`, `deploy/compose.yaml`. When these change, this document must be updated.
 
-## 1. 架构图
+## 1. Architecture diagram
 
-![架构图:前端、Gateway 和后端的组件关系](images/mini-architecture.zh.avif)
+![Architecture: components of the frontend, Gateway and backend](images/mini-architecture.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 flowchart LR
-    subgraph desk["用户的桌面(宿主机)"]
-        APP["应用<br/>文本框"]
-        subgraph fw["输入法框架(各平台自带,候选用框架自带的候选窗)"]
+    subgraph desk["User's desktop (host)"]
+        APP["Application<br/>text box"]
+        subgraph fw["Input method framework (built into each platform; candidates use the framework's own candidate window)"]
             direction TB
             FIBUS["IBus<br/>ibus-daemon"]
             FFCITX["fcitx5"]
             FTSF["Windows TSF"]
         end
-        subgraph fe["拼说mini 前端(每个框架一个适配层,共用一个核心)"]
+        subgraph fe["Pinshuo mini frontend (one adapter per framework, one shared core)"]
             direction TB
-            AIBUS["IBus 适配层<br/>frontends/ibus(M5,完成)"]
-            AFCITX["fcitx5 适配层<br/>frontends/fcitx5(M5b,完成)"]
-            ATSF["TSF 适配层<br/>frontends/tsf(M5c,完成,Windows runner 上验证过)"]
-            CORE["前端核心(框架无关)<br/>frontends/core<br/>PinyinController + gRPC 客户端"]
+            AIBUS["IBus adapter<br/>frontends/ibus (M5, done)"]
+            AFCITX["fcitx5 adapter<br/>frontends/fcitx5 (M5b, done)"]
+            ATSF["TSF adapter<br/>frontends/tsf (M5c, done, verified on the Windows runner)"]
+            CORE["Frontend core (framework-independent)<br/>frontends/core<br/>PinyinController + gRPC client"]
         end
-        CLI["pinshuo-cli<br/>tools/pinshuo-cli<br/>(只用于测试和冒烟)"]
+        CLI["pinshuo-cli<br/>tools/pinshuo-cli<br/>(for testing and smoke tests only)"]
     end
 
-    subgraph ctr["容器编排 deploy/compose.yaml(rootless podman)"]
-        GW["Gateway<br/>gateway/<br/>会话 / 组合状态 / 分页 / 路由 / 健康检查 / 降级"]
-        BE["拼音后端(一次一个)<br/>默认万象 backends/wanxiang<br/>备选:雾凇、白霜、青简、libime<br/>EngineService"]
-        RIME["librime<br/>手写 FFI"]
-        DATA[("万象方案数据<br/>只读挂载")]
-        USER[("wanxiang-user 卷<br/>build/ 与用户词库")]
+    subgraph ctr["Container orchestration deploy/compose.yaml (rootless podman)"]
+        GW["Gateway<br/>gateway/<br/>sessions / composition state / paging / routing / health checks / fallback"]
+        BE["Pinyin backend (one at a time)<br/>default Wanxiang backends/wanxiang<br/>alternatives: Rime-ice, Rime-frost, Qingjian, libime<br/>EngineService"]
+        RIME["librime<br/>hand-written FFI"]
+        DATA[("Wanxiang scheme data<br/>read-only mount")]
+        USER[("wanxiang-user volume<br/>build/ and user dictionary")]
     end
 
-    PROTO["protocol/<br/>client.proto / engine.proto<br/>crates/pinshuo-proto 生成代码"]
+    PROTO["protocol/<br/>client.proto / engine.proto<br/>code generated in crates/pinshuo-proto"]
 
-    APP <-->|"按键 / 上屏 / 预编辑"| fw
-    FIBUS <-->|"IBus 协议"| AIBUS
-    FFCITX <-.->|"fcitx5 插件接口"| AFCITX
-    FTSF <-.->|"TSF 接口"| ATSF
+    APP <-->|"keys / commit / pre-edit"| fw
+    FIBUS <-->|"IBus protocol"| AIBUS
+    FFCITX <-.->|"fcitx5 plugin interface"| AFCITX
+    FTSF <-.->|"TSF interface"| ATSF
     AIBUS --> CORE
     AFCITX -.-> CORE
     ATSF -.-> CORE
     CORE -->|"ClientService (gRPC)<br/>gateway.sock"| GW
     CLI -->|"ClientService (gRPC)<br/>gateway.sock"| GW
-    GW -->|"EngineService (gRPC)<br/>&lt;后端id&gt;.sock"| BE
+    GW -->|"EngineService (gRPC)<br/>&lt;backend id&gt;.sock"| BE
     BE --> RIME
     RIME --- DATA
     RIME --- USER
 
-    PROTO -.定义.- GW
-    PROTO -.定义.- BE
-    PROTO -.定义.- CORE
+    PROTO -.defines.- GW
+    PROTO -.defines.- BE
+    PROTO -.defines.- CORE
 ```
 
 </details>
 
-要点:
+Key points:
 
-| 边界 | 协议 | 传输 | 说明 |
+| Boundary | Protocol | Transport | Notes |
 | --- | --- | --- | --- |
-| 前端 ↔ Gateway | `pinshuo.client.v1.ClientService` | Unix socket `gateway.sock`(Windows 用宿主回环 TCP,见 `deploy/compose.tcp.yaml`) | 会话、能力快照、按键、翻页、选词、重置。业务错误放在响应的 `error` 里,不用 gRPC 状态 |
-| Gateway ↔ 后端 | `pinshuo.engine.v1.EngineService` | Unix socket `<后端id>.sock`,默认 `wanxiang.sock`(也可以是 TCP) | 能力声明、健康检查、按键、选词、重置 |
-| 后端 ↔ 输入法 | `librime` C API | 进程内 FFI | 驱动万象方案 |
+| Frontend ↔ Gateway | `pinshuo.client.v1.ClientService` | Unix socket `gateway.sock` (on Windows, a loopback TCP port on the host; see `deploy/compose.tcp.yaml`) | Sessions, capability snapshots, keys, paging, picking, reset. Business errors go in the response's `error`, not in gRPC status |
+| Gateway ↔ backend | `pinshuo.engine.v1.EngineService` | Unix socket `<backend id>.sock`, by default `wanxiang.sock` (TCP is also possible) | Capability declaration, health checks, keys, picking, reset |
+| Backend ↔ input method | `librime` C API | In-process FFI | Drives the Wanxiang scheme |
 
-各框架的适配层只做框架一侧的事,事件映射和适配层要实现的接口(`UiHost`、`PinyinHost`)见 `frontends/core/README.md`:
+Each framework's adapter only handles the framework side. Event mapping, and the interfaces an adapter must implement (`UiHost`, `PinyinHost`), are described in `frontends/core/README.md`:
 
-| 框架 | 平台 | 适配层 | 候选显示 | 连 Gateway | 状态 |
+| Framework | Platform | Adapter | Candidate display | Connects to Gateway | Status |
 | --- | --- | --- | --- | --- | --- |
-| IBus | Linux | `frontends/ibus` | `IBusLookupTable` | Unix socket | 完成(容器里端到端通过,真桌面未验证) |
-| fcitx5 | Linux | `frontends/fcitx5` | fcitx5 自带候选窗 | Unix socket | 完成(容器里的集成测试通过,真桌面未验证) |
-| TSF | Windows | `frontends/tsf` | DLL 自己画的 GDI 候选窗 | 回环 TCP(经代理进程) | 完成(Linux 测试、Windows runner 上的管道测试和桌面端到端通过;要求语言列表里有 zh-CN;个人桌面版 Windows 未验证) |
+| IBus | Linux | `frontends/ibus` | `IBusLookupTable` | Unix socket | Done (end to end in a container; not verified on a real desktop) |
+| fcitx5 | Linux | `frontends/fcitx5` | fcitx5's own candidate window | Unix socket | Done (integration tests pass in a container; not verified on a real desktop) |
+| TSF | Windows | `frontends/tsf` | GDI candidate window drawn by the DLL | Loopback TCP (through the proxy process) | Done (Linux tests, pipe tests and desktop end-to-end pass on the Windows runner; requires zh-CN in the language list; not verified on a personal Windows desktop) |
 
-两个 socket 放在同一个宿主机目录里(`PINSHUO_RUN_DIR`,默认 `$XDG_RUNTIME_DIR/pinshuo-mini`),挂进两个容器。宿主机上的前端和命令行客户端经这个目录里的 `gateway.sock` 连 Gateway。不做端口映射。
+The two sockets live in the same host directory (`PINSHUO_RUN_DIR`, by default `$XDG_RUNTIME_DIR/pinshuo-mini`), which is mounted into both containers. The frontend and the command-line client on the host connect to the Gateway through `gateway.sock` in that directory. No port mapping.
 
-各部分的职责分界:
+Responsibilities of each part:
 
-| 部分 | 负责 | 不负责 |
+| Part | Responsible for | Not responsible for |
 | --- | --- | --- |
-| 适配层(每个框架一个) | 接框架的按键、焦点、重置、鼠标点选事件;过滤抬起事件和带 Ctrl、Alt、Super、Shift 的键;把预编辑、候选、上屏交给框架 | 组合状态、分页、任何协议细节 |
-| 前端核心(各框架共用) | 按键分流、keysym 转虚拟键码、会话 ID、带截止时间的调用、失败处理 | 任何框架类型 |
-| Gateway | 会话、组合状态、候选分页(每页 5 个)和高亮、空格和数字键和翻页键的处理、后端登记和健康检查、超时降级、断线重连 | 拼音转换 |
-| 万象后端 | 字母、退格、Esc 等键的转换,返回完整候选表,选词 | 分页、会话 |
+| Adapter (one per framework) | Framework key, focus, reset and mouse-click events; filters key releases and keys with Ctrl, Alt, Super or Shift; hands pre-edit, candidates and commit to the framework | Composition state, paging, any protocol detail |
+| Frontend core (shared by all frameworks) | Key dispatch, keysym-to-virtual-key conversion, session IDs, calls with deadlines, failure handling | Any framework type |
+| Gateway | Sessions, composition state, candidate paging (5 per page) and highlighting, handling of space, number, paging and arrow keys, backend registration and health checks, fallback on timeout, reconnect after disconnect | Pinyin conversion |
+| Wanxiang backend | Converting letters, backspace, Esc and similar keys; returning the full candidate table; picking | Paging, sessions |
 
-## 2. 交互图
+## 2. Interaction diagrams
 
-### 2.1 启动:能力发现与健康检查
+### 2.1 Startup: capability discovery and health checks
 
-![启动:能力发现与健康检查](images/mini-startup.zh.avif)
+![Startup: capability discovery and health checks](images/mini-startup.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant GW as Gateway
-    participant BE as 万象后端
+    participant BE as Wanxiang backend
 
-    Note over GW: 读 gateway.toml,登记后端 wanxiang
-    loop 连接失败时退避重连(200 ms 起,每次翻倍,上限 5 s)
-        GW->>BE: 建立连接(超时 1 s)
+    Note over GW: Read gateway.toml, register backend wanxiang
+    loop On connection failure, back off and reconnect (starts at 200 ms, doubles each time, capped at 5 s)
+        GW->>BE: Connect (timeout 1 s)
     end
     GW->>BE: GetCapabilities
-    BE-->>GW: 协议版本、引擎标识、拼音能力声明
-    Note over GW: 恰好一个后端声明拼音且 major 版本兼容<br/>路由到它;否则拼音不可用
-    loop 每 1 s
+    BE-->>GW: protocol version, engine ID, pinyin capability declaration
+    Note over GW: Exactly one backend declares pinyin and its major version is compatible<br/>route to it; otherwise pinyin is unavailable
+    loop Every 1 s
         GW->>BE: GetHealth
-        BE-->>GW: 就绪 / 降级 / 不可用 + 原因
+        BE-->>GW: ready / degraded / unavailable + reason
     end
 ```
 
 </details>
 
-### 2.2 打字:一次完整输入(输入 `ni`,选词上屏)
+### 2.2 Typing: one complete input (type `ni`, pick and commit)
 
-所有框架走同一条路径,图里的「输入法框架」在 Linux 上是 IBus 或 fcitx5,在 Windows 上是 TSF。「框架的按键回调」在 IBus 里是 `process_key_event`,其他框架对应各自的回调。
+All frameworks follow the same path. The "input method framework" in the diagram is IBus or fcitx5 on Linux, and TSF on Windows. The "framework key callback" is `process_key_event` in IBus; the other frameworks have their own callbacks.
 
-![打字:一次完整输入,输入 ni 后选词上屏](images/mini-typing.zh.avif)
+![Typing: one complete input, typing ni then picking and committing](images/mini-typing.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as 用户
-    participant APP as 应用
-    participant FW as 输入法框架<br/>(IBus / fcitx5 / TSF)
-    participant IB as 拼说mini 前端<br/>适配层 + 核心
+    actor U as User
+    participant APP as Application
+    participant FW as Input method framework<br/>(IBus / fcitx5 / TSF)
+    participant IB as Pinshuo mini frontend<br/>adapter + core
     participant GW as Gateway
-    participant BE as 万象后端
+    participant BE as Wanxiang backend
 
-    Note over IB,GW: 聚焦时不做任何事,第一个字母才开始组合
-    U->>APP: 按 n
-    APP->>FW: 按键
-    FW->>IB: 框架的按键回调(n)
-    IB->>GW: OpenSession(前端标识 ibus)<br/>首次按键时懒打开
-    GW-->>IB: 会话 ID
-    IB->>GW: PinyinKey(会话, VK_N)
-    GW->>BE: PinyinKey(n, 页大小 5)
-    BE-->>GW: COMPOSING + 预编辑 + 候选全表 + 快照
-    Note over GW: 保存组合、全表、高亮<br/>只取第 1 页返回
-    GW-->>IB: COMPOSING + 预编辑 + 第 1 页(5 个)
-    IB->>FW: 更新预编辑和候选(框架自带的候选窗)
-    IB-->>FW: 返回「已消费」
+    Note over IB,GW: Nothing happens on focus; composition starts with the first letter
+    U->>APP: press n
+    APP->>FW: key
+    FW->>IB: framework key callback (n)
+    IB->>GW: OpenSession (frontend ID ibus)<br/>opened lazily on the first key
+    GW-->>IB: session ID
+    IB->>GW: PinyinKey(session, VK_N)
+    GW->>BE: PinyinKey(n, page size 5)
+    BE-->>GW: COMPOSING + pre-edit + full candidate table + snapshot
+    Note over GW: Save composition, full table and highlight<br/>return only page 1
+    GW-->>IB: COMPOSING + pre-edit + page 1 (5 items)
+    IB->>FW: update pre-edit and candidates (framework's own candidate window)
+    IB-->>FW: return "consumed"
 
-    U->>APP: 按 i
-    APP->>FW: 按键
-    FW->>IB: 框架的按键回调(i)
+    U->>APP: press i
+    APP->>FW: key
+    FW->>IB: framework key callback (i)
     IB->>GW: PinyinKey(VK_I)
     GW->>BE: PinyinKey(i)
-    BE-->>GW: COMPOSING(ni)
+    BE-->>GW: COMPOSING (ni)
     GW-->>IB: COMPOSING
 
-    alt 按空格,或数字 1 到 5
-        U->>APP: 按 空格 / 数字
-        APP->>FW: 按键
-        FW->>IB: 框架的按键回调
-        IB->>GW: PinyinKey(空格或数字)
-        Note over GW: 空格、数字、翻页、上下键只在 Gateway 处理<br/>页内下标换算成全表下标
-        GW->>BE: PinyinSelect(全表下标, 快照)
+    alt press space, or digit 1 to 5
+        U->>APP: press space / digit
+        APP->>FW: key
+        FW->>IB: framework key callback
+        IB->>GW: PinyinKey(space or digit)
+        Note over GW: space, digits, paging and arrow keys are handled only in the Gateway<br/>page index is converted to a full-table index
+        GW->>BE: PinyinSelect(full-table index, snapshot)
         BE-->>GW: COMMITTED + commit_text
         GW-->>IB: COMMITTED + commit_text
-        IB->>FW: 上屏文字(先上屏,后刷新)
-        IB->>FW: 清空预编辑和候选
-    else 按 PgDn
+        IB->>FW: commit text (commit first, refresh after)
+        IB->>FW: clear pre-edit and candidates
+    else press PgDn
         IB->>GW: PinyinKey(VK_NEXT)
-        Note over GW: 只翻页,不调用后端
-        GW-->>IB: COMPOSING + 第 2 页
-    else 按 Esc
+        Note over GW: paging only; no backend call
+        GW-->>IB: COMPOSING + page 2
+    else press Esc
         IB->>GW: PinyinKey(VK_ESCAPE)
         GW->>BE: PinyinKey(Esc)
         BE-->>GW: CANCELLED
         GW-->>IB: CANCELLED
-        IB->>FW: 清空预编辑,不上屏
+        IB->>FW: clear pre-edit, no commit
     end
 ```
 
 </details>
 
-不由拼音处理的键:没有组合时的空格、数字、翻页、上下键,以及任一修饰键按下的键,返回 `UNHANDLED`,按键交还应用。鼠标点候选走 `PinyinSelect`(页内下标)。
+Keys not handled by pinyin: with no composition, space, digits, paging and arrow keys, and any key pressed with a modifier, return `UNHANDLED` and the key goes back to the application. Mouse clicks on candidates use `PinyinSelect` (page index).
 
-### 2.3 焦点离开与应用重置
+### 2.3 Focus loss and application reset
 
-![焦点离开与应用重置](images/mini-reset.zh.avif)
+![Focus loss and application reset](images/mini-reset.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 sequenceDiagram
-    participant IB as 拼说mini 前端<br/>核心控制器
+    participant IB as Pinshuo mini frontend<br/>core controller
     participant GW as Gateway
-    participant BE as 万象后端
+    participant BE as Wanxiang backend
 
-    alt 应用重置输入框(会话保留)
-        IB->>GW: PinyinReset(如有组合)
+    alt Application resets the input box (session kept)
+        IB->>GW: PinyinReset (if a composition exists)
         GW->>BE: PinyinReset
-    else 焦点离开 / 切换输入法 / 销毁
-        IB->>GW: PinyinReset(如有组合)
+    else Focus lost / input method switched / destroyed
+        IB->>GW: PinyinReset (if a composition exists)
         GW->>BE: PinyinReset
         IB->>GW: CloseSession
-        Note over GW: 先从会话表移出,再释放后端占用
+        Note over GW: remove from the session table first, then release the backend hold
     end
 ```
 
 </details>
 
-### 2.4 后端失败:降级与恢复
+### 2.4 Backend failure: fallback and recovery
 
-![后端失败:降级与恢复](images/mini-fallback.zh.avif)
+![Backend failure: fallback and recovery](images/mini-fallback.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant IB as 拼说mini 前端
+    participant IB as Pinshuo mini frontend
     participant GW as Gateway
-    participant BE as 万象后端
+    participant BE as Wanxiang backend
 
-    Note over IB,BE: 正在组合 "ni"
-    BE--xGW: 连接断开 / 请求超时(500 ms)
-    Note over GW: 拼音能力变为不可用<br/>组合被丢弃,记下「待告知」
-    IB->>GW: PinyinKey(下一个键)
+    Note over IB,BE: Composing "ni"
+    BE--xGW: connection dropped / request timeout (500 ms)
+    Note over GW: pinyin capability becomes unavailable<br/>composition is dropped, "to be told" recorded
+    IB->>GW: PinyinKey(next key)
     GW-->>IB: error = CAPABILITY_UNAVAILABLE
-    IB->>IB: 清空预编辑,按键交还应用
+    IB->>IB: clear pre-edit, key goes back to the application
 
-    loop 退避重连 + 健康检查
-        GW->>BE: 重连 / GetHealth
+    loop Backoff reconnect + health checks
+        GW->>BE: reconnect / GetHealth
     end
-    Note over GW: 后端恢复,能力重新可用
+    Note over GW: backend recovers, capability is available again
 
-    IB->>GW: PinyinKey(字母)
+    IB->>GW: PinyinKey(letter)
     GW->>BE: PinyinKey
     BE-->>GW: COMPOSING
     GW-->>IB: COMPOSING + composition_lost = true
-    Note over IB: 第一次成功响应里带一次 composition_lost<br/>前端据此确认旧组合已丢,清空旧预编辑
+    Note over IB: the first successful response carries composition_lost once<br/>the frontend uses it to confirm the old composition is gone and clears the old pre-edit
 
-    Note over IB,GW: OpenSession 在拼音不可用时直接返回<br/>CAPABILITY_UNAVAILABLE,不打开会话,前端稍后重试
+    Note over IB,GW: While pinyin is unavailable, OpenSession returns<br/>CAPABILITY_UNAVAILABLE right away without opening a session; the frontend retries later
 ```
 
 </details>
 
-后端在两次前端调用之间重启、且快于健康检查周期时,Gateway 没有记录断开。所以进入会话时,如果组合存在,会先做一次 `GetHealth` 探测,比较连接代数,发现重建就按组合丢失处理。
+If the backend restarts between two frontend calls, and faster than the health-check interval, the Gateway does not record a disconnect. So when a session is entered and a composition exists, the Gateway first runs a `GetHealth` probe and compares the connection generation; if it finds the connection was rebuilt, it treats the composition as lost.
 
-## 3. 前端状态
+## 3. Frontend states
 
-![前端状态:空闲与组合中](images/mini-states.zh.avif)
+![Frontend states: idle and composing](images/mini-states.en.avif)
 
 <details>
-<summary>Mermaid 源(改图时和上面的图一起改)</summary>
+<summary>Mermaid source (change it together with the diagram above)</summary>
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Composing: 字母键(COMPOSING)
-    Idle --> Idle: 其他键(UNHANDLED,交还应用)
-    Composing --> Composing: 字母 / 退格 / 翻页 / 上下(COMPOSING)
-    Composing --> Idle: 空格或数字选词(COMMITTED,先上屏)
-    Composing --> Idle: Esc(CANCELLED)
-    Composing --> Idle: 焦点离开 / 应用重置
-    Composing --> Idle: CAPABILITY_UNAVAILABLE(组合丢失,按键交还)
+    Idle --> Composing: letter key (COMPOSING)
+    Idle --> Idle: other key (UNHANDLED, back to the application)
+    Composing --> Composing: letter / backspace / paging / arrows (COMPOSING)
+    Composing --> Idle: space or digit picks (COMMITTED, commit first)
+    Composing --> Idle: Esc (CANCELLED)
+    Composing --> Idle: focus lost / application reset
+    Composing --> Idle: CAPABILITY_UNAVAILABLE (composition lost, key returned)
 ```
 
 </details>
 
-## 4. 没有画的部分
+## 4. Parts not drawn
 
-- fcitx5(M5b)和 Windows TSF(M5c)适配层已经实现,图里用虚线表示的是还没有在真桌面里验证的路径。它们复用同一个前端核心,交互图里的路径对三者相同,差别只在适配层和框架之间的接口、候选窗和 Gateway 的传输方式。
-- TSF 比另外两个多一层:DLL 只依赖系统库,经命名管道把按键交给每用户一个的代理进程,前端核心和 gRPC 客户端在代理里。
-- Windows 连 Gateway:容器里监听 `127.0.0.1` 时宿主经端口映射连不上,所以 Gateway 多了配置项 `allow_non_loopback`,`deploy/compose.tcp.yaml` 让容器监听 `0.0.0.0:7001` 并只把端口映射到宿主的 `127.0.0.1`(前端协议没有鉴权,不能暴露到别的地址)。Linux 上宿主经回环 TCP 走完五步冒烟;Windows 上 podman 的端口转发和 TSF 代理连容器里的 Gateway 还没有验证。
-- 语音、多后端融合、事件流(`PinyinEvents`)、界面辅助进程,mini 都不做,见 `protocol/README.md`。
-- 隐私:拼音、预编辑、候选和上屏文字不写入任何组件的日志。
+- The fcitx5 (M5b) and Windows TSF (M5c) adapters are implemented; the dashed lines in the diagrams mark paths not yet verified on a real desktop. They reuse the same frontend core, the interaction diagrams apply equally to all three, and the differences lie only in the interface between the adapter and the framework, the candidate window, and how the Gateway is reached.
+- TSF has one more layer: the DLL depends only on system libraries and hands keys over a named pipe to a proxy process, one per user; the frontend core and the gRPC client run in the proxy.
+- Windows connecting to the Gateway: when the container listens on `127.0.0.1`, the host cannot connect through the port mapping, so the Gateway has the extra config item `allow_non_loopback`, and `deploy/compose.tcp.yaml` has the container listen on `0.0.0.0:7001` and maps the port only to the host's `127.0.0.1` (the frontend protocol has no authentication, so it must not be exposed to other addresses). On Linux, the host ran the five smoke-test steps over loopback TCP; on Windows, port forwarding in podman and the TSF proxy connecting to the Gateway in the container have not been verified yet.
+- Voice, multi-backend fusion, the event stream (`PinyinEvents`) and the UI helper process are not part of mini; see `protocol/README.md`.
+- Privacy: pinyin, pre-edit, candidates and committed text are not written to the logs of any component.
+</content>

@@ -1,12 +1,12 @@
-//! 壳的回调表(`PinshuoHost`)在 Rust 一侧的包装:`ShellHost` 实现核心要求的 `UiHost` 和 `PinyinHost`。
+//! Rust-side wrapper of the shell's callback table (`PinshuoHost`): `ShellHost` implements the `UiHost` and `PinyinHost` that the core requires.
 //!
-//! 生命周期的两条规矩(决定了插件卸载时不崩溃):
-//! 1. 壳的函数指针住在壳的 .so 里,.so 会被 fcitx5 卸载。所以核心对壳的**每一次**调用都先过 [`Gate`]:
-//!    `close` 之后一律不再调用;正在调用中的(其他线程里的 `poster_post`)由 `close` 等它们返回。
-//! 2. 后台线程只通过 [`PosterHandle`] 回主线程。它持有的壳对象用 `poster_free` 释放,同样过 `Gate`:
-//!    插件关闭之后释放被跳过(壳对象泄漏一个很小的结构,换来不调用已卸载的代码)。
+//! Two lifetime rules (they keep the plugin from crashing on unload):
+//! 1. The shell's function pointers live in the shell's .so, which fcitx5 may unload. So **every** call the core makes into the shell first passes through [`Gate`]:
+//!    after `close` nothing is called any more; calls already in progress (`poster_post` on other threads) are waited for by `close`.
+//! 2. Background threads return to the main thread only through [`PosterHandle`]. The shell object it holds is released with `poster_free`, also through `Gate`:
+//!    after the plugin is closed the release is skipped (the shell object leaks a very small structure, in exchange for never calling unloaded code).
 //!
-//! 当前的同步控制器不调用定时器和投递器;它们按 `UiHost` 的约定实现,给将来的事件流或后台任务用。
+//! The current synchronous controller does not call timers or posters; they are implemented to the `UiHost` contract for future event streams or background tasks.
 
 use std::cell::{Cell, OnceCell};
 use std::ffi::{c_char, c_int, c_void, CString};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use pinshuo_frontend_core::host::{MainPoster, PinyinHost, TimerHandle, UiHost};
 use pinshuo_frontend_core::PinyinView;
 
-/// 要在主线程上运行的任务。壳拿到后恰好释放一次;运行可有可无,最多一次。
+/// A task to run on the main thread. The shell releases it exactly once after receiving it; running is optional, at most once.
 #[repr(C)]
 pub struct PinshuoTask {
     pub(crate) run: Option<Box<dyn FnOnce()>>,
@@ -58,7 +58,7 @@ pub struct PinshuoHost {
 // Gate
 // ---------------------------------------------------------------------------
 
-/// 等进行中的调用返回的上限。到了就放弃等待并在 stderr 说一声(只有固定文字)。
+/// Upper limit for waiting on calls in progress to return. When it is reached, the wait is abandoned and this is noted on stderr (fixed text only).
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -80,7 +80,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Gate {
-    /// 进入:已关闭返回 `None`。守卫在调用期间持有。
+    /// Enter: returns `None` if closed. The guard is held during the call.
     pub fn enter(&self) -> Option<GateGuard<'_>> {
         let mut state = lock(&self.state);
         if state.closed {
@@ -90,7 +90,7 @@ impl Gate {
         Some(GateGuard(self))
     }
 
-    /// 关闭并等进行中的调用都返回。返回是否在期限内等完。
+    /// Closes, and waits for calls in progress to return. Returns whether all of them finished within the deadline.
     pub fn close(&self) -> bool {
         let deadline = Instant::now() + CLOSE_WAIT;
         let mut state = lock(&self.state);
@@ -121,7 +121,7 @@ impl Drop for GateGuard<'_> {
 }
 
 // ---------------------------------------------------------------------------
-// 插件共享部分
+// Shared part of the plugin
 // ---------------------------------------------------------------------------
 
 pub struct PluginShared {
@@ -134,11 +134,11 @@ impl PluginShared {
         Arc::new(Self { ops, gate: Gate::default() })
     }
 
-    /// 写壳的日志。插件已关闭时退到 stderr。
+    /// Writes to the shell's log. Falls back to stderr when the plugin is closed.
     pub fn log(&self, level: c_int, message: &str) {
         let text = c_string(message);
         if let Some(_guard) = self.gate.enter() {
-            // SAFETY: 回调表由壳提供,插件未关闭时它指向的代码还在。
+            // SAFETY: the callback table is provided by the shell; while the plugin is not closed, the code it points to is still loaded.
             unsafe { (self.ops.log)(level, text.as_ptr()) };
         } else {
             crate::stderr_line(&format!("pinshuo-mini: {message}"));
@@ -146,33 +146,33 @@ impl PluginShared {
     }
 }
 
-/// 去掉 NUL 后转成 C 字符串(预编辑等来自 Gateway 的文字理论上不含 NUL,但不能因此 panic)。
+/// Strips NUL and converts to a C string. Text such as the preedit that comes from the Gateway should not contain NUL in theory, but that must not cause a panic.
 pub fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', "")).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
-// 回主线程
+// Return to the main thread
 // ---------------------------------------------------------------------------
 
-/// 壳的投递器。可以在任意线程上使用(`poster_post`、`poster_free` 本身线程安全,壳保证)。
+/// The shell's poster. It can be used on any thread (`poster_post` and `poster_free` are thread-safe themselves; the shell guarantees this).
 pub struct PosterHandle {
     plugin: Arc<PluginShared>,
     raw: *mut c_void,
 }
 
-// SAFETY: 壳约定 poster_post/poster_free 可在任意线程调用(见头文件);裸指针只在这两个调用里用。
+// SAFETY: the shell contract says poster_post/poster_free may be called on any thread (see the header); the raw pointer is used only in these two calls.
 unsafe impl Send for PosterHandle {}
 unsafe impl Sync for PosterHandle {}
 
 impl PosterHandle {
     fn post(&self, f: Box<dyn FnOnce() + Send>) {
-        // 插件关闭后丢弃任务;关闭时 close() 会等这里的调用返回。
+        // After the plugin is closed, the task is dropped; close() waits for the calls here to return.
         let Some(_guard) = self.plugin.gate.enter() else {
             return;
         };
         let task = PinshuoTask::new(f);
-        // SAFETY: raw 来自 poster_new;task 的所有权交给壳。
+        // SAFETY: raw comes from poster_new; ownership of task passes to the shell.
         unsafe { (self.plugin.ops.poster_post)(self.raw, task) };
     }
 }
@@ -183,7 +183,7 @@ impl Drop for PosterHandle {
             return;
         }
         if let Some(_guard) = self.plugin.gate.enter() {
-            // SAFETY: raw 来自 poster_new,只释放一次。
+            // SAFETY: raw comes from poster_new and is released only once.
             unsafe { (self.plugin.ops.poster_free)(self.raw) };
         }
     }
@@ -193,12 +193,12 @@ impl Drop for PosterHandle {
 // ShellHost
 // ---------------------------------------------------------------------------
 
-/// 一个输入上下文的壳适配。
+/// The shell adapter for one input context.
 pub struct ShellHost {
     plugin: Arc<PluginShared>,
     ic: *mut c_void,
     poster: OnceCell<MainPoster>,
-    /// 输入上下文正在销毁:不再画(壳里的输入上下文已经半拆,此时刷新界面没有意义)。
+    /// The input context is being destroyed: no more drawing (the input context in the shell is already half torn down, so refreshing the UI makes no sense).
     detached: Cell<bool>,
 }
 
@@ -207,7 +207,7 @@ impl ShellHost {
         Rc::new(Self { plugin, ic, poster: OnceCell::new(), detached: Cell::new(false) })
     }
 
-    /// 之后的 `render` 什么也不做。输入上下文销毁前调用。
+    /// Later `render` calls do nothing. Called before the input context is destroyed.
     pub fn detach(&self) {
         self.detached.set(true);
     }
@@ -219,7 +219,7 @@ impl ShellHost {
         let Some(_guard) = self.plugin.gate.enter() else {
             return;
         };
-        // SAFETY: view 指向的字符串在调用期间有效。
+        // SAFETY: the strings view points to are valid during the call.
         unsafe { (self.plugin.ops.render)(self.ic, view) };
     }
 
@@ -238,7 +238,7 @@ impl ShellHost {
     }
 }
 
-/// 核心的光标是预编辑里的字节偏移,壳也按字节用。落在字符中间或超出长度时不设置光标(-1)。
+/// The core's cursor is a byte offset in the preedit, and the shell also uses bytes. When it falls inside a character or past the end, no cursor is set (-1).
 pub fn cursor_for(preedit: &str, byte_cursor: u32) -> c_int {
     let at = byte_cursor as usize;
     if at <= preedit.len() && preedit.is_char_boundary(at) {
@@ -254,9 +254,9 @@ impl UiHost for ShellHost {
             return TimerHandle::inert();
         };
         let task = PinshuoTask::new(f);
-        // 至少 1 微秒:0 会让壳把精度参数之外的东西也当成"立刻"。
+        // At least 1 microsecond: with 0, the shell would treat more than the precision argument as "immediate".
         let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX).max(1);
-        // SAFETY: task 的所有权交给壳(运行或释放)。
+        // SAFETY: ownership of task passes to the shell (to run or release it).
         let timer = unsafe { (self.plugin.ops.start_timer)(self.ic, micros, task) };
         if timer.is_null() {
             return TimerHandle::inert();
@@ -264,7 +264,7 @@ impl UiHost for ShellHost {
         let plugin = self.plugin.clone();
         TimerHandle::new(move || {
             if let Some(_guard) = plugin.gate.enter() {
-                // SAFETY: timer 来自 start_timer,只销毁一次。
+                // SAFETY: timer comes from start_timer and is destroyed only once.
                 unsafe { (plugin.ops.cancel_timer)(timer) };
             }
         })
@@ -274,7 +274,7 @@ impl UiHost for ShellHost {
         self.poster
             .get_or_init(|| {
                 let raw = match self.plugin.gate.enter() {
-                    // SAFETY: 在主线程上创建(输入上下文的弱引用只能在主线程上取)。
+                    // SAFETY: created on the main thread (a weak reference to the input context can only be taken on the main thread).
                     Some(_guard) => unsafe { (self.plugin.ops.poster_new)(self.ic) },
                     None => std::ptr::null_mut(),
                 };
@@ -324,7 +324,7 @@ impl PinyinHost for ShellHost {
         let Some(_guard) = self.plugin.gate.enter() else {
             return;
         };
-        // SAFETY: 字符串在调用期间有效。
+        // SAFETY: the string is valid during the call.
         unsafe { (self.plugin.ops.commit)(self.ic, text.as_ptr()) };
     }
 }
@@ -359,7 +359,7 @@ mod tests {
         };
         entered_rx.recv().unwrap();
         assert!(gate.close());
-        // close 返回时,进行中的调用必须已经完成。
+        // When close returns, calls in progress must already have completed.
         assert!(finished.load(Ordering::SeqCst), "close() returned while a call was still running");
         worker.join().unwrap();
     }
@@ -368,8 +368,8 @@ mod tests {
     fn the_cursor_is_a_byte_offset_inside_the_preedit() {
         assert_eq!(cursor_for("ni", 0), 0);
         assert_eq!(cursor_for("ni", 2), 2);
-        assert_eq!(cursor_for("ni", 3), -1, "超出长度不设置光标");
-        assert_eq!(cursor_for("aé", 2), -1, "落在多字节字符中间不设置光标");
+        assert_eq!(cursor_for("ni", 3), -1, "past the end sets no cursor");
+        assert_eq!(cursor_for("aé", 2), -1, "inside a multi-byte character sets no cursor");
         assert_eq!(cursor_for("aé", 3), 3);
     }
 }

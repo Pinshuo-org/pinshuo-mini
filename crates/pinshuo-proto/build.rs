@@ -1,11 +1,11 @@
-//! 由 protocol/ 生成 Rust 代码(客户端和服务端桩)。
+//! Generates Rust code (client and server stubs) from protocol/.
 //!
-//! 协议文件集中在 PROTO_FILES 里。新增一份协议(例如 P2 的 client.proto)
-//! 只需在这里追加一行路径,并在 lib.rs 里导出对应模块。
+//! The protocol files are listed in PROTO_FILES. To add a new protocol (for example a P2 client.proto),
+//! just append one path here and export the corresponding module in lib.rs.
 
 use std::path::PathBuf;
 
-/// 协议根目录:import 路径相对它解析,例如 "engine/engine.proto"。
+/// Protocol root directory: import paths are resolved relative to it, for example "engine/engine.proto".
 const PROTO_ROOT: &str = "../../protocol";
 
 const PROTO_FILES: &[&str] = &[
@@ -14,7 +14,7 @@ const PROTO_FILES: &[&str] = &[
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 免装系统 protoc:使用 protoc-bin-vendored 随 crate 分发的可执行文件和 well-known 类型。
+    // No system protoc needed: use the protoc executable and well-known types shipped with the crate by protoc-bin-vendored.
     std::env::set_var("PROTOC", protoc_bin_vendored::protoc_bin_path()?);
     let include = protoc_bin_vendored::include_path()?;
     let include = include.to_string_lossy().into_owned();

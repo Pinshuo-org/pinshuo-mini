@@ -1,9 +1,9 @@
-# 发布上必须有的资产,由 release.yml 的 verify 任务交给 release verify-assets 核对。
-# 格式:种类 | 说明 | 模式(说明见 pinshuo-release-kit 的 cmd/verify-assets.sh)。
-# {version} 是版本号,{version_re} 是把点转成 [.] 的版本号。
-literal | Windows 安装器 | pinshuo-mini-{version}-windows-x86_64-setup.exe
-literal | 一键脚本       | pinshuo-mini.sh
-literal | 校验和         | SHA256SUMS
+# Assets that must be on the release; release.yml's verify job hands them to release verify-assets to check.
+# Format: kind | description | pattern (see cmd/verify-assets.sh in pinshuo-release-kit).
+# {version} is the version number; {version_re} is the version number with dots turned into [.].
+literal | Windows installer | pinshuo-mini-{version}-windows-x86_64-setup.exe
+literal | one-command script | pinshuo-mini.sh
+literal | checksums | SHA256SUMS
 regex   | fcitx5 RPM     | ^pinshuo-mini-fcitx5-{version_re}-[0-9]+[.]x86_64[.]rpm$
 regex   | fcitx5 deb     | ^pinshuo-mini-fcitx5_{version_re}-[0-9]+_amd64[.]deb$
 regex   | IBus deb       | ^pinshuo-mini-ibus_{version_re}-[0-9]+_amd64[.]deb$

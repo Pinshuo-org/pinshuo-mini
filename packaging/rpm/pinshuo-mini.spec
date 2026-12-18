@@ -1,5 +1,5 @@
-# 拼说mini 的输入法前端:一个源码包出两个 RPM,pinshuo-mini-fcitx5 和 pinshuo-mini-ibus(Fedora COPR 用)。
-# 版本号和发布号由 .copr/Makefile 或 packaging/rpm/build-rpm.sh 经 --define 传入;下面的默认值只在直接 rpmbuild 时用。
+# Pinshuo mini input method frontends: one source package produces two RPMs, pinshuo-mini-fcitx5 and pinshuo-mini-ibus (for Fedora COPR).
+# The version and release numbers are passed with --define by .copr/Makefile or packaging/rpm/build-rpm.sh; the defaults below are used only when running rpmbuild directly.
 %{!?pkgversion: %global pkgversion 0.1.0}
 %{!?pkgrelease: %global pkgrelease 1}
 
@@ -10,7 +10,7 @@ Summary:        Pinshuo mini pinyin input method frontends
 License:        Apache-2.0
 URL:            https://github.com/Pinshuo-org/pinshuo-mini
 Source0:        pinshuo-mini-%{version}.tar.gz
-# cargo vendor --locked 的结果。COPR 的 rpm 构建环境没有网络,依赖只能从这里来。
+# Result of cargo vendor --locked. COPR's rpm build environment has no network, so dependencies can only come from here.
 Source1:        pinshuo-mini-%{version}-vendor.tar.xz
 
 ExclusiveArch:  x86_64 aarch64
@@ -47,8 +47,8 @@ Requires:       ibus
 %description -n pinshuo-mini-ibus
 Pinshuo mini pinyin input method for IBus. It talks to the Pinshuo mini
 Gateway; candidates are shown in IBus's own candidate window. After
-installing, restart IBus (ibus restart) and add "拼说mini" in the input
-method settings.
+installing, restart IBus (ibus restart) and add "Pinshuo mini" (shown as
+"拼说mini" in a Chinese UI) in the input method settings.
 
 This package contains only the IBus engine. The Gateway and the pinyin
 backend run separately (see deploy/ in the source repository).
@@ -66,14 +66,14 @@ directory = "vendor"
 CARGO
 
 %build
-# cargo 步骤在 CMake 里(--locked),版本来自 Cargo.lock;不带测试程序和测试钩子。
+# The cargo step is in CMake (--locked), and the version comes from Cargo.lock; test programs and test hooks are not included.
 %cmake -S frontends/fcitx5 -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DPINSHUO_BUILD_TESTS=OFF \
     -DPINSHUO_TEST_HOOKS=OFF \
     -DPINSHUO_RELEASE_VERSION=%{version}
 %cmake_build
-# IBus 引擎是纯 Rust(glib-rs + 手写的 libibus FFI),不走 CMake;不在工作区的 default-members 里,要 -p 显式指定。
+# The IBus engine is pure Rust (glib-rs plus a hand-written libibus FFI) and does not go through CMake; it is not in the workspace default-members, so it must be given with -p explicitly.
 cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
 
 %install
@@ -81,7 +81,7 @@ cargo build --release --locked -p pinshuo-ibus --bin ibus-engine-pinshuo-mini
 packaging/ibus/install.sh --binary target/release/ibus-engine-pinshuo-mini \
     --destdir %{buildroot} --prefix %{_prefix} --libexecdir %{_libexecdir}
 
-# 主包没有文件,不会生成;两个前端各自成包。
+# The main package has no files and is not generated; each frontend is its own package.
 %files -n pinshuo-mini-fcitx5
 %license LICENSE
 %license NOTICE

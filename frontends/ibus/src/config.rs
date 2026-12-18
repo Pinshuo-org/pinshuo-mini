@@ -1,17 +1,17 @@
-//! Gateway 地址的来源和默认值。三级,先到先用:
-//! 1. 环境变量 `PINSHUO_MINI_GATEWAY`(见 `pinshuo_frontend_core::GATEWAY_ADDR_ENV`)。
-//! 2. 配置文件 `$XDG_CONFIG_HOME/pinshuo-mini/frontend.toml`(没有 XDG_CONFIG_HOME 时是 `~/.config/...`),只认一个键:
-//!    `gateway = "unix:/绝对路径"` 或 `gateway = "tcp:127.0.0.1:端口"`。未知的键报错。
-//! 3. 默认值:`unix:$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`。没有 XDG_RUNTIME_DIR 时报错,不退回 /tmp。
+//! Sources and defaults for the Gateway address. Three levels, first match wins:
+//! 1. Environment variable `PINSHUO_MINI_GATEWAY` (see `pinshuo_frontend_core::GATEWAY_ADDR_ENV`).
+//! 2. Config file `$XDG_CONFIG_HOME/pinshuo-mini/frontend.toml` (`~/.config/...` when XDG_CONFIG_HOME is unset), which accepts one key:
+//!    `gateway = "unix:/absolute/path"` or `gateway = "tcp:127.0.0.1:port"`. Unknown keys are an error.
+//! 3. Default: `unix:$XDG_RUNTIME_DIR/pinshuo-mini/gateway.sock`. Without XDG_RUNTIME_DIR it is an error; it does not fall back to /tmp.
 //!
-//! 写了但无效的值一律报错,不静默改用默认值。默认路径与 Gateway 的 `gateway.listen` 默认值要一致(M6 的 `deploy/` 里写明)。
+//! A value that is set but invalid is always an error; it is never silently replaced by the default. The default path must match the default of `gateway.listen` in the Gateway (documented in `deploy/` under M6).
 
 use pinshuo_frontend_core::GatewayAddress;
 use serde::Deserialize;
 
-/// 配置文件的路径相对于 XDG 配置目录。
+/// The config file path is relative to the XDG config directory.
 pub const CONFIG_RELATIVE_PATH: &str = "pinshuo-mini/frontend.toml";
-/// 默认 socket 相对于 XDG 运行时目录。
+/// The default socket is relative to the XDG runtime directory.
 pub const DEFAULT_SOCKET_RELATIVE_PATH: &str = "pinshuo-mini/gateway.sock";
 
 #[derive(Deserialize)]
@@ -20,21 +20,21 @@ struct FrontendFile {
     gateway: Option<String>,
 }
 
-/// 按三级来源解析地址。参数都是原始值(环境变量、配置文件内容、XDG_RUNTIME_DIR),便于测试。
+/// Resolves the address from the three sources. The arguments are raw values (environment variable, config file contents, XDG_RUNTIME_DIR), which makes testing easy.
 pub fn resolve(env: Option<&str>, config_text: Option<&str>, runtime_dir: Option<&str>) -> Result<GatewayAddress, String> {
     if let Some(value) = env.filter(|v| !v.is_empty()) {
         return GatewayAddress::parse(value).map_err(|e| format!("{}: {e}", pinshuo_frontend_core::GATEWAY_ADDR_ENV));
     }
     if let Some(text) = config_text {
-        let file: FrontendFile = toml::from_str(text).map_err(|e| format!("{CONFIG_RELATIVE_PATH} 无效: {e}"))?;
+        let file: FrontendFile = toml::from_str(text).map_err(|e| format!("{CONFIG_RELATIVE_PATH} invalid: {e}"))?;
         if let Some(value) = file.gateway {
-            return GatewayAddress::parse(&value).map_err(|e| format!("{CONFIG_RELATIVE_PATH} 的 gateway: {e}"));
+            return GatewayAddress::parse(&value).map_err(|e| format!("gateway in {CONFIG_RELATIVE_PATH}: {e}"));
         }
     }
     match runtime_dir.filter(|d| !d.is_empty()) {
         Some(dir) => GatewayAddress::parse(&format!("unix:{}/{}", dir.trim_end_matches('/'), DEFAULT_SOCKET_RELATIVE_PATH)),
         None => Err(format!(
-            "没有 Gateway 地址:设置环境变量 {},或配置文件 {CONFIG_RELATIVE_PATH},或设置 XDG_RUNTIME_DIR 使用默认 socket",
+            "No Gateway address: set the environment variable {}, or the config file {CONFIG_RELATIVE_PATH}, or set XDG_RUNTIME_DIR to use the default socket",
             pinshuo_frontend_core::GATEWAY_ADDR_ENV
         )),
     }
@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(
             resolve(None, None, Some("/run/user/1000/")).unwrap(),
             unix("/run/user/1000/pinshuo-mini/gateway.sock"),
-            "末尾的斜杠不重复"
+            "a trailing slash is not repeated"
         );
     }
 
@@ -98,6 +98,6 @@ mod tests {
     #[test]
     fn unknown_keys_in_the_file_are_refused() {
         let message = resolve(None, Some("gatway = \"unix:/srv/gw.sock\""), Some("/run/user/1000")).unwrap_err();
-        assert!(message.contains("无效"), "{message}");
+        assert!(message.contains("invalid"), "{message}");
     }
 }

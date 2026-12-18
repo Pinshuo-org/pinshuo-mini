@@ -1,12 +1,12 @@
-//! pinshuo-mini-proxy:Windows 前端的代理进程。
+//! pinshuo-mini-proxy: the proxy process of the Windows frontend.
 //!
-//! TSF 的 DLL 会被加载进每个应用,不能带 gRPC;它只通过命名管道把按键交给这个进程,
-//! 这里用前端核心的拼音控制器连 Gateway。每个用户一个代理(单实例)。
+//! The TSF DLL is loaded into every application and cannot carry gRPC; it hands key events to this process only through a named pipe,
+//! and this process uses the frontend core's pinyin controller to connect to the Gateway. One proxy per user (single instance).
 //!
-//! Gateway 地址:环境变量 PINSHUO_MINI_GATEWAY,没有就读 %APPDATA%\pinshuo-mini\frontend.toml 的 gateway 键(见 `addr`)。
-//! 都没有时用默认地址 tcp:127.0.0.1:7001;写了但无效的值报错退出,不退回默认地址凑合。
+//! Gateway address: environment variable PINSHUO_MINI_GATEWAY, otherwise read %APPDATA%\pinshuo-mini\frontend.toml gateway key (see `addr`).
+//! if neither is set, the default address tcp:127.0.0.1:7001 is used; an invalid value that is set makes the process exit with an error and never falls back to the default.
 //!
-//! 参数:`--pipe <名字>` 或环境变量 PINSHUO_MINI_TSF_PIPE 指定管道名(测试用,不占单实例互斥量)。
+//! Arguments: `--pipe <name>` or the environment variable PINSHUO_MINI_TSF_PIPE sets the pipe name (for tests; does not take the single-instance mutex).
 
 use std::process::ExitCode;
 
@@ -15,7 +15,7 @@ fn env_get(name: &str) -> Option<String> {
 }
 
 fn main() -> ExitCode {
-    // 管道名:空 = 当前用户的默认管道。
+    // Pipe name: empty means the current user's default pipe.
     let mut pipe_name = env_get("PINSHUO_MINI_TSF_PIPE").unwrap_or_default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -26,12 +26,12 @@ fn main() -> ExitCode {
         }
     }
 
-    // 单实例:同一登录会话里只有一个代理。测试用管道名时跳过(它用自己的管道名)。
+    // Single instance: only one proxy per logon session. Skipped when a test pipe name is used (it has its own pipe name).
     #[cfg(windows)]
     let _instance = if pipe_name.is_empty() {
         match pinshuo_mini_tsf_proxy::winpipe::SingleInstance::acquire() {
             Some(guard) => Some(guard),
-            None => return ExitCode::SUCCESS, // 已有一个代理在跑
+            None => return ExitCode::SUCCESS, // a proxy is already running
         }
     } else {
         None

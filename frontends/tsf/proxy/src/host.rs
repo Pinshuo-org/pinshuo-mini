@@ -1,8 +1,8 @@
-//! 前端核心的 `PinyinHost` 在代理里的实现:不画任何东西,只把核心的"重画"和"上屏"收集起来,
-//! 请求处理完后由 `Connection` 按顺序编成 `Render`、`Commit` 帧发给 DLL(DLL 在应用的输入框里画预编辑和候选窗)。
+//! The proxy's implementation of the frontend core's `PinyinHost`: it draws nothing; it only collects the core's "redraw" and "commit" calls,
+//! and once the request is handled, `Connection` turns them, in order, into `Render` and `Commit` frames sent to the DLL (the DLL draws the preedit and candidate window in the application's input box).
 //!
-//! 核心保证先 `commit`、后 `render`,这里保持收集的顺序。日志只写核心给的方法名、状态码和状态变化;
-//! 预编辑、候选、上屏文字只存在于收集的帧里,不进日志。
+//! The core guarantees `commit` before `render`; this keeps the collected order. The log only records the method names, status codes and state changes that the core gives;
+//! preedit, candidate and committed text exist only in the collected frames, never in the log.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use pinshuo_mini_tsf_ipc::RenderState;
 
 use crate::log;
 
-/// 一个请求处理期间产生的效果。
+/// Effects produced while handling one request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     Render(RenderState),
@@ -27,18 +27,18 @@ pub struct EffectHost {
 }
 
 impl EffectHost {
-    /// `poster` 把闭包交到代理的主循环线程(核心的同步控制器不用它,给将来的后台任务留着)。
+    /// `poster` hands a closure to the proxy's main loop thread (the core's synchronous controller does not use it; it is kept for future background tasks).
     pub fn new(poster: MainPoster) -> Self {
         EffectHost { effects: RefCell::new(Vec::new()), poster }
     }
 
-    /// 取走收集的效果。
+    /// Takes the collected effects.
     pub fn take(&self) -> Vec<Effect> {
         std::mem::take(&mut *self.effects.borrow_mut())
     }
 }
 
-/// 核心的画面状态 → 线协议的画面状态。
+/// The core's render state → the wire protocol's render state.
 pub fn render_state(view: &PinyinView) -> RenderState {
     if !view.composing {
         return RenderState::default();
@@ -53,7 +53,7 @@ pub fn render_state(view: &PinyinView) -> RenderState {
 }
 
 impl UiHost for EffectHost {
-    /// 核心的同步控制器不调用定时器。代理没有定时需求,所以不实现:回调被丢弃,并记一行日志,免得悄悄不触发。
+    /// The core's synchronous controller never calls timers. The proxy has no timer needs, so it is not implemented: the callback is dropped and one log line is written, so that it does not silently never fire.
     fn start_timer(&self, _delay: Duration, _f: Box<dyn FnOnce()>) -> TimerHandle {
         log::warn("timers are not supported by the proxy host; callback dropped");
         TimerHandle::inert()

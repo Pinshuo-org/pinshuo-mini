@@ -1,13 +1,13 @@
-//! 路由表与能力状态的计算。
+//! Computation of the routing table and capability status.
 //!
-//! [`compute`] 和 [`capability_status`] 是纯函数:输入是每个后端最近一次的登记和观测,
-//! 输出是对外的状态。规则如下:
-//! - 拼音恰好有一个后端声明它,且协议版本兼容:路由到它。状态取该后端的健康;
-//!   传输未连上时为不可用,原因是断开的原因。
-//! - 两个以上后端声明了拼音:两者都不路由,状态为不可用(声明冲突)。不静默选一个。
-//!   mini 只接一个拼音后端,不做多路融合。
-//! - 没有后端声明它:若有协议版本不兼容的后端声明了它,原因是协议不兼容;若还有后端未确认能力,
-//!   原因取那个后端的连接情况;否则为未登记。
+//! [`compute`] and [`capability_status`] are pure functions: the input is each backend's most recent registration and observations,
+//! and the output is the external status. The rules are as follows:
+//! - Exactly one backend declares pinyin, and its protocol version is compatible: route to it. The status is that backend's health;
+//!   when the transport is not connected it is unavailable, with the disconnect reason.
+//! - Two or more backends declare pinyin: neither is routed to, and the status is unavailable (declaration conflict). One is never silently chosen.
+//!   Mini connects only one pinyin backend and does no multi-backend merging.
+//! - No backend declares it: if a backend with an incompatible protocol version declares it, the reason is protocol incompatibility; if some backend has not yet confirmed its capabilities,
+//!   the reason is that backend's connection state; otherwise it is not registered.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -22,22 +22,22 @@ use crate::backend::Failure;
 use crate::config::BackendConfig;
 use crate::status::{BackendStatus, Capability, CapabilityStatus, ServiceState, Snapshot, StatusReason};
 
-/// 后端在能力发现时声明的内容。
+/// What the backend declared during capability discovery.
 #[derive(Debug, Clone)]
 pub(crate) struct Declaration {
     pub engine_id: String,
-    /// 后端自报的版本(自由格式),只用于显示和排查。
+    /// The version the backend reports for itself (free-form); only for display and troubleshooting.
     pub engine_version: String,
     pub protocol_version: u32,
     pub protocol_minor: u32,
-    /// 后端声明的标签和注解,原样保留(包括 Gateway 不认识的键)。
+    /// Labels and annotations declared by the backend, kept as-is (including keys the Gateway does not recognize).
     pub labels: BTreeMap<String, String>,
     pub annotations: BTreeMap<String, String>,
     pub capabilities: BTreeSet<Capability>,
 }
 
 impl Declaration {
-    /// 按规范检查声明,返回问题(只用于日志)。
+    /// Checks the declaration against the spec and returns the issues (for logging only).
     pub fn issues(&self) -> Vec<Issue> {
         let mut response = GetCapabilitiesResponse::new(self.engine_id.clone());
         response.protocol = Some(ProtocolVersion {
@@ -59,7 +59,7 @@ impl Declaration {
     }
 }
 
-/// 后端最近一次健康检查的结果(已映射成对外的状态)。
+/// The result of the backend's most recent health check (already mapped to the external status).
 #[derive(Debug, Clone)]
 pub(crate) struct Observed {
     pub state: ServiceState,
@@ -67,22 +67,22 @@ pub(crate) struct Observed {
     pub detail: String,
 }
 
-/// 登记表里的一个后端。
+/// One backend in the registry.
 pub(crate) struct Slot {
     pub id: String,
     pub address: String,
-    /// 已连上并完成能力发现时为 `Some`;断开后为 `None`。
+    /// `Some` when connected and capability discovery has completed; `None` after a disconnect.
     pub client: Option<EngineServiceClient<Channel>>,
-    /// 连接代数:每建立一次新连接加一。句柄只对创建时的那一代生效,
-    /// 避免旧句柄的失败误伤已经重连的后端。
+    /// Connection generation: incremented for each new connection. A handle applies only to the generation in effect when it was created,
+    /// so a failure on an old handle does not hurt a backend that has already reconnected.
     pub generation: u64,
-    /// 本次连接专用的唤醒信号。断开后换新的,旧连接遗留的唤醒不会影响下一次连接。
+    /// Wake-up signal dedicated to this connection. It is replaced after a disconnect, so wake-ups left over from the old connection do not affect the next one.
     pub wake: Arc<Notify>,
-    /// 最近一次成功发现的声明。断开后保留。
+    /// The declaration from the most recent successful discovery. Kept after a disconnect.
     pub declaration: Option<Declaration>,
-    /// 连上后最近一次健康检查的结果。
+    /// The result of the most recent health check after connecting.
     pub health: Option<Observed>,
-    /// 没有连上时的原因。
+    /// The reason when not connected.
     pub down: Failure,
 }
 
@@ -96,11 +96,11 @@ impl Slot {
             wake: Arc::new(Notify::new()),
             declaration: None,
             health: None,
-            down: Failure::new(StatusReason::Starting, "正在连接后端"),
+            down: Failure::new(StatusReason::Starting, "connecting to backend"),
         }
     }
 
-    /// 声明了该能力、协议版本兼容:参与路由和冲突判断。
+    /// Declares the capability and has a compatible protocol version: takes part in routing and conflict checks.
     pub fn declares_usable(&self, capability: Capability) -> bool {
         self.declaration
             .as_ref()
@@ -114,7 +114,7 @@ impl Slot {
     }
 }
 
-/// 计算全部状态。
+/// Computes all status.
 pub(crate) fn compute(slots: &[Slot]) -> Snapshot {
     Snapshot {
         capabilities: Capability::ALL
@@ -125,7 +125,7 @@ pub(crate) fn compute(slots: &[Slot]) -> Snapshot {
     }
 }
 
-/// 计算某一种能力的状态和路由。
+/// Computes the status and route of one capability.
 pub(crate) fn capability_status(capability: Capability, slots: &[Slot]) -> CapabilityStatus {
     let scoped: Vec<&Slot> = slots.iter().collect();
     let declarers: Vec<&Slot> = scoped
@@ -150,14 +150,14 @@ pub(crate) fn capability_status(capability: Capability, slots: &[Slot]) -> Capab
                 (
                     ServiceState::Unavailable,
                     slot.down.reason,
-                    format!("后端 {} 尚未确认能力:{}", slot.id, slot.down.detail),
+                    format!("backend {} has not confirmed its capabilities yet: {}", slot.id, slot.down.detail),
                     None,
                 )
             } else {
                 (
                     ServiceState::Unavailable,
                     StatusReason::NotConfigured,
-                    "没有登记声明该能力的后端".to_string(),
+                    "no registered backend declares this capability".to_string(),
                     None,
                 )
             }
@@ -180,7 +180,7 @@ pub(crate) fn capability_status(capability: Capability, slots: &[Slot]) -> Capab
                 ServiceState::Unavailable,
                 StatusReason::Conflict,
                 format!(
-                    "后端 {} 都声明了该能力,每种能力只能由一个后端提供",
+                    "backends {} all declare this capability; each capability may be provided by only one backend",
                     ids.join("、")
                 ),
                 None,
@@ -233,7 +233,7 @@ fn observed_or_starting(health: &Option<Observed>) -> (ServiceState, StatusReaso
         None => (
             ServiceState::Unavailable,
             StatusReason::Starting,
-            "正在检查健康状态".to_string(),
+            "checking health status".to_string(),
         ),
     }
 }

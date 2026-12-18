@@ -1,19 +1,19 @@
-//! 拼音输入的状态机,不依赖任何输入法框架。对应完整版的 `pinyin-controller.*`(去掉流式分段、语音、候选卡片、符号转换和事件流)。
+//! The pinyin input state machine; it depends on no input framework. Corresponds to `pinyin-controller.*` in the full version (streaming segmentation, speech, candidate cards, symbol conversion and the event stream are removed).
 //!
-//! 它管:按键怎么分流(没有组合时只有字母开始组合;组合中空格、数字 1 到 9 选词、PgUp/PgDn 翻页、其余有虚拟键的键交给 Gateway)、
-//! 组合状态(预编辑、光标、候选页)、调用失败时丢弃组合、组合在 Gateway 上丢失、会话的打开和关闭。
-//! 它不管:修饰键和抬起事件(适配层先过滤)、预编辑和候选怎么画、文字怎么上屏。这些经 [`PinyinHost`] 交给适配层。
+//! It handles: how keys are routed (with no composition only letters start one; while composing, space, digits 1 to 9 pick, PgUp/PgDn page, and other keys with a virtual key go to the Gateway),
+//! the composition state (preedit, cursor, candidate page), discarding the composition when a call fails, the composition being lost on the Gateway, and opening and closing the session.
+//! It does not handle: modifier keys and release events (the adapter filters them first), how the preedit and candidates are drawn, or how text is committed. These go to the adapter through [`PinyinHost`].
 //!
-//! 与 Gateway 的分工(见 `protocol/client/client.proto`):
-//! - 组合中的按键结果由 Gateway 决定:`UNHANDLED` 时交还应用,`COMPOSING` 时更新预编辑和候选,`COMMITTED` 时上屏,`CANCELLED` 时清空。
-//! - 数字键选词用页内下标,快照号回传,Gateway 据此判断候选是否已过期。该页没有第 n 个候选时,数字键被吞掉、组合不变。
+//! Division of work with the Gateway (see `protocol/client/client.proto`):
+//! - The result of a key while composing is decided by the Gateway: `UNHANDLED` hands the key back to the application, `COMPOSING` updates the preedit and candidates, `COMMITTED` commits, `CANCELLED` clears.
+//! - Digit keys pick by index on the page, and the snapshot number is sent back so the Gateway can tell whether the candidates have expired. When the page has no n-th candidate, the digit key is swallowed and the composition is unchanged.
 //!
-//! 失败时的规则(与 `client.proto` 的约定一致):
-//! - 传输失败(连不上、超时、Gateway 断开):丢弃本地组合,按键交还应用,会话保留。
-//! - `UNKNOWN_SESSION`(Gateway 重启过):忘掉会话 ID。没有组合时的开始键会重新打开会话并重试一次;组合中则丢弃组合,按键交还应用。
-//! - `CAPABILITY_UNAVAILABLE` 等其他业务错误:丢弃组合,按键交还应用,会话保留。
+//! Rules on failure (consistent with the conventions in `client.proto`):
+//! - Transport failure (cannot connect, timeout, Gateway disconnected): discard the local composition, hand the key back to the application, keep the session.
+//! - `UNKNOWN_SESSION` (the Gateway has restarted): forget the session ID. A starting key with no composition reopens the session and retries once; while composing, discard the composition and hand the key back to the application.
+//! - `CAPABILITY_UNAVAILABLE` and other business errors: discard the composition, hand the key back to the application, keep the session.
 //!
-//! 线程:全部在框架的主线程上调用。
+//! Threading: everything is called on the framework's main thread.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -43,10 +43,10 @@ impl PinyinController {
         }
     }
 
-    /// 处理一个按下的键(适配层已排除抬起事件,以及带 Ctrl、Alt、Super、Shift 的键)。返回是否消费;为假时键交还应用。
+    /// Handles one key press (the adapter has already excluded release events and keys with Ctrl, Alt, Super or Shift). Returns whether it was consumed; when false the key is handed back to the application.
     ///
-    /// - 没有组合:只有字母开始组合(`PinyinKey`),其余键交还应用且不发请求。
-    /// - 组合中:空格、数字 1 到 9、PgUp、PgDn 按上面的规则处理;其余有虚拟键的键发给 Gateway,结果由它决定。
+    /// - No composition: only letters start one (`PinyinKey`); other keys are handed back to the application without sending a request.
+    /// - Composing: space, digits 1 to 9, PgUp and PgDn are handled by the rules above; other keys with a virtual key are sent to the Gateway, whose result decides.
     pub fn key(&self, keysym: u32) -> bool {
         let virtual_key = crate::keymap::map_key_sym(keysym);
         if virtual_key == 0 {
@@ -64,7 +64,7 @@ impl PinyinController {
             VK_PAGE_DOWN => self.page(PageDirection::Next),
             _ => match select_row_of(virtual_key) {
                 Some(row) if row as usize >= self.view.borrow().page.texts.len() => {
-                    true // 该页没有这个候选:数字被吞掉,组合不变,不发请求
+                    true // this page has no such candidate: the digit is swallowed, the composition is unchanged, no request is sent
                 }
                 Some(row) => self.select(row),
                 None => self.send_key(virtual_key),
@@ -72,14 +72,14 @@ impl PinyinController {
         }
     }
 
-    /// 鼠标点中候选窗的第 `row` 行(页内下标),与按数字键相同。没有组合或超出当前页时什么也不做。
+    /// The mouse clicks row `row` of the candidate window (index on the page); same as pressing the digit key. Does nothing when there is no composition or the row is beyond the current page.
     pub fn pick_row(&self, row: u32) {
         if self.composing() && (row as usize) < self.view.borrow().page.texts.len() {
             self.select(row);
         }
     }
 
-    /// 翻页(PgUp、PgDn)。只在组合中有效。返回是否消费。
+    /// Paging (PgUp, PgDn). Only effective while composing. Returns whether it was consumed.
     pub fn page(&self, direction: PageDirection) -> bool {
         if !self.composing() {
             return false;
@@ -97,7 +97,7 @@ impl PinyinController {
         }
     }
 
-    /// 应用重置了输入框:组合中就让 Gateway 清空(`PinyinReset`),本地也清空;会话保留。
+    /// The application reset the input box: if composing, have the Gateway clear it (`PinyinReset`) and clear locally too; the session is kept.
     pub fn reset_by_application(&self) {
         if self.composing() {
             self.reset_remote();
@@ -105,8 +105,8 @@ impl PinyinController {
         }
     }
 
-    /// 焦点离开、切换输入法、适配层销毁时调用:组合中先 `PinyinReset`,再 `CloseSession`,本地清空。
-    /// 下一次输入时重新打开会话。
+    /// Called when focus leaves, the input method is switched, or the adapter is destroyed: while composing, `PinyinReset` first, then `CloseSession`, and clear locally.
+    /// The session is reopened on the next input.
     pub fn release(&self) {
         if self.composing() {
             self.reset_remote();
@@ -117,17 +117,17 @@ impl PinyinController {
         self.drop_composition();
     }
 
-    /// 当前画面状态的副本。
+    /// A copy of the current display state.
     pub fn view(&self) -> PinyinView {
         self.view.borrow().clone()
     }
 
-    /// 是否有组合。
+    /// Whether there is a composition.
     pub fn composing(&self) -> bool {
         self.view.borrow().composing
     }
 
-    /// 选中当前页的第 `index` 个候选(组合中)。键和鼠标点选共用。
+    /// Picks the `index`-th candidate on the current page (while composing). Shared by keys and mouse clicks.
     fn select(&self, index: u32) -> bool {
         if !self.composing() {
             return false;
@@ -142,7 +142,7 @@ impl PinyinController {
         }
     }
 
-    /// 组合中的按键:要求会话已打开(组合中一定是打开的,没有就是丢失了)。
+    /// A key while composing: requires the session to be open (it is always open while composing; if not, it was lost).
     fn send_key(&self, virtual_key: u32) -> bool {
         match self.with_open_session(|client, id| client.pinyin_key(id, virtual_key)) {
             Ok(reply) => self.apply(reply),
@@ -153,8 +153,8 @@ impl PinyinController {
         }
     }
 
-    /// 没有组合时的字母键:需要时打开会话。会话 ID 过期(`UNKNOWN_SESSION`)时忘掉它并重试一次,
-    /// 这样 Gateway 重启后用户的第一个字母不会漏给应用。
+    /// A letter key with no composition: opens the session when needed. When the session ID has expired (`UNKNOWN_SESSION`), forget it and retry once,
+    /// so the user's first letter after a Gateway restart is not leaked to the application.
     fn start_composition(&self, virtual_key: u32) -> bool {
         let mut attempt = self.key_on_fresh_session(virtual_key);
         if attempt.as_ref().err().is_some_and(CallFailure::is_unknown_session) {
@@ -175,7 +175,7 @@ impl PinyinController {
         self.client.pinyin_key(&id, virtual_key)
     }
 
-    /// 在已打开的会话上调用。组合中没有会话 ID 说明会话已经被忘掉,等同于 `UNKNOWN_SESSION`。
+    /// Called on an open session. A composition without a session ID means the session was forgotten, which is the same as `UNKNOWN_SESSION`.
     fn with_open_session<T>(
         &self,
         call: impl FnOnce(&Client, &str) -> Result<T, CallFailure>,
@@ -190,10 +190,10 @@ impl PinyinController {
         }
     }
 
-    /// 应用 Gateway 的结果。返回是否消费该键。
+    /// Applies the Gateway's result. Returns whether the key was consumed.
     fn apply(&self, reply: PinyinReply) -> bool {
         if reply.composition_lost {
-            // 组合在 Gateway 上已丢失:清空本地预编辑和候选,然后应用本次结果(它可能是新组合的第一个字母)。
+            // The composition is lost on the Gateway: clear the local preedit and candidates, then apply this result (it may be the first letter of a new composition).
             self.host.log_info("pinshuo: composition lost on the gateway; preedit cleared");
             self.clear_view();
         }
@@ -201,7 +201,7 @@ impl PinyinController {
             if reply.composition_lost {
                 self.render();
             }
-            return false; // 组合不变(或已丢失),按键交还应用
+            return false; // composition unchanged (or lost); the key is handed back to the application
         }
         if reply.outcome == Outcome::Committed && !reply.commit_text.is_empty() {
             self.host.commit(&reply.commit_text);
@@ -221,7 +221,7 @@ impl PinyinController {
         true
     }
 
-    /// 记录一次失败并丢弃组合。调用方随后把按键交还应用。
+    /// Records one failure and discards the composition. The caller then hands the key back to the application.
     fn failed(&self, failure: &CallFailure) {
         self.note_failure(failure);
         self.drop_composition();
@@ -234,7 +234,7 @@ impl PinyinController {
         }
     }
 
-    /// 组合中让 Gateway 清空。失败只记日志,本地清空由调用方做。
+    /// Has the Gateway clear the composition while composing. Failures are only logged; the local clearing is done by the caller.
     fn reset_remote(&self) {
         let Some(id) = self.session.id() else {
             return;

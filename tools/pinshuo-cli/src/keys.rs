@@ -1,29 +1,29 @@
-//! 拼音字母到虚拟键码的映射。协议的 `KeyEvent` 用 Windows 虚拟键码:字母 A 到 Z 为 0x41 到 0x5A。
+//! Maps pinyin letters to virtual key codes. The protocol's `KeyEvent` uses Windows virtual key codes: letters A to Z are 0x41 to 0x5A.
 //!
-//! 命令行只接受 ASCII 字母(大小写都行)。出错时只报告第几个字符不合法,不回显输入内容。
+//! The command line accepts only ASCII letters (either case). On error it only reports which character is invalid and does not echo the input.
 
-/// 输入串不合法。
+/// The input string is invalid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeysError {
-    /// 空串。
+    /// Empty string.
     Empty,
-    /// 第几个字符(从 1 开始)不是字母。
+    /// Which character (starting from 1) is not a letter.
     NotLetter(usize),
 }
 
 impl KeysError {
-    /// 给人看的说明,不含输入内容。
+    /// Description for people; contains no input.
     pub fn message(&self) -> String {
         match self {
-            KeysError::Empty => "拼音不能为空".to_string(),
+            KeysError::Empty => "pinyin must not be empty".to_string(),
             KeysError::NotLetter(position) => {
-                format!("第 {position} 个字符不是 a 到 z 的字母")
+                format!("character {position} is not a letter from a to z")
             }
         }
     }
 }
 
-/// 把拼音串转成虚拟键码序列,每个字母一个键。
+/// Converts a pinyin string into a sequence of virtual key codes, one key per letter.
 pub fn virtual_keys(pinyin: &str) -> Result<Vec<u32>, KeysError> {
     if pinyin.is_empty() {
         return Err(KeysError::Empty);
@@ -41,7 +41,7 @@ pub fn virtual_keys(pinyin: &str) -> Result<Vec<u32>, KeysError> {
         .collect()
 }
 
-/// 虚拟键码转回小写字母,用于步骤输出(`key=n`)。非字母返回 `?`。
+/// Converts a virtual key code back to a lowercase letter, for step output (`key=n`). Non-letters return `?`.
 pub fn key_label(virtual_key: u32) -> char {
     match char::from_u32(virtual_key) {
         Some(c) if c.is_ascii_uppercase() => c.to_ascii_lowercase(),
@@ -66,7 +66,7 @@ mod tests {
         let err = virtual_keys("ni2").unwrap_err();
         assert_eq!(err, KeysError::NotLetter(3));
         let message = err.message();
-        assert_eq!(message, "第 3 个字符不是 a 到 z 的字母");
+        assert_eq!(message, "character 3 is not a letter from a to z");
         assert!(!message.contains("ni"));
         assert_eq!(virtual_keys(""), Err(KeysError::Empty));
         assert_eq!(key_label(0x4E), 'n');

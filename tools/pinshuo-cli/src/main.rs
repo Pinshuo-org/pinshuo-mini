@@ -1,6 +1,6 @@
-//! `pinshuo-cli` 命令行入口。参数解析和退出码都在库里,这里只负责接好标准输入输出。
+//! `pinshuo-cli` command-line entry point. Argument parsing and exit codes live in the library; this file only wires up standard input and output.
 //!
-//! 退出码:0 成功;1 连接或请求失败;2 参数无效(未发请求);3 拼音能力不可用。
+//! Exit codes: 0 success; 1 connection or request failed; 2 invalid arguments (no request sent); 3 pinyin capability unavailable.
 
 use std::io::BufReader;
 use std::process::ExitCode;

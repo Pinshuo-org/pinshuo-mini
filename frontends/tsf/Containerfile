@@ -1,7 +1,7 @@
-# 构建和测试镜像:Windows TSF 前端(frontends/tsf)。宿主只需要 podman。
-# - cargo test --workspace:在 Linux 上跑逻辑和 TCP 回环级的测试。
-# - cargo xwin build --target x86_64-pc-windows-msvc:在 Linux 上交叉编译 DLL 和代理(Windows SDK 和 CRT 由 cargo-xwin 联网下载到卷里)。
-# - makensis:构建 NSIS 安装器。
+# Build and test image for the Windows TSF frontend (frontends/tsf). The host only needs podman.
+# - cargo test --workspace: runs the logic and TCP loopback tests on Linux.
+# - cargo xwin build --target x86_64-pc-windows-msvc: cross-compiles the DLL and proxy on Linux (the Windows SDK and CRT are downloaded by cargo-xwin into a volume).
+# - makensis: builds the NSIS installer.
 FROM docker.io/library/rust:1-trixie
 
 RUN apt-get update \
@@ -9,7 +9,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup target add x86_64-pc-windows-msvc
-# cargo-xwin 装在镜像里(/usr/local/cargo/bin);Windows SDK 在第一次构建时下载到 XWIN_CACHE_DIR(挂卷)。
+# cargo-xwin is installed in the image (/usr/local/cargo/bin); the Windows SDK is downloaded on the first build into XWIN_CACHE_DIR (a mounted volume).
 RUN cargo install cargo-xwin --locked
 
 WORKDIR /src

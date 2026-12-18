@@ -1,9 +1,9 @@
-//! 拼说mini 的 IBus 前端:引擎进程 `ibus-engine-pinshuo-mini` 的库部分。
+//! IBus frontend for Pinshuo mini: the library part of the engine process `ibus-engine-pinshuo-mini`.
 //!
-//! 框架无关的逻辑(Gateway 连接、会话、拼音控制器)在 `pinshuo-frontend-core`;这里只做 IBus 一侧:
-//! 手写的 libibus FFI([`ffi`])、把 `IBusEngine` 交给 glib-rs 子类化的薄层([`engine_base`])、
-//! 预编辑和候选表怎么画、上屏、GLib 定时器和回主线程([`host`])、哪些按键交给拼音([`keys`])、
-//! Gateway 地址的来源([`config`])、引擎本身([`engine`])。
+//! Framework-independent logic (Gateway connection, session, pinyin controller) lives in `pinshuo-frontend-core`; this crate only does the IBus side:
+//! the hand-written libibus FFI ([`ffi`]), the thin layer that hands `IBusEngine` to glib-rs subclassing ([`engine_base`]),
+//! how the preedit and candidate table are drawn, commit, GLib timers and returning to the main thread ([`host`]), which keys go to pinyin ([`keys`]),
+//! the source of the Gateway address ([`config`]), and the engine itself ([`engine`]).
 
 pub mod config;
 pub mod engine;

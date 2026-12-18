@@ -1,7 +1,7 @@
-//! 测试用的假 ClientService 服务端。只模拟命令行需要的几个行为,不是 Gateway:
-//! - 候选表固定:拼音 `ni` 有 7 个候选(两页,每页 5 个),`hao` 有 3 个候选,其余没有候选。
-//! - 能力开关 `usable` 由测试切换,模拟后端断开。
-//! - 快照号在按键、选词、重置时递增;翻页不变。
+//! Fake ClientService server for tests. It only simulates the few behaviors the command line needs; it is not the Gateway:
+//! - Fixed candidate table: pinyin `ni` has 7 candidates (two pages of 5), `hao` has 3 candidates, the rest have none.
+//! - The capability switch `usable` is toggled by tests to simulate the backend disconnecting.
+//! - The snapshot number increments on key, pick and reset; paging does not change it.
 
 use std::collections::HashMap;
 use std::net::TcpListener as StdTcpListener;
@@ -27,7 +27,7 @@ use tonic::{Request, Response, Status};
 
 const PAGE_SIZE: usize = 5;
 
-/// 假服务端的可变状态。
+/// Mutable state of the fake server.
 pub struct State {
     pub usable: bool,
     next_session: u64,
@@ -52,7 +52,7 @@ impl State {
     }
 }
 
-/// 固定的候选表。
+/// Fixed candidate table.
 fn candidates_for(buffer: &str) -> Vec<&'static str> {
     match buffer {
         "ni" => vec!["你", "尼", "泥", "拟", "呢", "腻", "逆"],
@@ -89,7 +89,7 @@ fn business(code: ClientErrorCode, message: &str) -> ClientError {
     }
 }
 
-/// 假服务端实现。
+/// Fake server implementation.
 pub struct FakeGateway {
     state: Arc<Mutex<State>>,
 }
@@ -123,7 +123,7 @@ impl ClientService for FakeGateway {
         } else {
             close_session_response::Outcome::Error(business(
                 ClientErrorCode::UnknownSession,
-                "会话不存在",
+                "session does not exist",
             ))
         };
         Ok(Response::new(CloseSessionResponse {
@@ -172,7 +172,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinKeyResponse {
                 outcome: Some(pinyin_key_response::Outcome::Error(business(
                     ClientErrorCode::CapabilityUnavailable,
-                    "拼音后端不可用",
+                    "pinyin backend unavailable",
                 ))),
             }));
         }
@@ -181,7 +181,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinKeyResponse {
                 outcome: Some(pinyin_key_response::Outcome::Error(business(
                     ClientErrorCode::UnknownSession,
-                    "会话不存在",
+                    "session does not exist",
                 ))),
             }));
         };
@@ -189,7 +189,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinKeyResponse {
                 outcome: Some(pinyin_key_response::Outcome::Error(business(
                     ClientErrorCode::InvalidRequest,
-                    "按键不是字母",
+                    "key is not a letter",
                 ))),
             }));
         }
@@ -224,7 +224,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinPageResponse {
                 outcome: Some(pinyin_page_response::Outcome::Error(business(
                     ClientErrorCode::UnknownSession,
-                    "会话不存在",
+                    "session does not exist",
                 ))),
             }));
         };
@@ -251,7 +251,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinSelectResponse {
                 outcome: Some(pinyin_select_response::Outcome::Error(business(
                     ClientErrorCode::UnknownSession,
-                    "会话不存在",
+                    "session does not exist",
                 ))),
             }));
         };
@@ -259,7 +259,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinSelectResponse {
                 outcome: Some(pinyin_select_response::Outcome::Error(business(
                     ClientErrorCode::StaleCandidates,
-                    "候选已过期",
+                    "candidates have expired",
                 ))),
             }));
         }
@@ -270,7 +270,7 @@ impl ClientService for FakeGateway {
             return Ok(Response::new(PinyinSelectResponse {
                 outcome: Some(pinyin_select_response::Outcome::Error(business(
                     ClientErrorCode::InvalidCandidate,
-                    "页内没有这个候选",
+                    "no such candidate on this page",
                 ))),
             }));
         }
@@ -305,7 +305,7 @@ impl ClientService for FakeGateway {
             }
             None => pinyin_reset_response::Outcome::Error(business(
                 ClientErrorCode::UnknownSession,
-                "会话不存在",
+                "session does not exist",
             )),
         };
         Ok(Response::new(PinyinResetResponse {
@@ -314,10 +314,10 @@ impl ClientService for FakeGateway {
     }
 }
 
-/// 在后台线程里跑的假服务端。测试通过 `state` 切换能力开关。
+/// Fake server running on a background thread. Tests switch the capability switch through `state`.
 pub struct FakeServer {
     pub state: Arc<Mutex<State>>,
-    /// 给 `--address` 用的地址文本。
+    /// Address text for `--address`.
     pub address: String,
 }
 
@@ -327,7 +327,7 @@ impl FakeServer {
     }
 }
 
-/// 在 `dir/gateway.sock` 上起一个 Unix socket 服务端。
+/// Starts a Unix socket server on `dir/gateway.sock`.
 pub fn spawn_unix(dir: &Path) -> FakeServer {
     let path: PathBuf = dir.join("gateway.sock");
     let state = Arc::new(Mutex::new(State::new()));
@@ -339,10 +339,10 @@ pub fn spawn_unix(dir: &Path) -> FakeServer {
             .worker_threads(1)
             .enable_all()
             .build()
-            .expect("测试运行时");
+            .expect("test runtime");
         runtime.block_on(async move {
-            let listener = tokio::net::UnixListener::bind(&bind_path).expect("绑定 unix socket");
-            ready_tx.send(()).expect("通知就绪");
+            let listener = tokio::net::UnixListener::bind(&bind_path).expect("bind unix socket");
+            ready_tx.send(()).expect("notify ready");
             let service = ClientServiceServer::new(FakeGateway {
                 state: server_state,
             });
@@ -352,19 +352,19 @@ pub fn spawn_unix(dir: &Path) -> FakeServer {
                 .await;
         });
     });
-    ready_rx.recv().expect("假服务端就绪");
+    ready_rx.recv().expect("fake server ready");
     FakeServer {
         state,
         address: format!("unix:{}", path.display()),
     }
 }
 
-/// 在回环地址的随机端口上起一个 TCP 服务端。
+/// Starts a TCP server on a random port of the loopback address.
 pub fn spawn_tcp() -> FakeServer {
     let state = Arc::new(Mutex::new(State::new()));
-    let std_listener = StdTcpListener::bind("127.0.0.1:0").expect("绑定回环端口");
-    let addr = std_listener.local_addr().expect("端口");
-    std_listener.set_nonblocking(true).expect("非阻塞");
+    let std_listener = StdTcpListener::bind("127.0.0.1:0").expect("bind loopback port");
+    let addr = std_listener.local_addr().expect("port");
+    std_listener.set_nonblocking(true).expect("non-blocking");
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
     let server_state = state.clone();
     thread::spawn(move || {
@@ -372,10 +372,10 @@ pub fn spawn_tcp() -> FakeServer {
             .worker_threads(1)
             .enable_all()
             .build()
-            .expect("测试运行时");
+            .expect("test runtime");
         runtime.block_on(async move {
-            let listener = tokio::net::TcpListener::from_std(std_listener).expect("转为异步监听");
-            ready_tx.send(()).expect("通知就绪");
+            let listener = tokio::net::TcpListener::from_std(std_listener).expect("convert to async listener");
+            ready_tx.send(()).expect("notify ready");
             let service = ClientServiceServer::new(FakeGateway {
                 state: server_state,
             });
@@ -385,19 +385,19 @@ pub fn spawn_tcp() -> FakeServer {
                 .await;
         });
     });
-    ready_rx.recv().expect("假服务端就绪");
+    ready_rx.recv().expect("fake server ready");
     FakeServer {
         state,
         address: format!("tcp:{addr}"),
     }
 }
 
-/// 运行被测的 `pinshuo-cli`。`address` 为 `Some` 时写 `--address`,为 `None` 时清掉环境变量。
+/// Runs the `pinshuo-cli` under test. When `address` is `Some`, `--address` is written; when `None`, the environment variable is cleared.
 pub fn run_cli(address: Option<&str>, args: &[&str]) -> Output {
     run_cli_with_stdin(address, args, "")
 }
 
-/// 同上,标准输入给 `stdin_text`(用于 `session --interactive`)。
+/// Same as above, with standard input set to `stdin_text` (used for `session --interactive`).
 pub fn run_cli_with_stdin(address: Option<&str>, args: &[&str], stdin_text: &str) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_pinshuo-cli"));
     command.env_remove("PINSHUO_GATEWAY_ADDR");
@@ -409,19 +409,19 @@ pub fn run_cli_with_stdin(address: Option<&str>, args: &[&str], stdin_text: &str
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().expect("启动 pinshuo-cli");
+    let mut child = command.spawn().expect("start pinshuo-cli");
     {
         use std::io::Write;
-        let mut stdin = child.stdin.take().expect("标准输入");
-        stdin.write_all(stdin_text.as_bytes()).expect("写标准输入");
+        let mut stdin = child.stdin.take().expect("standard input");
+        stdin.write_all(stdin_text.as_bytes()).expect("write standard input");
     }
-    child.wait_with_output().expect("等待 pinshuo-cli")
+    child.wait_with_output().expect("wait for pinshuo-cli")
 }
 
 pub fn stdout_text(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).expect("标准输出是 UTF-8")
+    String::from_utf8(output.stdout.clone()).expect("standard output is UTF-8")
 }
 
 pub fn stderr_text(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).expect("标准错误是 UTF-8")
+    String::from_utf8(output.stderr.clone()).expect("standard error is UTF-8")
 }

@@ -1,24 +1,24 @@
-//! Gateway 地址的解析。写法与 Gateway 的 `gateway.listen` 一致(见 `gateway/src/config.rs`),前端和 Gateway 用同一套规则。
+//! Parsing of Gateway addresses. The syntax matches the Gateway's `gateway.listen` (see `gateway/src/config.rs`); the frontend and the Gateway use the same rules.
 //!
-//! 只接受两种写法:
-//! - `unix:/绝对路径`:Unix socket(Linux 等)。
-//! - `tcp:127.0.0.1:端口`:回环 TCP(Windows 只用这一种)。端口不为 0。
+//! Only two forms are accepted:
+//! - `unix:/absolute/path`: Unix socket (Linux and others).
+//! - `tcp:127.0.0.1:port`: loopback TCP (Windows uses only this form). The port must not be 0.
 //!
-//! 其他写法一律报错,不静默改用别的地址或传输。默认值不在这里定:由适配层决定,例如 IBus 用 `$XDG_RUNTIME_DIR` 下的 socket。
+//! Any other form is an error; it never silently falls back to another address or transport. Defaults are not defined here: the adapter decides them, for example IBus uses a socket under `$XDG_RUNTIME_DIR`.
 
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-/// 前端读取 Gateway 地址的环境变量。适配层先读它;没设置时再读配置文件或自己的默认值。
+/// Environment variable from which the frontend reads the Gateway address. The adapter reads it first; if it is not set, the config file or the adapter's own default is used.
 pub const GATEWAY_ADDR_ENV: &str = "PINSHUO_MINI_GATEWAY";
 
-/// `sockaddr_un.sun_path` 为 108 字节,含结尾的 NUL,所以路径最多 107 字节。
+/// `sockaddr_un.sun_path` is 108 bytes including the trailing NUL, so the path is at most 107 bytes.
 const MAX_UNIX_PATH_LENGTH: usize = 107;
 
-const EXPECTED: &str = "应为 unix:/绝对路径 或 tcp:127.0.0.1:端口";
+const EXPECTED: &str = "expected unix:/absolute/path or tcp:127.0.0.1:port";
 
-/// 解析后的 Gateway 地址。
+/// A parsed Gateway address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GatewayAddress {
     Unix(PathBuf),
@@ -26,32 +26,32 @@ pub enum GatewayAddress {
 }
 
 impl GatewayAddress {
-    /// 解析一段地址文本。错误信息说明期望的写法,并带上收到的文本(配置内容,不是输入内容)。
+    /// Parses an address text. The error states the expected form and includes the text received (config content, not input).
     pub fn parse(text: &str) -> Result<Self, String> {
         if let Some(path) = text.strip_prefix("unix:") {
             if !path.starts_with('/') || path.len() > MAX_UNIX_PATH_LENGTH {
-                return Err(format!("Gateway 地址无效({EXPECTED}),收到: {text}"));
+                return Err(format!("invalid Gateway address ({EXPECTED}), got: {text}"));
             }
             return Ok(GatewayAddress::Unix(PathBuf::from(path)));
         }
         if let Some(sock) = text.strip_prefix("tcp:") {
             let addr: SocketAddr = sock
                 .parse()
-                .map_err(|_| format!("Gateway 地址无效({EXPECTED}),收到: {text}"))?;
+                .map_err(|_| format!("invalid Gateway address ({EXPECTED}), got: {text}"))?;
             if !addr.ip().is_loopback() {
-                return Err(format!("Gateway 地址只允许回环地址({EXPECTED}),收到: {text}"));
+                return Err(format!("Gateway address must be a loopback address ({EXPECTED}), got: {text}"));
             }
             if addr.port() == 0 {
-                return Err(format!("Gateway 端口不能为 0,收到: {text}"));
+                return Err(format!("Gateway port must not be 0, got: {text}"));
             }
             return Ok(GatewayAddress::Tcp(addr));
         }
-        Err(format!("Gateway 地址无效({EXPECTED}),收到: {text}"))
+        Err(format!("invalid Gateway address ({EXPECTED}), got: {text}"))
     }
 }
 
 impl fmt::Display for GatewayAddress {
-    /// 写回配置文件时的形式,与 [`GatewayAddress::parse`] 互逆。
+    /// The form written back to the config file; the inverse of [`GatewayAddress::parse`].
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GatewayAddress::Unix(path) => write!(f, "unix:{}", path.display()),
@@ -96,10 +96,10 @@ mod tests {
 
     #[test]
     fn unix_path_length_is_limited_to_what_sockaddr_un_holds() {
-        let longest = format!("unix:/{}", "a".repeat(106)); // 路径 107 字节
+        let longest = format!("unix:/{}", "a".repeat(106)); // path is 107 bytes
         assert_eq!(parse(&longest).to_string(), longest);
-        let too_long = format!("unix:/{}", "a".repeat(107)); // 路径 108 字节
-        assert!(GatewayAddress::parse(&too_long).unwrap_err().contains("无效"));
+        let too_long = format!("unix:/{}", "a".repeat(107)); // path is 108 bytes
+        assert!(GatewayAddress::parse(&too_long).unwrap_err().contains("invalid"));
     }
 
     #[test]
@@ -127,14 +127,14 @@ mod tests {
             "UNIX:/x",
         ] {
             let message = GatewayAddress::parse(bad).unwrap_err();
-            assert!(message.contains("Gateway 地址") || message.contains("端口"), "{bad}: {message}");
+            assert!(message.contains("Gateway address") || message.contains("port"), "{bad}: {message}");
         }
     }
 
     #[test]
     fn the_error_quotes_the_configured_text() {
         let message = GatewayAddress::parse("localhost:50051").unwrap_err();
-        assert!(message.contains("收到: localhost:50051"), "{message}");
-        assert!(message.contains("unix:/绝对路径"), "{message}");
+        assert!(message.contains("got: localhost:50051"), "{message}");
+        assert!(message.contains("unix:/absolute/path"), "{message}");
     }
 }

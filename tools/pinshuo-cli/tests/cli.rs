@@ -1,5 +1,5 @@
-//! 命令行的端到端测试:启动真实的 `pinshuo-cli` 二进制,对假 ClientService 服务端执行,断言标准输出、
-//! 标准错误和退出码。断言都写具体取值,改坏任一处输出或退出码都会失败。
+//! End-to-end tests of the command line: starts the real `pinshuo-cli` binary, runs it against a fake ClientService server, and asserts standard output,
+//! standard error and the exit code. Assertions use exact values; changing any output or exit code makes them fail.
 
 mod support;
 
@@ -43,7 +43,7 @@ fn status_exits_3_when_pinyin_backend_is_down() {
          capability=pinyin state=unavailable reason=unreachable usable=false detail=\n\
          backend=wanxiang engine=wanxiang connected=false state=unavailable reason=unreachable detail=\n"
     );
-    assert_eq!(stderr_text(&output), "pinshuo-cli: 拼音能力当前不可用\n");
+    assert_eq!(stderr_text(&output), "pinshuo-cli: pinyin capability is currently unavailable\n");
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn type_exits_3_and_prints_nothing_when_backend_is_down() {
     assert_eq!(stdout_text(&output), "");
     assert_eq!(
         stderr_text(&output),
-        "pinshuo-cli: 拼音能力不可用(capability_unavailable): 拼音后端不可用\n"
+        "pinshuo-cli: pinyin capability unavailable(capability_unavailable): pinyin backend unavailable\n"
     );
 }
 
@@ -102,9 +102,9 @@ fn pick_index_outside_the_page_exits_1_with_gateway_code() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr_text(&output),
-        "pinshuo-cli: Gateway 返回错误(invalid_candidate): 页内没有这个候选\n"
+        "pinshuo-cli: Gateway returned an error(invalid_candidate): no such candidate on this page\n"
     );
-    // 错误信息不回显拼音。
+    // The error message does not echo the pinyin.
     assert!(!stderr_text(&output).contains("ni"));
 }
 
@@ -188,23 +188,23 @@ fn session_interactive_unknown_command_is_reported_and_sets_exit_2() {
     );
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr_text(&output).contains("未知命令"),
+        stderr_text(&output).contains("unknown command"),
         "stderr: {}",
         stderr_text(&output)
     );
-    // 未知命令之后的 type 照常执行。
+    // The type command after an unknown command still runs.
     assert_eq!(stdout_text(&output), format!("{STEP_N}{STEP_NI}"));
 }
 
 #[test]
 fn invalid_pinyin_is_rejected_before_connecting() {
-    // 没有地址也能报告拼音错误:参数检查先于连接。
+    // Pinyin errors are reported even without an address: argument checks run before connecting.
     let output = run_cli(None, &["type", "ni2"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(stdout_text(&output), "");
     assert_eq!(
         stderr_text(&output),
-        "pinshuo-cli: 第 3 个字符不是 a 到 z 的字母\n"
+        "pinshuo-cli: character 3 is not a letter from a to z\n"
     );
 }
 
@@ -214,7 +214,7 @@ fn missing_address_exits_2() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr_text(&output),
-        "pinshuo-cli: 缺少 Gateway 地址:用 --address 或环境变量 PINSHUO_GATEWAY_ADDR\n"
+        "pinshuo-cli: missing Gateway address: use --address or the environment variable PINSHUO_GATEWAY_ADDR\n"
     );
 }
 
@@ -226,7 +226,7 @@ fn address_can_come_from_environment() {
         .arg("status")
         .env("PINSHUO_GATEWAY_ADDR", &server.address)
         .output()
-        .expect("启动 pinshuo-cli");
+        .expect("start pinshuo-cli");
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -255,12 +255,12 @@ fn connection_failure_exits_1() {
     let missing = format!("unix:{}", dir.path().join("absent.sock").display());
     let output = run_cli(Some(&missing), &["status"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr_text(&output).starts_with("pinshuo-cli: 连接 Gateway 失败:"));
+    assert!(stderr_text(&output).starts_with("pinshuo-cli: failed to connect to Gateway:"));
 }
 
 #[test]
 fn invalid_address_exits_2() {
     let output = run_cli(Some("tcp:0.0.0.0:7001"), &["status"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr_text(&output).contains("tcp 地址只允许回环地址"));
+    assert!(stderr_text(&output).contains("tcp address must be a loopback address"));
 }

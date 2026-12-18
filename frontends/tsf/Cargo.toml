@@ -1,5 +1,5 @@
-# 拼说mini 的 Windows 前端(Rust)。独立工作区:代理和 DLL 只在 Windows 上有意义,
-# 不放进根工作区(根工作区的 `cargo test` 要在 Linux 上通过,也不想要 Windows 目标的依赖)。
+# The Windows frontend (Rust) of Pinshuo mini. Standalone workspace: the proxy and DLL only make sense on Windows,
+# so it is not part of the root workspace (the root workspace's `cargo test` must pass on Linux and should not pull in Windows-target dependencies).
 [workspace]
 resolver = "2"
 members = ["ipc", "proxy", "dll", "desktop-test"]
@@ -11,7 +11,7 @@ license = "Apache-2.0"
 publish = false
 
 [profile.release]
-# panic=abort 会让宿主应用一起崩;保持 unwind,在每个 COM 入口 catch_unwind。
+# panic=abort would crash the host application along with it; keep unwind and catch_unwind at every COM entry point.
 panic = "unwind"
 opt-level = "s"
 lto = true

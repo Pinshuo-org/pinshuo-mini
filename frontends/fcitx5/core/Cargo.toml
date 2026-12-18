@@ -1,6 +1,6 @@
 [package]
 name = "pinshuo-fcitx5-core"
-description = "拼说mini 的 fcitx5 前端核心:Rust cdylib(libpinshuo_mini_fcitx5_core.so),经手写的 C ABI(include/pinshuo_mini_fcitx5.h)给最薄的 C++ 壳(../src)调用。基于 pinshuo-frontend-core。"
+description = "Core of the Pinshuo mini fcitx5 frontend: a Rust cdylib (libpinshuo_mini_fcitx5_core.so), called by the thinnest C++ shell (../src) through a hand-written C ABI (include/pinshuo_mini_fcitx5.h). Built on pinshuo-frontend-core."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,9 @@ publish.workspace = true
 [lib]
 name = "pinshuo_mini_fcitx5_core"
 path = "src/lib.rs"
-# cdylib:给 C++ 壳加载。rlib:给本包自己的单元测试用(cdylib 不能被 cargo test 链接)。
-# 不要把这个包的 panic 策略改成 abort:每个 C ABI 入口都用 catch_unwind 兜住 panic,
-# 而 catch_unwind 只在 unwind 策略下有效(Cargo 在工作区里只认根的 [profile],根没有设置时就是 unwind)。
+# cdylib: loaded by the C++ shell. rlib: for this package's own unit tests (a cdylib cannot be linked by cargo test).
+# Do not change this package's panic strategy to abort: every C ABI entry point catches panics with catch_unwind,
+# and catch_unwind only works with the unwind strategy (in a workspace, Cargo honors only the root [profile]; when the root does not set it, the strategy is unwind).
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
@@ -20,12 +20,12 @@ serde.workspace = true
 toml.workspace = true
 
 [features]
-# 只给壳的测试用:多导出一个造任务的函数(pinshuo_test_task_new),让 C++ 测试能直接验证壳的定时器和投递器。
-# 发行的库不带它(package 目标检查这一点)。
+# For the shell's tests only: exports one extra task-creating function (pinshuo_test_task_new), so the C++ tests can directly verify the shell's timer and dispatcher.
+# The released library does not include it (the package target checks this).
 test-hooks = []
 
 [dev-dependencies]
-# tests/abi.rs 经 C ABI 对着进程内的假 Gateway(核心的 tests/common)跑;生产代码不依赖它们。
+# tests/abi.rs runs through the C ABI against the in-process fake Gateway (the core's tests/common); production code does not depend on them.
 pinshuo-proto = { path = "../../../crates/pinshuo-proto" }
 tonic.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "macros"] }

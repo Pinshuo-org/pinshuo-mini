@@ -6,12 +6,12 @@ runtime/
 credentials.env
 packaging/dist/
 
-# 青简后端(backends/qingjian)的源码检出和构建产物。
+# Source checkout and build output of the Qingjian backend (backends/qingjian).
 /backends/qingjian-src/
 /backends/qingjian/target/
-# libime 后端(backends/libime)的构建产物。
+# Build output of the libime backend (backends/libime).
 /backends/libime/target/
 
-# 发布工作流检出的发布工具(pinshuo-release-kit),不属于源码包
+# The release tool checked out by the release workflow (pinshuo-release-kit); not part of the source package
 /.release-kit/
 /.release-config/

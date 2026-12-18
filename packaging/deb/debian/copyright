@@ -13,5 +13,5 @@ License: Apache-2.0
  On Debian systems, the complete text of the Apache License, Version 2.0 can
  be found in "/usr/share/common-licenses/Apache-2.0".
 
-# 核心库静态链接了 Cargo.lock 里的 Rust 依赖(tonic、prost、tokio 等),它们各自的许可证
-# (多为 MIT 或 Apache-2.0)见源码包里的 Cargo.lock 和各 crate 的发布。
+# The core library statically links the Rust dependencies in Cargo.lock (tonic, prost, tokio, etc.); their individual licenses
+# (mostly MIT or Apache-2.0) are in Cargo.lock in the source package and in each crate's release.

@@ -1,17 +1,17 @@
-# 拼说 libime 后端容器(backends/libime,原型)。libime(fcitx5 的拼音库)驱动,只声明拼音能力。
+# Pinshuo libime backend container (backends/libime, prototype). libime (fcitx5's pinyin library) drives it; declares pinyin capability only.
 #
-# 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
+# Build (run in the repository root repos/pinshuo-mini; the context is the repository root; rootless podman):
 #   podman build -f backends/libime/Containerfile -t pinshuo-backend-libime:local .
 #
-# 镜像里是二进制加 Fedora 的 libime、libime-data(系统拼音词库 sc.dict 和语言模型 zh_CN.lm),动态链接。
-# libime 是 LGPL-2.1-or-later,发行版包原样安装,不改、不静态链接,适配代码仍是 Apache-2.0。
+# The image contains the binary plus Fedora's libime and libime-data (the system pinyin dictionary sc.dict and language model zh_CN.lm), dynamically linked.
+# libime is LGPL-2.1-or-later; the distribution package is installed as-is, not modified and not statically linked; the adapter code remains Apache-2.0.
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
 
-# ---- 工具链阶段:Rust、C++ 编译器、libime 和 fcitx-utils 的开发包。测试脚本(tests/run-in-container.sh)也用这一阶段 ----
+# ---- Toolchain stage: Rust, the C++ compiler, and the development packages for libime and fcitx-utils. The test script (tests/run-in-container.sh) also uses this stage ----
 FROM ${BASE_IMAGE} AS toolchain
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
@@ -23,7 +23,7 @@ RUN dnf -y --setopt=retries=10 install rust cargo gcc gcc-c++ libime-devel libim
     && dnf clean all \
     && rm -rf /var/cache/dnf /var/cache/libdnf5
 
-# ---- 构建阶段 ----
+# ---- Build stage ----
 FROM toolchain AS build
 WORKDIR /src
 COPY . .
@@ -33,10 +33,10 @@ RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/regist
     cargo build --release --locked \
     && install -D -m 0755 target/release/pinshuo-backend-libime /out/pinshuo-backend-libime
 
-# ---- 运行阶段:二进制加 libime 运行库和数据,非 root 运行 ----
+# ---- Runtime stage: the binary plus the libime runtime libraries and data, running as non-root ----
 FROM ${BASE_IMAGE}
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \

@@ -1,23 +1,23 @@
-# 拼说mini 的全部测试,都在 GitHub Actions 里跑。每次推送到 main、每个拉取请求、手动触发各跑一遍。
+# All Pinshuo mini tests run in GitHub Actions. They run on every push to main, every pull request, and on manual trigger.
 #
-# 平台和输入法框架:
-#   Linux    Rust 工作区(协议、万象后端的模拟输入法、Gateway、命令行客户端、前端核心、fcitx5 核心)
-#            万象后端 + 真 librime(Fedora 45 容器)
-#            青简、libime 后端 + 真引擎(Fedora 45 容器,原型;雾凇、白霜是万象后端换数据,不单测)
-#            IBus   真 ibus-daemon 拉起真引擎进程(Fedora 45 容器)
-#            fcitx5 真 fcitx5 加载插件并走完拼音场景,再构建 RPM、装进干净系统后复测(Fedora 45 容器)
-#            编排冒烟 Gateway + 万象后端两个容器,用 pinshuo-cli 走一条完整路径(Unix socket 和宿主回环 TCP 各一遍)
-#   Windows  TSF 前端:
-#            tsf-cross    在 Linux 上交叉编译 DLL、代理、桌面测试程序和 NSIS 安装器,并跑 Linux 上的逻辑测试
-#            tsf-windows  在 windows-latest 上原生构建并跑全部测试,包括只能在 Windows 上跑的命名管道测试
-#            tsf-desktop  在 windows-latest 的桌面会话里注册 DLL,跑端到端桌面测试(见下面的说明)
-#            tsf-installer 在 windows-latest 上静默安装 NSIS 安装包、检查文件和注册表、用装出来的 DLL 跑端到端、覆盖安装、静默卸载并检查清理
-#   macOS    没有前端,不测。
+# Platforms and input method frameworks:
+#   Linux    Rust workspace (protocol, Wanxiang backend's mock input method, Gateway, CLI client, frontend core, fcitx5 core)
+#            Wanxiang backend + real librime (Fedora 45 container)
+#            Qingjian and libime backends + real engines (Fedora 45 container; prototypes. Rime-ice and Rime-frost are Wanxiang backend data swaps and are not unit-tested separately)
+#            IBus   real ibus-daemon starts the real engine process (Fedora 45 container)
+#            fcitx5 real fcitx5 loads the plugin and runs the pinyin scenario, then builds the RPM, and retests after installing it on a clean system (Fedora 45 container)
+#            orchestration smoke test of the Gateway and Wanxiang backend containers, running one full path with pinshuo-cli (once over a Unix socket and once over host loopback TCP)
+#   Windows  TSF frontend:
+#            tsf-cross    cross-compiles the DLL, proxy, desktop test program and NSIS installer on Linux, and runs the logic tests on Linux
+#            tsf-windows  builds natively on windows-latest and runs all tests, including the named pipe tests that can only run on Windows
+#            tsf-desktop  registers the DLL in the windows-latest desktop session and runs the end-to-end desktop test (see the note below)
+#            tsf-installer silently installs the NSIS package on windows-latest, checks files and the registry, runs end-to-end with the installed DLL, reinstalls over it, silently uninstalls and checks the cleanup
+#   macOS    no frontend, not tested.
 #
-# 门禁:ci-pass 依赖所有任务,分支保护只需要要求它。
-# 没有允许失败的任务。tsf-desktop 依赖 runner 的桌面会话,曾偶发失败的话就在这里写明并临时放宽。
-# 不测的部分:真实万象数据(M7)、真桌面里的 IBus/fcitx5 打字、Windows 上 Gateway 的容器网络(见 frontends/tsf/README.md)。
-# 工作流只在 GitHub 上跑(github.server_url 判断),中转库不跑。
+# Gate: ci-pass depends on all jobs, so branch protection only needs to require it.
+# No job is allowed to fail. tsf-desktop depends on the runner's desktop session; if it fails intermittently, document it here and relax the gate temporarily.
+# Not tested: real Wanxiang data (M7), typing with IBus/fcitx5 on a real desktop, and Gateway container networking on Windows (see frontends/tsf/README.md).
+# The workflow runs only on GitHub (checked via github.server_url); the relay repository does not run it.
 name: ci
 
 on:
@@ -47,20 +47,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # protoc 随 protoc-bin-vendored 分发;万象后端没有 librime-devel 时用模拟输入法。
-      - name: 协议契约
+      # protoc is shipped via protoc-bin-vendored; the Wanxiang backend uses the mock input method when librime-devel is missing.
+      - name: Protocol contract
         run: cargo test --locked -p pinshuo-proto
       - name: Gateway
         run: cargo test --locked -p pinshuo-gateway
-      - name: 万象后端(模拟输入法)
+      - name: Wanxiang backend (mock input method)
         run: cargo test --locked -p pinshuo-backend-wanxiang
-      - name: 命令行客户端
+      - name: CLI client
         run: cargo test --locked -p pinshuo-cli
-      - name: 前端核心
+      - name: Frontend core
         run: cargo test --locked -p pinshuo-frontend-core
-      - name: fcitx5 核心(经 C ABI 对着假 Gateway)
+      - name: fcitx5 core (via C ABI against a fake Gateway)
         run: cargo test --locked -p pinshuo-fcitx5-core
-      - name: 整个默认工作区
+      - name: Entire default workspace
         run: cargo test --locked
 
   wanxiang-librime:
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: 容器里的真 librime 测试
+      - name: Real librime tests in container
         run: backends/wanxiang/tests/run-in-container.sh test
 
   backends-extra:
@@ -86,9 +86,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: 容器里的真引擎适配测试(不含雾凇、白霜:它们是万象后端换数据,数据只在本机)
+      - name: Real engine adapter tests in container (excluding Rime-ice and Rime-frost, which are Wanxiang backend data swaps; that data is only on the local machine)
         run: backends/${{ matrix.backend }}/tests/run-in-container.sh test
-      - name: 构建最终镜像并冒烟(后端加 Gateway 两个容器,输入 ni)
+      - name: Build final images and smoke test (backend plus Gateway containers, typing ni)
         run: |
           set -euo pipefail
           podman build -f backends/${{ matrix.backend }}/Containerfile -t pinshuo-mini-backend-${{ matrix.backend }}:ci .
@@ -103,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: 单元测试和端到端
+      - name: Unit and end-to-end tests
         run: frontends/ibus/tests/run-in-container.sh all
 
   fcitx5:
@@ -114,9 +114,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: Rust 核心、插件加载、拼音场景、壳回调
+      - name: Rust core, plugin loading, pinyin scenario, shell callbacks
         run: frontends/fcitx5/tests/run-in-container.sh all
-      - name: RPM 打包检查(构建、检查内容、装进干净系统后复测、卸载)
+      - name: RPM packaging check (build, inspect contents, retest after installing on a clean system, uninstall)
         run: frontends/fcitx5/tests/run-in-container.sh package
 
   tsf-cross:
@@ -127,9 +127,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: Linux 上的逻辑测试、Windows 目标的交叉编译、NSIS 安装器
+      - name: Logic tests on Linux, cross-compilation for the Windows target, NSIS installer
         run: frontends/tsf/tests/run-in-container.sh all
-      - name: 上传产物
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: pinshuo-mini-tsf-x86_64-cross
@@ -155,12 +155,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: frontends/tsf
-      # 包括只能在 Windows 上跑的 proxy/tests/winpipe.rs(命名管道的权限、单实例、断开清理等)。
-      - name: 全部测试
+      # Includes proxy/tests/winpipe.rs, which can only run on Windows (named pipe permissions, single instance, disconnect cleanup, etc.).
+      - name: All tests
         run: cargo test --workspace --locked
-      - name: 构建 DLL、代理、桌面测试程序
+      - name: Build the DLL, proxy and desktop test program
         run: cargo build --release --locked --workspace
-      - name: 收集产物
+      - name: Collect artifacts
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($f in 'pinshuo_mini_tsf.dll', 'pinshuo-mini-proxy.exe', 'desktop-test.exe', 'fake-gateway.exe') {
@@ -176,7 +176,7 @@ jobs:
 
   tsf-desktop:
     name: tsf (desktop end-to-end)
-    # 注册真的 COM 类并在 runner 的桌面会话里敲键;需要先把 zh-CN 加进语言列表(见下面的步骤)。
+    # Registers the real COM class and sends keystrokes in the runner's desktop session; zh-CN must first be added to the language list (see the steps below).
     needs: tsf-windows
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
@@ -191,26 +191,26 @@ jobs:
         with:
           name: pinshuo-mini-tsf-x86_64-native
           path: frontends/tsf/dist
-      - name: 环境信息(排查用)
+      - name: Environment info (for debugging)
         run: |
           Get-WinSystemLocale | Format-List
           Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
           Get-WinDefaultInputMethodOverride
-      - name: 注册 DLL
+      - name: Register DLL
         run: |
           ./scripts/register.ps1 -Dir ./dist
           reg query "HKLM\SOFTWARE\Microsoft\CTF\TIP\{ACA3475B-A4E4-400A-B75D-E3ED2ED36363}" /s
-      # 配置文件登记在 zh-CN 下:用户的语言列表里没有 zh-CN 时,系统不会加载这个 DLL(runner 默认只有 en-US,
-      # 第一次运行里代理从未启动,按键原样进了输入框)。所以先把 zh-CN 加进语言列表,再测。
-      - name: 把 zh-CN 加进用户的语言列表
+      # The profile is registered under zh-CN: if the user's language list has no zh-CN, Windows does not load this DLL (the runner only has en-US by default,
+      # so on the first run the proxy never started and keys went straight into the input box). So add zh-CN to the language list first, then test.
+      - name: Add zh-CN to the user's language list
         run: |
           $list = New-WinUserLanguageList zh-CN
           $list.Add((Get-WinUserLanguageList)[0])
           Set-WinUserLanguageList $list -Force
           Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
           Start-Sleep -Seconds 5
-      # 代理日志写到文件:能区分"DLL 没被加载"(没有日志)和"加载了但没拦截按键"。
-      - name: 桌面端到端测试
+      # The proxy log is written to a file: it tells apart "DLL not loaded" (no log) from "loaded but keys not intercepted".
+      - name: Desktop end-to-end test
         env:
           PINSHUO_MINI_PROXY_LOG: ${{ runner.temp }}/desktop/proxy.log
         run: |
@@ -218,9 +218,9 @@ jobs:
           ./scripts/desktop-test.ps1 -Dir ./dist -Out "$env:RUNNER_TEMP/desktop"
           Get-Content "$env:RUNNER_TEMP/desktop/result.txt"
           if (Test-Path $env:PINSHUO_MINI_PROXY_LOG) { "--- proxy log ---"; Get-Content $env:PINSHUO_MINI_PROXY_LOG } else { "proxy log: none (the proxy was never started)" }
-          # desktop-test.ps1 不把测试程序的退出码传出来,在结果文件里找。
+          # desktop-test.ps1 does not pass the test program's exit code through, so look for it in the result file.
           if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed" }
-      - name: 卸载
+      - name: Uninstall
         if: always()
         run: ./scripts/register.ps1 -Dir ./dist -Unregister
       - uses: actions/upload-artifact@v4
@@ -233,7 +233,7 @@ jobs:
 
   tsf-installer:
     name: tsf (installer install/uninstall)
-    # NSIS 安装包由 tsf-cross 在 Linux 上构建;这里在真的 Windows 上装它、检查、用装出来的 DLL 跑一遍端到端、再卸载。
+    # The NSIS package is built by tsf-cross on Linux; here it is installed on real Windows, checked, run end-to-end with the installed DLL, and uninstalled.
     needs: [tsf-cross, tsf-windows]
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
@@ -255,18 +255,18 @@ jobs:
         with:
           name: pinshuo-mini-tsf-x86_64-native
           path: ${{ runner.temp }}/native
-      - name: 安装包在哪
+      - name: Where is the installer
         run: |
           Get-ChildItem "$env:RUNNER_TEMP/cross" -Recurse | Select-Object FullName, Length
           $setup = Get-ChildItem "$env:RUNNER_TEMP/cross" -Recurse -Filter '*-setup.exe' | Select-Object -First 1
           if (-not $setup) { throw "no installer in the artifact" }
           "SETUP=$($setup.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - name: 静默安装(退出码 0)
+      - name: Silent install (exit code 0)
         run: |
           $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
           "installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "installer failed ($($p.ExitCode))" }
-      - name: 检查文件和注册表
+      - name: Check files and registry
         run: |
           $fail = @()
           function Check($ok, $what) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:fail += $what } }
@@ -286,20 +286,20 @@ jobs:
           Check ($u -and $u.InstallLocation -eq $dir) "InstallLocation is the install directory"
           Check ($u -and $u.QuietUninstallString -like '*uninstall.exe*/S*') "QuietUninstallString is set"
           if ($fail.Count) { throw "failed: $($fail -join '; ')" }
-      - name: 覆盖安装(退出码 0,文件和注册表还在)
+      - name: Reinstall over existing (exit code 0, files and registry still present)
         run: |
           $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "second install failed ($($p.ExitCode))" }
           if (-not (Test-Path "$env:INSTALL_DIR\pinshuo_mini_tsf.dll")) { throw "DLL missing after reinstall" }
           if (-not (Test-Path "HKLM:\Software\Microsoft\CTF\TIP\$env:CLSID")) { throw "registration missing after reinstall" }
-      # 用装出来的 DLL 跑端到端:测试程序只在测试时放进安装目录,卸载时会连目录一起删掉。
-      - name: 把 zh-CN 加进用户的语言列表
+      # Run end-to-end with the installed DLL: the test programs are copied into the install directory only for the test, and the uninstall deletes the directory together with them.
+      - name: Add zh-CN to the user's language list
         run: |
           $list = New-WinUserLanguageList zh-CN
           $list.Add((Get-WinUserLanguageList)[0])
           Set-WinUserLanguageList $list -Force
           Start-Sleep -Seconds 5
-      - name: 用安装出来的 DLL 跑桌面端到端测试
+      - name: Desktop end-to-end test with the installed DLL
         env:
           PINSHUO_MINI_PROXY_LOG: ${{ runner.temp }}/desktop/proxy.log
         run: |
@@ -309,9 +309,9 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/desktop/result.txt"
           if (Test-Path $env:PINSHUO_MINI_PROXY_LOG) { "--- proxy log ---"; Get-Content $env:PINSHUO_MINI_PROXY_LOG } else { "proxy log: none (the proxy was never started)" }
           if (-not (Select-String -Path "$env:RUNNER_TEMP/desktop/result.txt" -Pattern '^exit 0$' -Quiet)) { throw "desktop-test failed with the installed DLL" }
-      - name: 静默卸载并检查清理干净
+      - name: Silent uninstall and check that cleanup is complete
         run: |
-          # NSIS 的卸载器 /S 会先把自己复制到临时目录再运行,启动它的进程立刻返回,所以轮询等它做完。
+          # The NSIS uninstaller with /S first copies itself to a temp directory and then runs, so the starting process returns immediately; poll until it finishes.
           Start-Process "$env:INSTALL_DIR\uninstall.exe" -ArgumentList '/S'
           $deadline = (Get-Date).AddSeconds(90)
           while ((Get-Date) -lt $deadline -and ((Test-Path $env:INSTALL_DIR) -or (Test-Path $env:UNINST_KEY))) { Start-Sleep -Seconds 2 }
@@ -342,19 +342,19 @@ jobs:
       - uses: ./.github/actions/podman-setup
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: 启用 podman.socket
+      - name: Enable podman.socket
         run: |
           systemctl --user enable --now podman.socket || (mkdir -p "$XDG_RUNTIME_DIR" && podman system service --time=0 &)
           sleep 2
           podman compose version
-      - name: 冒烟(五步,用后端自带的测试方案,Unix socket)
+      - name: Smoke test (five steps, using the backend's own test scheme, Unix socket)
         run: deploy/smoke.sh
-      # Windows 前端连 Gateway 的方式:容器里监听 0.0.0.0,端口只映射到宿主的 127.0.0.1;脚本还检查映射地址。
-      - name: 冒烟(同样五步,TCP:宿主回环端口)
+      # How the Windows frontend connects to the Gateway: the container listens on 0.0.0.0 and the port is mapped only to the host's 127.0.0.1; the script also checks the mapped address.
+      - name: Smoke test (same five steps, TCP on the host loopback port)
         run: PINSHUO_SMOKE_TRANSPORT=tcp deploy/smoke.sh
 
-  # 一键脚本(deploy/pinshuo-mini.sh):不需要 podman.socket 和 podman compose。镜像在本机构建(不内置万象数据,挂测试方案),
-  # 脚本起两个容器,用容器里的 pinshuo-cli 核对拼音可用。装前端的命令用 --dry-run 检查(CI 里不装系统包)。
+  # One-command script (deploy/pinshuo-mini.sh): needs neither podman.socket nor podman compose. The image is built locally (no Wanxiang data built in; the test scheme is mounted),
+  # the script starts two containers and checks pinyin works with pinshuo-cli inside the container. The frontend install commands are checked with --dry-run (CI does not install system packages).
   deploy-script:
     name: one-script deploy (podman run, no compose)
     if: github.server_url == 'https://github.com'
@@ -363,11 +363,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/podman-setup
-      - name: 语法和 shellcheck
+      - name: Syntax and shellcheck
         run: |
           bash -n deploy/pinshuo-mini.sh
           shellcheck deploy/pinshuo-mini.sh
-      - name: 前端安装命令(dry-run,Fedora、Debian、Arch、不认识的发行版)
+      - name: Frontend install commands (dry-run; Fedora, Debian, Arch, unknown distribution)
         run: |
           set -euo pipefail
           export PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" PINSHUO_BIN_DIR="$RUNNER_TEMP/bin"
@@ -378,9 +378,9 @@ jobs:
           done
           PINSHUO_OS_RELEASE="$RUNNER_TEMP/os-release-fedora" deploy/pinshuo-mini.sh install --dry-run --frontend fcitx5 | grep -F "dnf -y install pinshuo-mini-fcitx5"
           PINSHUO_OS_RELEASE="$RUNNER_TEMP/os-release-debian" deploy/pinshuo-mini.sh install --dry-run --frontend ibus | grep -F "apt-get install -y pinshuo-mini-ibus"
-      - name: 构建镜像(不内置万象数据)
+      - name: Build image (no Wanxiang data built in)
         run: PINSHUO_WANXIANG_DATA=none deploy/pinshuo-mini.sh build
-      - name: 起容器并核对(测试方案)
+      - name: Start containers and check (test scheme)
         run: |
           set -euo pipefail
           export PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg"
@@ -393,8 +393,8 @@ jobs:
           deploy/pinshuo-mini.sh down "${args[@]}"
           ! podman container exists pinshuo-mini-gateway
 
-  # 同一个脚本换 docker 运行(GitHub 的 ubuntu 运行器自带 docker,守护进程以 root 运行)。先作为参考任务:不在 ci-pass 的 needs 里,
-  # 跑稳之后再加进去。
+  # The same script run with docker (GitHub's ubuntu runners come with docker, and its daemon runs as root). It is a reference job for now: not in ci-pass's needs,
+  # to be added once it is stable.
   deploy-script-docker:
     name: one-script deploy (docker run, no compose)
     if: github.server_url == 'https://github.com'
@@ -402,20 +402,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: 构建镜像(不内置万象数据)
+      - name: Build image (no Wanxiang data built in)
         run: PINSHUO_RUNTIME=docker PINSHUO_WANXIANG_DATA=none deploy/pinshuo-mini.sh build
-      - name: 起容器并核对(测试方案)
+      - name: Start containers and check (test scheme)
         run: |
           set -euo pipefail
           export PINSHUO_RUNTIME=docker PINSHUO_RUN_DIR="$RUNNER_TEMP/pinshuo-run" XDG_CONFIG_HOME="$RUNNER_TEMP/cfg"
           args=(--local --wanxiang-dir "$PWD/backends/wanxiang/tests/data" --schema mini)
-          # 任何一步失败时(ERR 陷阱)打出诊断:后端日志、用户数据卷的属主、后端容器的用户和状态。
+          # On any failure (ERR trap), print diagnostics: backend logs, owner of the user data volume, the backend container's user and state.
           diagnose() {
             set +e
-            echo "::group::失败诊断:后端日志"
+            echo "::group::Failure diagnostics: backend logs"
             docker logs --tail 120 pinshuo-mini-wanxiang 2>&1
             echo "::endgroup::"
-            echo "::group::失败诊断:用户数据卷和容器用户"
+            echo "::group::Failure diagnostics: user data volume and container user"
             docker inspect pinshuo-mini-wanxiang --format 'container user={{.Config.User}} state={{.State.Status}} restarts={{.RestartCount}}' 2>&1
             image=$(docker inspect pinshuo-mini-wanxiang --format '{{.Config.Image}}' 2>/dev/null)
             docker run --rm --entrypoint /bin/sh -v pinshuo-mini_wanxiang-user:/v "$image" -c 'id; ls -ln /v; ls -ln /v/build 2>&1' 2>&1
@@ -430,16 +430,16 @@ jobs:
           deploy/pinshuo-mini.sh down "${args[@]}"
           ! docker container inspect pinshuo-mini-gateway >/dev/null 2>&1
 
-  # 分支保护只要求这一项。允许失败的任务不在这里。
+  # Branch protection requires only this job. Jobs allowed to fail are not listed here.
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
     needs: [rust, wanxiang-librime, backends-extra, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script]
     runs-on: ubuntu-24.04
     steps:
-      - name: 检查必须通过的任务
+      - name: Check that required jobs passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
-          for r in $RESULTS; do [ "$r" = success ] || { echo "有任务没有通过: $r"; exit 1; }; done
+          for r in $RESULTS; do [ "$r" = success ] || { echo "Job did not pass: $r"; exit 1; }; done

@@ -1,16 +1,16 @@
 #!/bin/bash
-# RPM 包的构建和检查,在 tests/run-in-container.sh package 的容器里跑(源码在 /src,构建产物在卷 /work)。
+# Builds and checks the RPM package; runs in the container of tests/run-in-container.sh package (source at /src, build output in the volume /work).
 #
-#   package-check.sh build   Release、不带测试钩子、安装前缀 /usr,构建并 cpack -G RPM
-#                            环境变量 PINSHUO_MINI_VERSION(x.y.z)非空时作为包版本,否则用 CMakeLists.txt 里的占位版本
-#   package-check.sh check   检查包的内容和依赖,装进系统,用测试程序加载装好的文件,rpm -V,卸载,确认什么都没留下
+#   package-check.sh build   Release, no test hooks, install prefix /usr, builds with cpack -G RPM
+#                            the environment variable PINSHUO_MINI_VERSION (x.y.z), when non-empty, is used as the package version; otherwise the placeholder version in CMakeLists.txt is used
+#   package-check.sh check   checks the package contents and dependencies, installs it into the system, loads the installed files with the test programs, runs rpm -V, uninstalls, and confirms nothing is left behind
 #
-# 检查项:
-#   - 文件清单恰好是核心库、插件库、两个 conf、图标(包不拥有系统目录)
-#   - 依赖里没有 gRPC、protobuf、abseil(它们静态链在 Rust 核心里)
-#   - 装进包的核心库导出 pinshuo_mini_new,不导出 pinshuo_test_*(测试钩子没进安装包);soname 和 NODELETE 正确
-#   - 装好后:load-harness 加载的核心库路径在 /usr/ 之下(不是构建树里的那份),拼音输入跑一遍(pinyin-harness composing)
-#   - rpm -V 无差异;rpm -e 之后包里的文件都不在了
+# Checks:
+#   - the file list is exactly the core library, plugin library, two confs and icon (the package does not own system directories)
+#   - no gRPC, protobuf or abseil among the dependencies (they are statically linked into the Rust core)
+#   - the core library in the package exports pinshuo_mini_new and does not export pinshuo_test_* (test hooks are not in the installed package); soname and NODELETE are correct
+#   - after installing: the core library path loaded by load-harness is under /usr/ (not the copy in the build tree), and pinyin input is run once (pinyin-harness composing)
+#   - rpm -V shows no differences; after rpm -e, none of the package's files remain
 set -euo pipefail
 
 BUILD=/work/build-pkg
@@ -23,7 +23,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
 case $PHASE in
 build)
-    # 带测试程序(假 Gateway、load-harness、pinyin-harness),不带 shell-harness 和测试钩子。
+    # includes the test programs (fake Gateway, load-harness, pinyin-harness), but not shell-harness or the test hooks.
     cmake -S /src/frontends/fcitx5 -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DPINSHUO_BUILD_TESTS=ON -DPINSHUO_TEST_HOOKS=OFF -DPINSHUO_RELEASE_VERSION="${PINSHUO_MINI_VERSION:-}"
     cmake --build "$BUILD" --parallel
@@ -37,11 +37,11 @@ check)
     echo "package: $rpm_file"
     rpm -qip "$rpm_file" | sed -n '1,12p'
     if [ -n "${PINSHUO_MINI_VERSION:-}" ]; then
-        # RPM 的版本里不能有 '-'(CPack 改成 '_'):不带标签的构建用的占位版本 0.0.0-dev 会变成 0.0.0_dev。
+        # an RPM version cannot contain '-' (CPack turns it into '_'): the placeholder version 0.0.0-dev used by untagged builds becomes 0.0.0_dev.
         check "the package version is $PINSHUO_MINI_VERSION" '[ "$(rpm -qp --qf "%{VERSION}" "$rpm_file")" = "${PINSHUO_MINI_VERSION//-/_}" ]'
     fi
 
-    # ---- 内容 ----
+    # ---- Contents ----
     listing=$(rpm -qlp "$rpm_file" | sort)
     expected=$(printf '%s\n' \
         /usr/lib64/fcitx5/libpinshuo-mini.so \
@@ -52,13 +52,13 @@ check)
     echo "$listing"
     check "the file list is exactly the core, the addon, two confs and the icon" '[ "$listing" = "$expected" ]'
 
-    # ---- 依赖 ----
+    # ---- Dependencies ----
     requires=$(rpm -qRp "$rpm_file")
     echo "$requires" | sed 's/^/  requires: /'
     check "no gRPC, protobuf or abseil dependency" '! grep -Eiq "grpc|protobuf|absl|abseil" <<<"$requires"'
     check "the package requires the fcitx5 libraries it links against" 'grep -q "libFcitx5Core" <<<"$requires"'
 
-    # ---- 核心库的符号和链接属性(从包里解出来看,不看构建树) ----
+    # ---- Core library symbols and link properties (checked from the extracted package, not the build tree) ----
     work=$(mktemp -d)
     rpm2cpio "$rpm_file" >"$work/package.cpio"
     (cd "$work" && cpio -idm --quiet <package.cpio)
@@ -73,17 +73,17 @@ check)
     check "the addon finds the core next to itself (RUNPATH \$ORIGIN)" 'grep -q "\$ORIGIN" <<<"$(readelf -d "$work$LIBDIR/libpinshuo-mini.so")"'
     rm -rf "$work"
 
-    # ---- 装进系统(不带 --nodeps:依赖要真能满足) ----
+    # ---- Install into the system (no --nodeps: dependencies must really be satisfiable) ----
     check "nothing of the package is installed before the test" '! rpm -q pinshuo-mini-fcitx5 >/dev/null 2>&1 && [ ! -e $LIBDIR/libpinshuo-mini.so ]'
-    # 包没有签名(本地构建):这里只关掉签名检查,依赖和文件冲突照常检查。
+    # The package is unsigned (local build): only the signature check is turned off here; dependencies and file conflicts are still checked as usual.
     rpm -i --nosignature "$rpm_file"
     check "rpm -i installed the package" 'rpm -q pinshuo-mini-fcitx5 >/dev/null'
     check "the installed files exist" '[ -f $LIBDIR/libpinshuo-mini.so ] && [ -f $LIBDIR/libpinshuo_mini_fcitx5_core.so ] && [ -f /usr/share/fcitx5/addon/pinshuo-mini.conf ] && [ -f /usr/share/fcitx5/inputmethod/pinshuo-mini.conf ]'
     check "the installed addon conf names the library without a path" 'grep -q "^Library=libpinshuo-mini$" /usr/share/fcitx5/addon/pinshuo-mini.conf'
     check "rpm -V finds no difference" '[ -z "$(rpm -V pinshuo-mini-fcitx5)" ]'
 
-    # ---- 用装好的文件跑测试程序:地址、加载、拼音输入 ----
-    # load-harness 和 pinyin-harness 不链接核心库,所以进程里的核心库是 fcitx5 从 /usr/lib64/fcitx5 加载的那一份。
+    # ---- Run the test programs against the installed files: address, load, pinyin input ----
+    # load-harness and pinyin-harness do not link the core library, so the core library in the process is the one fcitx5 loads from /usr/lib64/fcitx5.
     for mode in unix file; do
         echo "== installed load $mode"
         timeout 120 "$BUILD/load-harness" "$mode" "$BUILD" --installed && pass "installed load $mode" || fail "installed load $mode"
@@ -93,7 +93,7 @@ check)
         timeout 120 "$BUILD/pinyin-harness" "$scenario" "$BUILD" --installed && pass "installed pinyin $scenario" || fail "installed pinyin $scenario"
     done
 
-    # ---- 卸载 ----
+    # ---- Uninstall ----
     rpm -e pinshuo-mini-fcitx5
     check "rpm -e removed the package" '! rpm -q pinshuo-mini-fcitx5 >/dev/null 2>&1'
     check "no file of the package is left" '[ ! -e $LIBDIR/libpinshuo-mini.so ] && [ ! -e $LIBDIR/libpinshuo_mini_fcitx5_core.so ] && [ ! -e /usr/share/fcitx5/addon/pinshuo-mini.conf ] && [ ! -e /usr/share/fcitx5/inputmethod/pinshuo-mini.conf ] && [ ! -e /usr/share/icons/hicolor/scalable/apps/pinshuo-mini.svg ]'

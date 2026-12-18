@@ -1,7 +1,7 @@
-//! gRPC 服务层:把 [`Engine`] 接到 `EngineService` 上。
+//! gRPC service layer: connects [`Engine`] to `EngineService`.
 //!
-//! mini 的引擎协议只有拼音相关的 RPC,全部有实现。
-//! librime 的调用是同步的,可能要几十毫秒(万象带 Lua),所以放进 `spawn_blocking`,不占住异步运行时。
+//! mini's engine protocol has only pinyin-related RPCs, and all of them are implemented.
+//! librime calls are synchronous and can take tens of milliseconds (Wanxiang with Lua), so they run inside `spawn_blocking` and do not occupy the async runtime.
 
 use std::sync::Arc;
 
@@ -26,11 +26,11 @@ impl Service {
     }
 }
 
-/// 在阻塞线程里跑一段同步代码。线程异常结束算内部错误。
+/// Runs a piece of synchronous code on a blocking thread. If the thread ends abnormally, that counts as an internal error.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Status> {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|_| Status::internal("后端内部错误"))
+        .map_err(|_| Status::internal("Backend internal error"))
 }
 
 #[tonic::async_trait]
@@ -108,7 +108,7 @@ impl EngineService for Service {
         request: Request<pinshuo_proto::engine::PinyinCandidatesRequest>,
     ) -> Result<Response<pinshuo_proto::engine::PinyinCandidatesResponse>, Status> {
         if !self.engine.supports_candidate_depth() {
-            return Err(Status::unimplemented("后端未声明读深能力"));
+            return Err(Status::unimplemented("Backend does not declare the deep candidate paging capability"));
         }
         let req = request.into_inner();
         let engine = self.engine.clone();

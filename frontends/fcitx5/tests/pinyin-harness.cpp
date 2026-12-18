@@ -1,9 +1,9 @@
-// 拼音输入的壳集成测试:进程内 fcitx5 + 真的插件(C++ 壳)+ 真的 Rust 核心 + 假 Gateway 子进程(Rust 可执行文件)。
-// 拼音状态机本身(按键分流、选词、超时、组合丢失……)在 frontends/core 的 Rust 测试里,核心的 C ABI 在 core/tests/abi.rs;
-// 这里只测"壳把 fcitx5 的东西翻对了":按键有没有进核心、预编辑和候选窗有没有画到输入框、上屏、生命周期事件、回主线程。
-// 假 Gateway 的拼音表:ni → 你尼妮泥倪 | 拟腻逆匿溺 | 昵呢(每页 5 个);hao → 好号浩豪毫。
+// Shell integration tests for pinyin input: in-process fcitx5 + the real plugin (C++ shell) + the real Rust core + the fake Gateway subprocess (Rust executable).
+// The pinyin state machine itself (key routing, selection, timeouts, composition loss, ...) is in the Rust tests of frontends/core, and the core's C ABI is in core/tests/abi.rs;
+// here we only test that "the shell translated fcitx5's things correctly": whether keys reached the core, whether the preedit and candidate window were drawn to the input box, commit, lifecycle events, and return to the main thread.
+// Fake Gateway pinyin table: ni → 你尼妮泥倪 | 拟腻逆匿溺 | 昵呢 (5 per page); hao → 好号浩豪毫.
 //
-// 用法:pinyin-harness <场景> <构建目录> [--installed]   每个场景一个进程。场景表见 kScenarios,run-in-container.sh 逐个运行。
+// Usage: pinyin-harness <scenario> <build dir> [--installed]   One process per scenario. The scenario table is kScenarios; run-in-container.sh runs them one by one.
 #include "harness.h"
 
 namespace {
@@ -14,7 +14,7 @@ enum class Mode { Fake, NoServer };
 std::vector<std::string> page1() { return {"你", "尼", "妮", "泥", "倪"}; }
 std::vector<std::string> page2() { return {"拟", "腻", "逆", "匿", "溺"}; }
 
-// ---- 输入和显示 ----
+// ---- Input and display ----
 std::vector<Step> composing() {
     return {{0, [](Ctx &c) {
         check(c.key("n"), "letter n is taken by the input method");
@@ -104,14 +104,14 @@ std::vector<Step> click() {
         auto list = c.ic->inputPanel().candidateList();
         check(list && list->size() == 5, "five candidates are shown");
         if (!list) return;
-        list->candidate(2).select(c.ic.get()); // 鼠标点中第 3 行
+        list->candidate(2).select(c.ic.get()); // mouse click on row 3
         check(c.rec.commits == std::vector<std::string>{"妮"}, "clicking row 2 commits that candidate");
         check(c.pre().empty() && c.cands().empty(), "the panel is cleared");
         check(c.gwsnap().count("PinyinSelect") == 1, "clicking sent one PinyinSelect");
     }}};
 }
 
-// ---- 生命周期 ----
+// ---- Lifecycle ----
 std::vector<Step> focusOut() {
     return {{0, [](Ctx &c) {
         c.type({"n", "i"});
@@ -139,7 +139,7 @@ std::vector<Step> appReset() {
 std::vector<Step> destroy() {
     return {{0, [](Ctx &c) {
                  c.type({"n", "i"});
-                 c.ic.reset(); // 输入框销毁
+                 c.ic.reset(); // input box destroyed
                  const Snapshot g = c.gwsnap();
                  check(g.count("PinyinReset") == 1 && g.count("CloseSession") == 1 && g.sessions == 0, "destroying the input context resets, then closes the session");
              }},
@@ -161,7 +161,7 @@ std::vector<Step> switchIm() {
 std::vector<Step> twoContexts() {
     return {{0, [](Ctx &c) {
         c.type({"n", "i"});
-        // 第二个输入框:各有各的会话和组合。
+        // second input box: each has its own session and composition.
         Rec other;
         auto second = std::make_unique<Field>(c.instance->inputContextManager(), &other);
         second->focusIn();
@@ -175,7 +175,7 @@ std::vector<Step> twoContexts() {
     }}};
 }
 
-// ---- 失败路径 ----
+// ---- Failure paths ----
 std::vector<Step> gatewayDown() {
     return {{0, [](Ctx &c) {
         const long long start = nowMs();
@@ -200,7 +200,7 @@ std::vector<Step> gatewayRestart() {
                  check(!c.key("n"), "while the Gateway is down letters keep going back to the application");
                  c.gw->restart();
              }},
-            {1500, [](Ctx &c) { // 退避重连要一点时间
+            {1500, [](Ctx &c) { // backoff reconnect takes a moment
                  check(c.key("n"), "after the Gateway came back the first letter starts a composition again");
                  c.key("i");
                  check(c.pre() == "ni" && c.cands() == page1(), "and the composition works as before");
@@ -208,21 +208,21 @@ std::vector<Step> gatewayRestart() {
              }}};
 }
 
-// ---- 日志 ----
+// ---- Logs ----
 std::vector<Step> log() {
     return {{0, [](Ctx &c) {
-        for (const char *letter : {"x", "v", "k", "w"}) c.key(letter); // xvkw:不像任何拼音,也不会出现在日志的普通文字里
+        for (const char *letter : {"x", "v", "k", "w"}) c.key(letter); // xvkw: not like any pinyin, and not in ordinary log text
         check(c.pre() == "xvkw", "the probe letters went through the panel");
         c.type({"Escape", "n", "i"});
         c.key("1");
         c.ic->focusOut();
         c.gw->stop();
         c.ic->focusIn();
-        c.key("n"); // 失败也会写日志(只有方法名和状态码)
+        c.key("n"); // failure also writes a log (method name and status code only)
     }}};
 }
 
-// ---- 回主线程 ----
+// ---- Return to main thread ----
 std::vector<Step> mainThread() {
     return {{0, [](Ctx &c) {
         c.type({"n", "i", "space"});
@@ -283,13 +283,13 @@ int main(int argc, char **argv) {
 
     check(loaded && has(fcitxLog, "pinshuo-mini: loaded"), "fcitx5 loaded the pinshuo-mini addon");
     check(!has(fcitxLog, "internal error"), "no panic was caught in the core");
-    // 日志隐私:输入框显示过的每个候选文字和每个预编辑(任意长度)都不得作为完整字母串出现在日志里。
+    // Log privacy: no candidate text or preedit shown in the input box (any length) may appear in the log as a complete letter string.
     bool leakedCandidate = false, leakedPinyin = false;
     for (const std::string &text : ctx.rec.shownCandidates) leakedCandidate = leakedCandidate || containsWord(fcitxLog, text);
     for (const std::string &text : ctx.rec.shownPreedits) leakedPinyin = leakedPinyin || containsWord(fcitxLog, text);
     check(!leakedCandidate, "the log holds no candidate text (every candidate shown, any length)");
     check(!leakedPinyin, "the log holds no pinyin letters of the preedit (every preedit shown, any length)");
-    // 自检:匹配器找得到完整的词,忽略藏在别的词里的子串,否则上面两条要么空转要么误报。
+    // Self-check: the matcher finds complete words and ignores substrings hidden inside other words; otherwise the two checks above would either do nothing or report false positives.
     check(containsWord("pinshuo: preedit ni", "ni") && containsWord("x:n", "n") && !containsWord("Loaded addon unicode", "ni") && !containsWord("ning", "n"),
           "the log word matcher finds a whole word and ignores it inside another word");
     if (std::string(scenario->name) == "log") {

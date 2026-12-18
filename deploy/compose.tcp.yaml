@@ -1,16 +1,16 @@
-# 拼说mini 容器编排,TCP 版(默认按 rootless podman compose 写;同样的环境变量可切到 docker,见 compose.yaml 开头,但 TCP 版没在 docker 下跑过):万象拼音后端 + Gateway,Gateway 经宿主的回环 TCP 端口提供服务。
+# Pinshuo mini container orchestration, TCP version (written for rootless podman compose by default; the same environment variables switch it to docker, see the top of compose.yaml, but the TCP version has not been run under docker): Wanxiang pinyin backend + Gateway, with the Gateway serving through a loopback TCP port on the host.
 #
-# 什么时候用:前端不能经 Unix socket 连 Gateway 时,主要是 Windows(TSF 前端只能连 `tcp:127.0.0.1:端口`)。
-# Windows 上的 podman 在一个 Linux 虚拟机里跑,宿主的目录(`PINSHUO_RUN_DIR`)挂不进去,也没有 Unix socket 可共享,
-# 所以这个文件和 compose.yaml 有三处不同,其余完全一样(镜像、资源上限、挂载、命令):
+# When to use it: when the frontend cannot connect to the Gateway over a Unix socket, mainly on Windows (the TSF frontend can only connect to `tcp:127.0.0.1:port`).
+# On Windows, podman runs in a Linux virtual machine, so the host directory (`PINSHUO_RUN_DIR`) cannot be mounted into it, and there is no Unix socket to share.
+# So this file differs from compose.yaml in three places; everything else (image, resource limits, mounts, commands) is the same:
 #
-# 1. 两个容器共享的 /run/pinshuo 是具名卷 `run`,不是宿主目录。后端和 Gateway 之间仍然走里面的 wanxiang.sock。
-# 2. Gateway 配置默认 gateway.tcp.example.toml:前端监听 `tcp:0.0.0.0:7001`(容器内),并打开 `allow_non_loopback`。
-# 3. Gateway 的 7001 端口映射到宿主的 `127.0.0.1:${PINSHUO_GATEWAY_PORT:-7001}`。**只映射到 127.0.0.1,不要改成 0.0.0.0 或去掉地址**:
-#    前端协议没有鉴权,谁能连上这个端口,谁就能读到输入的拼音和上屏文字。
+# 1. The /run/pinshuo directory shared by the two containers is the named volume `run`, not a host directory. The backend and the Gateway still communicate through wanxiang.sock inside it.
+# 2. The Gateway config defaults to gateway.tcp.example.toml: the frontend listens on `tcp:0.0.0.0:7001` (inside the container) and `allow_non_loopback` is turned on.
+# 3. The Gateway's port 7001 is mapped to `127.0.0.1:${PINSHUO_GATEWAY_PORT:-7001}` on the host. **It maps only to 127.0.0.1; do not change it to 0.0.0.0 or drop the address**:
+#    the frontend protocol has no authentication, so anyone who can connect to this port can read the pinyin being typed and the text committed.
 #
-# 前端连 `tcp:127.0.0.1:7001`(TSF 代理的默认地址)。它和 compose.yaml 用同一个项目名,两个只能起一个。
-# 不要同时改一个文件而忘了另一个:共有部分变了,两边一起改。
+# The frontend connects to `tcp:127.0.0.1:7001` (the default address of the TSF proxy). It uses the same project name as compose.yaml, so only one of the two can run at a time.
+# Do not change one file and forget the other: when the shared parts change, change both.
 #
 name: pinshuo-mini
 
@@ -28,12 +28,12 @@ services:
       context: ..
       dockerfile: backends/wanxiang/Containerfile
       args:
-        # compose 挂载 PINSHUO_WANXIANG_DIR 里的万象数据,所以本地构建默认不把数据打进镜像(省下载和空间)。
-        # 发布的镜像(ghcr.io)里有数据;本地要内置就设 PINSHUO_WANXIANG_BUNDLE=bundled。
+        # compose mounts the Wanxiang data from PINSHUO_WANXIANG_DIR, so local builds do not bake the data into the image by default (saves download time and space).
+        # The published images (ghcr.io) contain the data; to bundle it in a local build, set PINSHUO_WANXIANG_BUNDLE=bundled.
         WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
-    # 真实万象数据下,部署(第一次启动编译词典)时内存峰值约 0.8 到 1 GB,部署完成后稳态约 150 MB;上限低于部署峰值,512m 会在第一次部署时被 OOM 杀掉(实测)。测试方案用不了这么多。
+    # With the real Wanxiang data, peak memory during deployment (the first start compiles the dictionaries) is about 0.8 to 1 GB, and steady state after deployment is about 150 MB. A limit below the deployment peak makes 512m get OOM-killed during the first deployment (measured). The test schemes do not need that much.
     mem_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true
@@ -42,9 +42,9 @@ services:
     user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
-    # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
-    # 不删的话重启时后端会报"监听路径已存在,不会覆盖"并退出。这是后端的缺陷(待 M2 修),这里是部署侧的规避。
-    # 只适用于一个后端独占一个 PINSHUO_RUN_DIR 的部署。
+    # Delete the socket file left by the last run before starting. Observed: after a normal stop (exit code 0) the backend does not delete its own socket,
+    # and without deleting it the backend fails on restart with "listen path already exists, will not overwrite" and exits. This is a backend defect (to be fixed in M2); this is the deployment-side workaround.
+    # Only applies to a deployment where one backend has exclusive use of a PINSHUO_RUN_DIR.
     entrypoint:
       - /bin/sh
       - -c
@@ -82,8 +82,8 @@ services:
     user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
-    # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,
-    # 留下的文件会让下次启动失败,所以这里先删。
+    # Delete the old gateway.sock before starting. A normal stop makes the Gateway delete its own socket (verified); a crash or a kill does not,
+    # and the leftover file would make the next start fail, so it is deleted here first.
     entrypoint:
       - /bin/sh
       - -c

@@ -1,9 +1,9 @@
-// 壳的回调表:核心 → fcitx5。
+// The shell's callback table: core -> fcitx5.
 #include "shell.h"
 
 namespace pinshuo_mini {
 namespace {
-struct Candidate : fcitx::CandidateWord { // 点中候选窗的一行:交给核心(与按数字键相同)
+struct Candidate : fcitx::CandidateWord { // a candidate-window row that was clicked: handed to the core (same as pressing a digit key)
     Candidate(Ic *s, int row, const char *t) : CandidateWord(fcitx::Text(t)), s_(s), row_(row) {}
     void select(fcitx::InputContext *) const override { pinshuo_ic_pick(s_->pinyin, row_); }
     Ic *s_;
@@ -12,7 +12,7 @@ struct Candidate : fcitx::CandidateWord { // 点中候选窗的一行:交给核�
 
 struct Poster { fcitx::EventDispatcher *dispatcher; fcitx::TrackableObjectReference<fcitx::InputContext> ic; };
 using Timer = std::unique_ptr<fcitx::EventSourceTime>;
-// 任务交给壳后恰好释放一次;丢弃(输入上下文没了、调度器拆了)时由 shared_ptr 的删除器释放。
+// Released exactly once after the task is handed to the shell; if it is dropped (input context gone, scheduler torn down), the shared_ptr deleter releases it.
 std::shared_ptr<PinshuoTask> own(PinshuoTask *t) { return {t, pinshuo_task_free}; }
 Ic *of(void *u) { return static_cast<Ic *>(u); }
 void render(void *u, const PinshuoView *v) {
@@ -40,7 +40,7 @@ void render(void *u, const PinshuoView *v) {
 }
 void *startTimer(void *u, uint64_t us, PinshuoTask *t) {
     auto task = own(t);
-    // 精度必须是 1 微秒:给 0 时 fcitx5 把 80 ms 的定时器拖到约 200 ms 才触发。
+    // Precision must be 1 microsecond: with 0, fcitx5 stretches an 80 ms timer to about 200 ms before it fires.
     return new Timer(of(u)->shell.instance->eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + us, 1, [task](fcitx::EventSourceTime *, uint64_t) { pinshuo_task_run(task.get()); return false; }));
 }

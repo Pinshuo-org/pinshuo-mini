@@ -1,21 +1,21 @@
-# 拼说mini 容器编排(默认按 rootless podman compose 写,docker compose 用环境变量切换,见下):万象拼音后端 + Gateway。
+# Pinshuo mini container orchestration (written for rootless podman compose by default; switch to docker compose with environment variables, see below): Wanxiang pinyin backend + Gateway.
 #
-# 日常用请看 deploy/pinshuo-mini.sh(一键脚本,不需要 podman.socket,镜像里有万象数据)。这个文件用于开发和冒烟(deploy/smoke.sh)。
-# 启动、停止和冒烟见 deploy/README.md。这里只说明挂载和默认值:
+# For day-to-day use, see deploy/pinshuo-mini.sh (the one-command script; it does not need podman.socket, and the image contains the Wanxiang data). This file is for development and smoke tests (deploy/smoke.sh).
+# For starting, stopping and smoke tests, see deploy/README.md. Here we only explain the mounts and defaults:
 #
-# - 共享 socket 目录 PINSHUO_RUN_DIR 挂到两个容器的 /run/pinshuo。后端在 /run/pinshuo/wanxiang.sock 提供引擎服务,
-#   Gateway 在 /run/pinshuo/gateway.sock 提供前端服务,宿主机的命令行客户端连接的就是它。不做端口映射。
-#   默认目录是 $XDG_RUNTIME_DIR/pinshuo-mini,和完整版拼说的 $XDG_RUNTIME_DIR/pinshuo 分开,两者可以同时运行。
-# - 万象数据目录 PINSHUO_WANXIANG_DIR 只读挂到后端的 /var/lib/pinshuo/wanxiang-data,作为共享数据
-#   (方案文件、词典、lua 脚本、语法模型);它盖住镜像里内置的数据(发布的镜像有,本地构建默认没有)。
-# - librime 的部署产物 build/ 和用户词库写在具名卷 wanxiang-user(挂到 /var/lib/pinshuo/wanxiang),
-#   和数据目录分开。这样数据目录可以只读,也不会和正在使用的 Rime 目录互相写坏。
-# - Gateway 配置 PINSHUO_GATEWAY_CONFIG(默认 ./gateway.example.toml)只读挂到 /etc/pinshuo/gateway.toml。
+# - The shared socket directory PINSHUO_RUN_DIR is mounted at /run/pinshuo in both containers. The backend serves the engine on /run/pinshuo/wanxiang.sock,
+#   the Gateway serves the frontend on /run/pinshuo/gateway.sock, and the command-line client on the host connects to that one. No port mapping.
+#   The default directory is $XDG_RUNTIME_DIR/pinshuo-mini, separate from the full Pinshuo's $XDG_RUNTIME_DIR/pinshuo, so both can run at the same time.
+# - The Wanxiang data directory PINSHUO_WANXIANG_DIR is mounted read-only at /var/lib/pinshuo/wanxiang-data in the backend, as shared data
+#   (scheme files, dictionaries, Lua scripts, grammar models). It overrides the data built into the image (published images have it; local builds do not by default).
+# - The librime deployment output build/ and the user dictionary are written to the named volume wanxiang-user (mounted at /var/lib/pinshuo/wanxiang),
+#   separate from the data directory. This keeps the data directory read-only and stops it from being corrupted by a Rime directory in use.
+# - The Gateway config PINSHUO_GATEWAY_CONFIG (default ./gateway.example.toml) is mounted read-only at /etc/pinshuo/gateway.toml.
 #
-# 项目名固定为 pinshuo-mini,容器名、镜像名也带 mini,和完整版的 pinshuo-gateway、pinshuo-backend-wanxiang 不冲突。
-# 失败重启,内存上限 memswap 与之相等,日志默认 k8s-file 驱动、单文件 10 MB。
-# 用 docker 时设 PINSHUO_USERNS_MODE=(空)、PINSHUO_USER="$(id -u):$(id -g)"(rootless docker 用 0:0)、PINSHUO_LOG_DRIVER=json-file、PINSHUO_LOG_MAX_SIZE=10m,
-# 并先把 socket 目录建好;细节见 deploy/README.md 的"用 docker 跑 compose"。万象后端的内存上限是 2g(PINSHUO_WANXIANG_MEMORY),见服务里的注释。
+# The project name is fixed as pinshuo-mini. Container and image names also carry "mini", so they do not clash with the full Pinshuo's pinshuo-gateway and pinshuo-backend-wanxiang.
+# Restart on failure. The memory limit memswap equals it. Logs use the k8s-file driver by default, 10 MB per file.
+# With docker, set PINSHUO_USERNS_MODE= (empty), PINSHUO_USER="$(id -u):$(id -g)" (use 0:0 for rootless docker), PINSHUO_LOG_DRIVER=json-file, PINSHUO_LOG_MAX_SIZE=10m,
+# and create the socket directory first. For details, see "Running compose with docker" in deploy/README.md. The memory limit of the Wanxiang backend is 2g (PINSHUO_WANXIANG_MEMORY), see the comments in the service.
 
 name: pinshuo-mini
 
@@ -33,12 +33,12 @@ services:
       context: ..
       dockerfile: backends/wanxiang/Containerfile
       args:
-        # compose 挂载 PINSHUO_WANXIANG_DIR 里的万象数据,所以本地构建默认不把数据打进镜像(省下载和空间)。
-        # 发布的镜像(ghcr.io)里有数据;本地要内置就设 PINSHUO_WANXIANG_BUNDLE=bundled。
+        # compose mounts the Wanxiang data from PINSHUO_WANXIANG_DIR, so local builds do not bake the data into the image by default (saves download time and space).
+        # The published images (ghcr.io) contain the data; to bundle it in a local build, set PINSHUO_WANXIANG_BUNDLE=bundled.
         WANXIANG_DATA: ${PINSHUO_WANXIANG_BUNDLE:-none}
     container_name: ${PINSHUO_WANXIANG_CONTAINER:-pinshuo-mini-wanxiang}
     <<: *runtime
-    # 真实万象数据下,部署(第一次启动编译词典)时内存峰值约 0.8 到 1 GB,部署完成后稳态约 150 MB;上限低于部署峰值,512m 会在第一次部署时被 OOM 杀掉(实测)。测试方案用不了这么多。
+    # With the real Wanxiang data, peak memory during deployment (the first start compiles the dictionaries) is about 0.8 to 1 GB, and steady state after deployment is about 150 MB. A limit below the deployment peak makes 512m get OOM-killed during the first deployment (measured). The test schemes do not need that much.
     mem_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     memswap_limit: ${PINSHUO_WANXIANG_MEMORY:-2g}
     init: true
@@ -47,9 +47,9 @@ services:
     user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
-    # 启动前删掉上次留下的 socket 文件。已观察到:正常停止(退出码 0)后后端不删自己的 socket,
-    # 不删的话重启时后端会报"监听路径已存在,不会覆盖"并退出。这是后端的缺陷(待 M2 修),这里是部署侧的规避。
-    # 只适用于一个后端独占一个 PINSHUO_RUN_DIR 的部署。
+    # Delete the socket file left by the last run before starting. Observed: after a normal stop (exit code 0) the backend does not delete its own socket,
+    # and without deleting it the backend fails on restart with "listen path already exists, will not overwrite" and exits. This is a backend defect (to be fixed in M2); this is the deployment-side workaround.
+    # Only applies to a deployment where one backend has exclusive use of a PINSHUO_RUN_DIR.
     entrypoint:
       - /bin/sh
       - -c
@@ -71,14 +71,14 @@ services:
       - ${PINSHUO_WANXIANG_DIR:-${HOME}/.local/share/pinshuo-mini/wanxiang}:/var/lib/pinshuo/wanxiang-data:ro
       - wanxiang-user:/var/lib/pinshuo/wanxiang
 
-  # ---- 其他开源拼音后端(默认不启动)。mini 一次只接一个拼音后端:换后端时停掉当前的,
-  # 起选中的那个,并把 PINSHUO_GATEWAY_CONFIG 指到对应的 deploy/gateway.<id>.example.toml(见 deploy/README.md 的"换后端")。
+  # ---- Other open-source pinyin backends (not started by default). Pinshuo mini connects only one pinyin backend at a time: when switching backends, stop the current one,
+  # start the selected one, and point PINSHUO_GATEWAY_CONFIG at the matching deploy/gateway.<id>.example.toml (see "Switching backends" in deploy/README.md).
 
-  # 雾凇(rime-ice)、白霜(rime-frost):和万象同一个镜像,只换数据目录、方案和引擎标识。
-  # 数据用 backends/wanxiang/scripts/prepare-rime-data.sh 准备(PINSHUO_RIME_ICE_DIR、PINSHUO_RIME_FROST_DIR,
-  # 默认 ~/.local/share/pinshuo-mini/rime-ice、rime-frost);目录要可写,librime 在里面生成 build/ 和用户词库。
-  # 镜像里内置的万象数据在另一个目录(wanxiang-data),这里不挂它,雾凇和白霜只用自己的数据。
-  # 内存上限 1g:白霜词库比万象大,首次部署约 29 秒。
+  # Rime-ice and Rime-frost: the same image as Wanxiang, with only the data directory, scheme and engine ID changed.
+  # Prepare the data with backends/wanxiang/scripts/prepare-rime-data.sh (PINSHUO_RIME_ICE_DIR, PINSHUO_RIME_FROST_DIR,
+  # default ~/.local/share/pinshuo-mini/rime-ice and rime-frost). The directory must be writable, because librime generates build/ and the user dictionary inside it.
+  # The Wanxiang data built into the image is in another directory (wanxiang-data); these services do not mount it, so Rime-ice and Rime-frost use only their own data.
+  # Memory limit 1g: the Rime-frost dictionary is larger than Wanxiang's, and the first deployment takes about 29 seconds.
   rime-ice:
     profiles:
       - rime-ice
@@ -143,8 +143,8 @@ services:
       - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
       - ${PINSHUO_RIME_FROST_DIR:-${HOME}/.local/share/pinshuo-mini/rime-frost}:/var/lib/pinshuo/rime
 
-  # 青简(backends/qingjian,原型):qingjian-core 驱动。镜像按 GPL-3.0-or-later 分发(链接了青简 Core)。
-  # 自带青简仓库的样例词库(只够演示);真词库只读挂进 /data,再用 --dict /data/dict.qj。
+  # Qingjian (backends/qingjian, prototype): driven by qingjian-core. The image is distributed under GPL-3.0-or-later (it links Qingjian Core).
+  # It ships Qingjian's sample dictionary from its repo (only enough for a demo); mount the real dictionary read-only at /data, then use --dict /data/dict.qj.
   qingjian:
     profiles:
       - qingjian
@@ -175,8 +175,8 @@ services:
     volumes:
       - ${PINSHUO_RUN_DIR:-/run/user/1000/pinshuo-mini}:/run/pinshuo
 
-  # libime(backends/libime,原型):fcitx5 的拼音库驱动。镜像里是 Fedora 的 libime、libime-data(系统词库和语言模型),
-  # 动态链接;不需要挂载数据。
+  # libime (backends/libime, prototype): a pinyin library driver for fcitx5. The image uses Fedora's libime and libime-data (system dictionaries and language models),
+  # dynamically linked; no data mount is needed.
   libime:
     profiles:
       - libime
@@ -214,8 +214,8 @@ services:
       dockerfile: gateway/Containerfile
     container_name: ${PINSHUO_GATEWAY_CONTAINER:-pinshuo-mini-gateway}
     <<: *runtime
-    # 不写 depends_on:换后端时(见 README 的"换后端")只起 gateway 和选中的那个后端,不能把万象带起来。
-    # Gateway 对后端有断线重连,先后顺序无所谓;默认 `up` 仍然两个都起。
+    # No depends_on: when switching backends (see "Switching backends" in the README), only the gateway and the selected backend should start; Wanxiang must not be started along with them.
+    # The Gateway reconnects to backends after a disconnect, so the start order does not matter; a plain `up` still starts both.
     mem_limit: 256m
     memswap_limit: 256m
     stop_signal: SIGINT
@@ -223,8 +223,8 @@ services:
     user: "${PINSHUO_USER-}"
     security_opt:
       - label=disable
-    # 启动前删掉旧的 gateway.sock。正常停止时 Gateway 会删自己的 socket(已验证);但崩溃或被强杀时不会,
-    # 留下的文件会让下次启动失败,所以这里先删。
+    # Delete the old gateway.sock before starting. A normal stop makes the Gateway delete its own socket (verified); a crash or a kill does not,
+    # and the leftover file would make the next start fail, so it is deleted here first.
     entrypoint:
       - /bin/sh
       - -c

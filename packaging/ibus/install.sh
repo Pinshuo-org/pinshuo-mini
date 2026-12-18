@@ -1,12 +1,12 @@
 #!/bin/sh
-# 把 IBus 前端装进一个目录树(rpm 的 %install、PKGBUILD 的 package()、debian/rules 共用,三个格式的布局只在这里定义一次)。
+# Install the IBus frontend into a directory tree (shared by the rpm %install, the PKGBUILD package(), and debian/rules; the layout of the three formats is defined only here).
 #
 #   packaging/ibus/install.sh --binary FILE --destdir DIR [--prefix /usr] [--libexecdir /usr/libexec]
 #
-# 装三样:
-#   <libexecdir>/ibus-engine-pinshuo-mini                         引擎可执行文件(ibus-daemon 按组件文件拉起)
-#   <prefix>/share/ibus/component/pinshuo-mini.xml                组件文件,引擎路径换成上面的绝对路径
-#   <prefix>/share/icons/hicolor/scalable/apps/ibus-pinshuo-mini.svg   图标;文件名和 fcitx5 包的图标不同,两个包可以同时装
+# Installs three things:
+#   <libexecdir>/ibus-engine-pinshuo-mini                         Engine executable (launched by ibus-daemon from the component file)
+#   <prefix>/share/ibus/component/pinshuo-mini.xml                Component file, with the engine path replaced by the absolute path above
+#   <prefix>/share/icons/hicolor/scalable/apps/ibus-pinshuo-mini.svg   Icon; the file name differs from the fcitx5 package's icon, so both packages can be installed together
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)

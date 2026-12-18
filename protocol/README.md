@@ -1,36 +1,36 @@
-# 协议(`protocol/`)
+# Protocol (`protocol/`)
 
-拼说mini 的两份契约,都是 gRPC 的 `.proto`,独立于任何一种语言。契约先于实现:改动这里的文件时,同一个提交里同步更新用到它的组件和说明。
+Pinshuo mini has two contracts. Both are gRPC `.proto` files, independent of any language. The contract comes before the implementation: when a file here changes, the components and documentation that use it are updated in the same commit.
 
-| 契约 | 双方 | 说明 |
+| Contract | Parties | Description |
 | --- | --- | --- |
-| [`client/client.proto`](client/client.proto) | 前端 ↔ Gateway | 会话、能力快照、拼音按键、翻页、选词、重置 |
-| [`engine/engine.proto`](engine/engine.proto) | Gateway ↔ 拼音后端 | 能力声明、健康检查、拼音按键、选词、重置、读深。声明的写法见 [`engine/features.md`](engine/features.md) |
+| [`client/client.proto`](client/client.proto) | Frontend ↔ Gateway | Sessions, capability snapshot, pinyin keys, paging, selection, reset |
+| [`engine/engine.proto`](engine/engine.proto) | Gateway ↔ pinyin backend | Capability declaration, health check, pinyin keys, selection, reset, reading depth. The declaration format is described in [`engine/features.md`](engine/features.md) |
 
-## 与完整版的关系
+## Relationship to the full edition
 
-这两份是完整版 [Pinshuo](https://github.com/Pinshuo-org/pinshuo) 里 `protocol/client/client.proto` 和 `protocol/engine/engine.proto` 的**子集**:
+These two are **subsets** of `protocol/client/client.proto` and `protocol/engine/engine.proto` in the full edition [Pinshuo](https://github.com/Pinshuo-org/pinshuo):
 
-- 包名(`pinshuo.client.v1`、`pinshuo.engine.v1`)、字段号、枚举值、rpc 的名字和消息类型,与完整版逐项一致。mini 的后端因此可以接到完整版 Gateway,mini 的 Gateway 也能服务完整版的前端,只是后者用不到的功能这边没有。
-- 去掉的部分一律用 `reserved` 留下号和名字,不复用,以后要补回来时直接用原来的号。
+- The package names (`pinshuo.client.v1`, `pinshuo.engine.v1`), field numbers, enum values, rpc names and message types match the full edition item by item. A mini backend can therefore connect to a full-edition Gateway, and the mini Gateway can serve a full-edition frontend; only the features the latter does not need are absent here.
+- Removed parts always keep their numbers and names as `reserved`. They are not reused, so when they are added back, the original numbers are used.
 
-mini 只做拼音,而且只接一个拼音后端,所以去掉了:
+Mini only does pinyin and connects only one pinyin backend, so the following were removed:
 
-| 去掉的内容 | 原因 |
+| Removed | Reason |
 | --- | --- |
-| 语音:`Speech*`、`SessionEvents`、多引擎语音、`SetVocabulary` | 不做语音 |
-| 多拼音后端:`CandidatePage` 的 `sources`、`lanes`、`preferred`,`PinyinKeyRequest.pinyin_engines` | 不做多路 |
-| `PinyinResolve*`、`PinyinEvents`、`WatchStatus` | 流式分段输入和事件推送先不做;组合丢失只经下一次按键或选词结果里的 `composition_lost` 送达 |
-| 输入上下文 `InputContext` | 只影响候选重排,mini 没有重排 |
-| 资源占用、托管方式 | 只用于托盘展示 |
+| Speech: `Speech*`, `SessionEvents`, multi-engine speech, `SetVocabulary` | No speech support |
+| Multiple pinyin backends: `CandidatePage`'s `sources`, `lanes`, `preferred`, `PinyinKeyRequest.pinyin_engines` | No multi-backend support |
+| `PinyinResolve*`, `PinyinEvents`, `WatchStatus` | Streaming segmented input and event push are not done yet; a lost composition is delivered only through `composition_lost` in the next key or selection result |
+| Input context `InputContext` | Only affects candidate re-ranking, and mini has no re-ranking |
+| Resource usage and hosting mode | Only used for tray display |
 
-## 演进规则
+## Evolution rules
 
-- 不复用字段号。删除字段时用 `reserved` 保留它的号和名字。
-- 新增字段一律可选,调用方不得依赖某个新字段一定存在。
-- 不兼容的改动新建 `v2` 包,不在 `v1` 里改。
-- 拼音输入内容(`commit_text`、`preedit`、`texts`)不得写入日志。
+- Never reuse a field number. When a field is removed, keep its number and name as `reserved`.
+- New fields are always optional; callers must not depend on a new field always being present.
+- Incompatible changes go into a new `v2` package, not into `v1`.
+- Pinyin input content (`commit_text`, `preedit`, `texts`) must not be written to logs.
 
-## 校验
+## Verification
 
-改动 `.proto` 后,用 `protoc` 编译一遍,并和完整版对比字段号、名字、类型,不得有不一致。
+After changing a `.proto`, compile it with `protoc`, and compare field numbers, names and types with the full edition; there must be no inconsistencies.

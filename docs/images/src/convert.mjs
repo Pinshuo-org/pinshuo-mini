@@ -1,4 +1,4 @@
-// 用法:node convert.mjs <名字> <画布宽度>  ->  ../<名字>.{zh,en}.avif(宽度为画布的 1.5 倍)
+// Usage: node convert.mjs <name> <canvas width>  ->  ../<name>.{zh,en}.avif (width is 1.5x the canvas)
 import sharp from 'sharp';
 import { statSync } from 'node:fs';
 const [name, W] = [process.argv[2], Number(process.argv[3])];

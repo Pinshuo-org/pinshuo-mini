@@ -1,25 +1,25 @@
-# 拼说万象后端容器(backends/wanxiang)。librime 驱动万象拼音方案,只声明拼音能力。
+# Pinshuo Wanxiang backend container (backends/wanxiang). librime drives the Wanxiang pinyin scheme; declares pinyin capability only.
 #
-# 构建(在仓库根 repos/pinshuo-mini 运行,上下文是仓库根,rootless podman):
+# Build (run in the repository root repos/pinshuo-mini; the context is the repository root; rootless podman):
 #   podman build -f backends/wanxiang/Containerfile -t pinshuo-mini-backend-wanxiang:local .
 #
-# 镜像里有二进制、运行 librime 需要的包(librime、Lua 插件、octagram 语法模型插件),以及万象方案数据
-# (方案、词库、Lua 脚本、语法模型 .gram),数据放在 /var/lib/pinshuo/wanxiang-data,不用另外准备。
-# 数据来自上游发布(版本和校验和写在下面的 ARG 里,构建时下载并核对),许可证 CC-BY-4.0,署名在
-# /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE。想用自己的数据:运行时把目录只读挂到同一个路径,盖住内置的。
-# 不要内置数据(只要二进制,更快、更小):--build-arg WANXIANG_DATA=none。
-# 用户词库和部署产物放在可写的卷里(/var/lib/pinshuo/wanxiang),不写进数据目录。
-# 构建和包来源用 Fedora 45:它自带 librime 1.16、librime-lua、librime-octagram,和万象 LTS 需要的一致。
-# 运行镜像不带完整的 Fedora 基础层(约 199 MB),只用 dnf --installroot 装进最小根文件系统,再从 scratch 起。
+# The image contains the binary, the packages librime needs (librime, the Lua plugin, the octagram grammar-model plugin), and the Wanxiang scheme data
+# (scheme, dictionaries, Lua scripts, grammar model .gram). The data lives in /var/lib/pinshuo/wanxiang-data; nothing needs to be prepared separately.
+# The data comes from the upstream release (the version and checksums are in the ARGs below; downloaded and verified at build time). License CC-BY-4.0; attribution is in
+# /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE. To use your own data: at run time, bind-mount a directory read-only at the same path, covering the bundled one.
+# Do not bundle the data (binary only, faster and smaller): --build-arg WANXIANG_DATA=none.
+# User dictionaries and deployment output live in a writable volume (/var/lib/pinshuo/wanxiang), not in the data directory.
+# The build and packages come from Fedora 45: it ships librime 1.16, librime-lua and librime-octagram, which match what Wanxiang LTS needs.
+# The runtime image does not include the full Fedora base layer (about 199 MB); it installs only into a minimal root filesystem with dnf --installroot, then starts from scratch.
 
 ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45
-# 内置万象数据:bundled(默认)或 none。
+# Bundled Wanxiang data: bundled (default) or none.
 ARG WANXIANG_DATA=bundled
 
-# ---- 工具链阶段:Rust 和 librime 开发包。测试脚本(tests/run-in-container.sh)也用这一阶段 ----
+# ---- Toolchain stage: Rust and the librime development packages. The test script (tests/run-in-container.sh) also uses this stage ----
 FROM ${BASE_IMAGE} AS toolchain
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
@@ -27,12 +27,12 @@ RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o 
         '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
         > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
     fi
-# protoc 由 protoc-bin-vendored 提供,不需要安装系统 protoc。gcc 只当链接器用(没有 C 代码)。
+# protoc comes from protoc-bin-vendored, so no system protoc needs to be installed. gcc is used only as the linker (there is no C code).
 RUN dnf -y --setopt=retries=10 install rust cargo gcc librime-devel librime librime-lua librime-octagram \
     && dnf clean all \
     && rm -rf /var/cache/dnf /var/cache/libdnf5
 
-# ---- 构建阶段 ----
+# ---- Build stage ----
 FROM toolchain AS build
 WORKDIR /src
 COPY . .
@@ -41,13 +41,13 @@ RUN --mount=type=cache,id=pinshuo-mini-cargo-registry,target=/root/.cargo/regist
     cargo build --profile container --locked -p pinshuo-backend-wanxiang \
     && install -D -m 0755 target/container/pinshuo-backend-wanxiang /out/pinshuo-backend-wanxiang
 
-# ---- 万象数据阶段(WANXIANG_DATA=bundled):下载上游发布,核对校验和,整理成数据目录 ----
-# 方案包:amzxyz/rime_wanxiang 的发布 rime-wanxiang-base.zip(基础版,方案、词典、Lua)。
-# 语法模型:amzxyz/rime-wanxiang-data 的 LTS 发布 wanxiang-lts-zh-hans.gram(octagram 用)。
-# 升级万象时同时改版本和两个 SHA-256(发布页的 digest 字段);校验和对不上,构建就失败,不会悄悄换掉数据。
+# ---- Wanxiang data stage (WANXIANG_DATA=bundled): download the upstream release, verify checksums, and arrange it into the data directory ----
+# Scheme package: the rime-wanxiang-base.zip release from amzxyz/rime_wanxiang (base edition: scheme, dictionaries, Lua).
+# Grammar model: wanxiang-lts-zh-hans.gram from the LTS release of amzxyz/rime-wanxiang-data (used by octagram).
+# When upgrading Wanxiang, change the version and both SHA-256 values together (the digest field on the release page). If a checksum does not match, the build fails and the data is never silently swapped.
 FROM ${BASE_IMAGE} AS wanxiang-data-bundled
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
@@ -55,7 +55,7 @@ RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o 
         '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
         > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
     fi
-# zchunk=False:镜像站的 zchunk 元数据偶尔读不出来(Checksum error ... Unable to read zchunk lead),关掉后改用完整元数据。
+# zchunk=False: the mirror's zchunk metadata occasionally cannot be read (Checksum error ... Unable to read zchunk lead); turning it off falls back to full metadata.
 RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install unzip \
     && dnf clean all \
     && rm -rf /var/cache/dnf /var/cache/libdnf5
@@ -75,27 +75,27 @@ RUN curl -fsSL --retry 5 --retry-delay 3 -o wanxiang.zip \
     && rm -f /out/data/custom/*.jpg \
     && test -f /out/data/wanxiang.schema.yaml \
     && printf '%s\n' \
-      '万象拼音(rime_wanxiang)方案数据和语法模型,随拼说mini 的万象后端镜像分发。' \
+      'Wanxiang Pinyin (rime_wanxiang) scheme data and grammar model, distributed with the Pinshuo mini Wanxiang backend image.' \
       '' \
-      '作者:amzxyz 等,https://github.com/amzxyz/rime_wanxiang' \
-      "方案包:${WANXIANG_VERSION} 的 rime-wanxiang-base.zip" \
-      '语法模型:https://github.com/amzxyz/rime-wanxiang-data(LTS 发布的 wanxiang-lts-zh-hans.gram)' \
-      '许可证:CC BY 4.0,https://creativecommons.org/licenses/by/4.0/legalcode' \
-      '修改:没有改动内容。为减小镜像,删掉了方案包 custom/ 目录里的图片(*.jpg);其余文件原样放在 /var/lib/pinshuo/wanxiang-data。' \
+      'Authors: amzxyz et al., https://github.com/amzxyz/rime_wanxiang' \
+      "Scheme package: rime-wanxiang-base.zip of ${WANXIANG_VERSION}" \
+      'Grammar model: https://github.com/amzxyz/rime-wanxiang-data (wanxiang-lts-zh-hans.gram from the LTS release)' \
+      'License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode' \
+      'Modifications: no content was changed. To reduce the image size, the images (*.jpg) in the scheme package custom/ directory were removed; all other files are kept as-is in /var/lib/pinshuo/wanxiang-data.' \
       '' \
-      '拼说mini 自己的代码按 Apache-2.0 授权(见仓库的 LICENSE),与上面的数据许可证各自独立。' \
+      'The Pinshuo mini code itself is licensed under Apache-2.0 (see the repository LICENSE), separately from the data licenses above.' \
       > /out/licenses/NOTICE
 
-# ---- 不内置数据(WANXIANG_DATA=none):空目录,运行时挂载 ----
+# ---- No bundled data (WANXIANG_DATA=none): an empty directory, mounted at run time ----
 FROM ${BASE_IMAGE} AS wanxiang-data-none
 RUN mkdir -p /out/data /out/licenses
 
 FROM wanxiang-data-${WANXIANG_DATA} AS wanxiang-data
 
-# ---- 最小根文件系统:只装运行需要的包(不拉弱依赖,不装文档),再清掉软件源缓存 ----
+# ---- Minimal root filesystem: install only the packages needed at run time (no weak dependencies, no docs), then clear the package cache ----
 FROM ${BASE_IMAGE} AS rootfs
-# package-cache: nas-fedora。NAS 上的 Fedora 软件源缓存(Nexus fedora-proxy,说明见 localcool/references/intranet-cache.md):
-# 默认 auto,连得上 NAS 才启用(3 秒探测,外网和 CI 里自动跳过,镜像里不留内网地址);--build-arg FEDORA_CACHE=on 强制启用,off 关闭。
+# package-cache: nas-fedora. The Fedora package mirror cache on the NAS (Nexus fedora-proxy; see localcool/references/intranet-cache.md):
+# Default auto: enabled only when the NAS is reachable (3-second probe; skipped automatically on the internet and in CI, and no intranet address is left in the image). --build-arg FEDORA_CACHE=on forces it on; off turns it off.
 ARG FEDORA_CACHE=auto
 RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o /dev/null --max-time 3 http://192.168.50.148:30451/service/rest/v1/status; }; then \
       mkdir -p /etc/dnf/repos.override.d && printf '%s\n' '# package-cache: nas-fedora' '[fedora]' 'metalink=' \
@@ -103,8 +103,8 @@ RUN if [ "$FEDORA_CACHE" = on ] || { [ "$FEDORA_CACHE" = auto ] && curl -fsS -o 
         '[updates]' 'metalink=' 'baseurl=http://192.168.50.148:30451/repository/fedora-proxy/updates/$releasever/Everything/$basearch/ https://dl.fedoraproject.org/pub/fedora/linux/updates/$releasever/Everything/$basearch/' \
         > /etc/dnf/repos.override.d/nas-fedora-proxy.repo; \
     fi
-# 包:librime 及两个插件(依赖的 glibc、libstdc++ 等由它们带进来),加 bash 和 coreutils-single(compose 和一键脚本的入口命令要 sh 和 rm)。
-# releasever 取自基础镜像,--build-arg BASE_IMAGE 换成别的 Fedora 版本时也对得上。
+# Packages: librime and its two plugins (their dependencies, such as glibc and libstdc++, come along with them), plus bash and coreutils-single (the compose and one-shot script entry commands need sh and rm).
+# releasever is taken from the base image, so it still matches when --build-arg BASE_IMAGE switches to another Fedora release.
 RUN dnf -y --installroot=/rootfs --use-host-config --releasever="$(. /etc/os-release && echo "$VERSION_ID")" \
       --setopt=retries=10 --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
       install librime librime-lua librime-octagram bash coreutils-single \
@@ -116,12 +116,12 @@ RUN dnf -y --installroot=/rootfs --use-host-config --releasever="$(. /etc/os-rel
     && install -d -o 1000 -g 1000 -m 0700 /rootfs/run/pinshuo \
     && install -d -o 1000 -g 1000 -m 0755 /rootfs/var/lib/pinshuo/wanxiang
 
-# ---- 运行阶段:最小根文件系统加 librime 及其插件,加内置数据,非 root 运行 ----
+# ---- Runtime stage: minimal root filesystem plus librime and its plugins, plus the bundled data, running as non-root ----
 FROM scratch
 COPY --from=rootfs /rootfs/ /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 
-# 数据层放在二进制之前:只改代码时,这一层(约 400 MB)不变,重建和更新都不用重新传。
+# The data layer is placed before the binary: when only code changes, this layer (about 400 MB) is unchanged, so rebuilds and updates do not re-upload it.
 COPY --from=wanxiang-data /out/data/ /var/lib/pinshuo/wanxiang-data/
 COPY --from=wanxiang-data /out/licenses/ /usr/share/licenses/pinshuo-mini-wanxiang-data/
 COPY --from=build /out/pinshuo-backend-wanxiang /usr/local/bin/pinshuo-backend-wanxiang
