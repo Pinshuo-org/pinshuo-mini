@@ -50,7 +50,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 - 万象数据在后端镜像里(`backends/wanxiang/Containerfile` 的 `WANXIANG_VERSION`、`WANXIANG_ZIP_SHA256`、`WANXIANG_GRAM_SHA256`)。升级时三个一起改,校验和取自上游发布的 digest;许可证是 CC-BY-4.0,署名文件在镜像里,不要去掉。
 - 两个镜像的运行阶段从 `scratch` 起,用 `dnf --installroot` 装最小根文件系统,二进制用根 `Cargo.toml` 的 `[profile.container]` 构建。Gateway 约 14 MB:`glibc`、`libgcc` 加静态 `busybox`(只给入口命令用 `sh` 和 `rm`),并删掉了 bash、`ldconfig`、iconv 数据和 rpmdb(所以镜像扫描工具认不出里面的包版本)。后端不含数据几十 MB:`librime` 及插件加 `bash`、`coreutils-single`。要在镜像里多一个命令或库,加到 `rootfs` 阶段;Gateway 里 busybox 目前只链了 `sh` 和 `rm`,要别的命令得自己加链接。
 - 容器的 Fedora 软件源缓存由 Containerfile 的 `FEDORA_CACHE` 控制:默认 `auto`,连得上 NAS 才启用;`--build-arg FEDORA_CACHE=off` 关闭。相关行带有 `# package-cache: nas-fedora` 标记,便于检索。
-- `release.yml` 的平台无关步骤调用 `pinshuo-release-kit`(固定在顶部的 `RELEASE_KIT_REF`)。要改这些步骤的行为,去那个仓库改并跑它的 `tests/run.sh`,再更新这里的提交号;不要把逻辑写回工作流里。APT 仓库的建库签名(`apt-repo`)、PPA 的签名上传(`upload-ppa`)、AUR 更新(`publish-aur`)也在 kit 里,本仓库的 `packaging/` 不再有这三个脚本,产品相关的参数写在 `release.yml` 的命令行上。检出顺序是先本仓库、再发布工具(本仓库的检出会清掉多余目录)。
+- `release.yml` 的平台无关步骤调用 `pinshuo-release-kit`(固定在顶部的 `RELEASE_KIT_REF`,值是 kit 的版本标签)。要改这些步骤的行为,去那个仓库改并跑它的 `tests/run.sh`,给 kit 打新标签,再更新这里的标签;不要把逻辑写回工作流里。APT 仓库的建库签名(`apt-repo`)、PPA 的签名上传(`upload-ppa`)、AUR 更新(`publish-aur`)也在 kit 里,本仓库的 `packaging/` 不再有这三个脚本,产品相关的参数写在 `release.yml` 的命令行上。检出顺序是先本仓库、再发布工具(本仓库的检出会清掉多余目录)。
 
 ## 陷阱
 

@@ -29,7 +29,7 @@
 # The workflow runs only on GitHub (checked via github.server_url); the relay repository (Gitea) does not run it.
 #
 # Platform-independent steps (check the tag, collect assets, write the version, checksums, attach to the release, verify assets) are done by
-# bin/release in Pinshuo-org/pinshuo-release-kit, pinned to one commit by RELEASE_KIT_REF below,
+# bin/release in Pinshuo-org/pinshuo-release-kit, pinned to one tag by RELEASE_KIT_REF below,
 # each job that uses it first checks it out to .release-kit. To upgrade: change that commit hash. To try locally, check out that repository and run its tests/run.sh.
 # Checkout order: this repository first, then the release tool (checking out this repository clears extra directories in the workspace).
 name: release
@@ -55,7 +55,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_KIT_REF: dc556c4a75e1b855a97fdcbc60fe797a466c2fee
+  RELEASE_KIT_REF: v0.1.0
 
 # Runs for the same tag queue up so they do not overwrite each other's assets.
 concurrency:
