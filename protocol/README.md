@@ -18,11 +18,14 @@ Mini only does pinyin and connects only one pinyin backend, so the following wer
 
 | Removed | Reason |
 | --- | --- |
-| Speech: `Speech*`, `SessionEvents`, multi-engine speech, `SetVocabulary` | No speech support |
+| Speech: `Speech*`, `SessionEvents`, multi-engine speech, `SetVocabulary`, error codes `NO_PREVIOUS_CHOICE` and `SPEECH_NOT_ALLOWED` | No speech support |
 | Multiple pinyin backends: `CandidatePage`'s `sources`, `lanes`, `preferred`, `PinyinKeyRequest.pinyin_engines` | No multi-backend support |
-| `PinyinResolve*`, `PinyinEvents`, `WatchStatus` | Streaming segmented input and event push are not done yet; a lost composition is delivered only through `composition_lost` in the next key or selection result |
+| `PinyinEvents`, `WatchStatus` | Event push is not done yet; a lost composition is delivered only through `composition_lost` in the next key or selection result |
 | Input context `InputContext` | Only affects candidate re-ranking, and mini has no re-ranking |
-| Resource usage and hosting mode | Only used for tray display |
+| Resource usage, hosting mode and call statistics (`BackendStatus.traffic`) | Only used for tray display |
+| Picture candidates: `CandidatePage.picture_ids`, `PinyinResult.commit_image` | No picture gallery |
+| `PinyinResetRequest.retract_last_commit` | Undoes the Gateway's personal-vocabulary learning; mini has no personal vocabulary |
+| Batch keys: engine `PinyinKeyRequest.more_keys` (feature `key-batch`) | Only for evaluation and stress tests; mini backends do not declare it, and a full-edition Gateway checks the declaration before sending it |
 
 ## Evolution rules
 

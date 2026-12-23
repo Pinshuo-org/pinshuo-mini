@@ -28,9 +28,11 @@ field BackendStatus.detail 7 single string
 reserved BackendStatus 8
 reserved BackendStatus 9
 reserved BackendStatus 10
+reserved BackendStatus 11
 reserved_name BackendStatus hosting
 reserved_name BackendStatus location
 reserved_name BackendStatus resources
+reserved_name BackendStatus traffic
 message GetCapabilitiesRequest
 message GetCapabilitiesResponse
 field GetCapabilitiesResponse.protocol_version 1 single uint32
@@ -68,9 +70,11 @@ field CandidatePage.highlight_in_page 7 single uint32
 reserved CandidatePage 8
 reserved CandidatePage 9
 reserved CandidatePage 10
+reserved CandidatePage 11
 reserved_name CandidatePage sources
 reserved_name CandidatePage lanes
 reserved_name CandidatePage preferred
+reserved_name CandidatePage picture_ids
 message PinyinResult
 field PinyinResult.code 1 single PinyinOutcome
 field PinyinResult.commit_text 2 single string
@@ -78,6 +82,8 @@ field PinyinResult.preedit 3 single string
 field PinyinResult.cursor 4 single uint32
 field PinyinResult.page 5 single CandidatePage
 field PinyinResult.composition_lost 6 single bool
+reserved PinyinResult 7
+reserved_name PinyinResult commit_image
 message PinyinKeyRequest
 field PinyinKeyRequest.session_id 1 single string
 field PinyinKeyRequest.key 2 single KeyEvent
@@ -103,6 +109,8 @@ field PinyinSelectResponse.result 1 single PinyinResult oneof=outcome
 field PinyinSelectResponse.error 2 single ClientError oneof=outcome
 message PinyinResetRequest
 field PinyinResetRequest.session_id 1 single string
+reserved PinyinResetRequest 2
+reserved_name PinyinResetRequest retract_last_commit
 message PinyinResetResponse
 field PinyinResetResponse.result 1 single Empty oneof=outcome
 field PinyinResetResponse.error 2 single ClientError oneof=outcome
@@ -118,10 +126,14 @@ reserved_value ClientErrorCode 4
 reserved_value ClientErrorCode 5
 reserved_value ClientErrorCode 6
 reserved_value ClientErrorCode 7
+reserved_value ClientErrorCode 11
+reserved_value ClientErrorCode 12
 reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_PINYIN_COMPOSING
 reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_SPEECH_IN_PROGRESS
 reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_ENGINE_BUSY
 reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_NOT_IN_SPEECH
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_NO_PREVIOUS_CHOICE
+reserved_value_name ClientErrorCode CLIENT_ERROR_CODE_SPEECH_NOT_ALLOWED
 enum Capability
 value Capability.CAPABILITY_UNSPECIFIED 0
 value Capability.CAPABILITY_PINYIN 1

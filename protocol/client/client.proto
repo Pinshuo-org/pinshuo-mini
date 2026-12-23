@@ -54,8 +54,8 @@ service ClientService {
   rpc PinyinSelect(PinyinSelectRequest) returns (PinyinSelectResponse);
   rpc PinyinReset(PinyinResetRequest) returns (PinyinResetResponse);
 
-  // RPCs in the full edition: WatchStatus, PinyinResolve, PinyinResolveCancel, SpeechPress, SpeechRelease,
-  // SpeechCancel, SpeechChoose, SessionEvents, PinyinEvents. mini does not implement them.
+  // RPCs in the full edition: WatchStatus, SpeechPress, SpeechRelease, SpeechCancel, SpeechChoose, SpeechOutcome,
+  // SpeechReopenChoice, SessionEvents, PinyinEvents. mini does not implement them.
 }
 
 // ---------------------------------------------------------------------------
@@ -63,11 +63,12 @@ service ClientService {
 // ---------------------------------------------------------------------------
 
 enum ClientErrorCode {
-  // 4, 5, 6 and 7 are speech-related error codes in the full edition. mini does not use them; the numbers and names
-  // are reserved and not reused.
-  reserved 4, 5, 6, 7;
+  // 4, 5, 6, 7, 11 and 12 are speech-related error codes in the full edition (11: no previous choice card to reopen,
+  // 12: speech refused in a sensitive field). mini does not use them; the numbers and names are reserved and not reused.
+  reserved 4, 5, 6, 7, 11, 12;
   reserved "CLIENT_ERROR_CODE_PINYIN_COMPOSING", "CLIENT_ERROR_CODE_SPEECH_IN_PROGRESS",
-           "CLIENT_ERROR_CODE_ENGINE_BUSY", "CLIENT_ERROR_CODE_NOT_IN_SPEECH";
+           "CLIENT_ERROR_CODE_ENGINE_BUSY", "CLIENT_ERROR_CODE_NOT_IN_SPEECH",
+           "CLIENT_ERROR_CODE_NO_PREVIOUS_CHOICE", "CLIENT_ERROR_CODE_SPEECH_NOT_ALLOWED";
   CLIENT_ERROR_CODE_UNSPECIFIED = 0;
   CLIENT_ERROR_CODE_INVALID_REQUEST = 1;        // A field is missing, a value is out of range, or session_id is empty
   CLIENT_ERROR_CODE_UNKNOWN_SESSION = 2;        // The session does not exist or has been closed
@@ -123,8 +124,8 @@ message CapabilityStatus {
 
 // The current status of one backend (engine) in the Gateway registry. For display only; the frontend does not route by it.
 message BackendStatus {
-  reserved 8, 9, 10; // hosting, location and resources; mini does not carry them
-  reserved "hosting", "location", "resources";
+  reserved 8, 9, 10, 11; // hosting, location, resources and traffic (Gateway call statistics): tray display only; mini does not carry them
+  reserved "hosting", "location", "resources", "traffic";
   string backend_id = 1;                // Backend identifier in the Gateway configuration, e.g. "wanxiang"
   string engine_id = 2;                 // Engine identifier reported by the backend; empty if it has never connected
   repeated Capability capabilities = 3; // Capabilities declared by the backend (result of the last successful discovery; kept after disconnect)
@@ -207,6 +208,8 @@ message KeyEvent {
 message CandidatePage {
   reserved 8, 9, 10; // sources, lanes and preferred: source information for multiple pinyin backends; mini does not carry them
   reserved "sources", "lanes", "preferred";
+  reserved 11; // picture_ids: picture candidates from the gallery; mini does not carry them
+  reserved "picture_ids";
   uint64 snapshot = 1;       // Candidate snapshot number. Updated when the composition changes; can be echoed back on selection to validate it
   uint32 page_index = 2;     // Current page, 0-based
   uint32 page_count = 3;     // Total number of pages
@@ -219,6 +222,8 @@ message CandidatePage {
 }
 
 message PinyinResult {
+  reserved 7; // commit_image: committing a picture candidate; mini does not carry it
+  reserved "commit_image";
   PinyinOutcome code = 1;
   string commit_text = 2; // Valid only for COMMITTED: the text to commit
   string preedit = 3;     // Preedit: pinyin letters not yet committed. After a partial selection, this is the remaining pinyin
@@ -270,6 +275,8 @@ message PinyinSelectResponse {
 }
 
 message PinyinResetRequest {
+  reserved 2; // retract_last_commit: undoing the last personal-vocabulary learning; mini has no personal vocabulary
+  reserved "retract_last_commit";
   string session_id = 1; // Clears the preedit and candidates, and invalidates the current snapshot
 }
 

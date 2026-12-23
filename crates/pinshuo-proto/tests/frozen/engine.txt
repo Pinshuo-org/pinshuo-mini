@@ -47,6 +47,8 @@ message PinyinKeyRequest
 field PinyinKeyRequest.session_id 1 single string
 field PinyinKeyRequest.key 2 single KeyEvent
 field PinyinKeyRequest.candidate_page_size 3 single uint32
+reserved PinyinKeyRequest 4
+reserved_name PinyinKeyRequest more_keys
 message PinyinKeyResponse
 field PinyinKeyResponse.result 1 single PinyinResult oneof=outcome
 field PinyinKeyResponse.error 2 single EngineError oneof=outcome

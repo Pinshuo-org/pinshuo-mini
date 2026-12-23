@@ -177,6 +177,8 @@ message PinyinResult {
 }
 
 message PinyinKeyRequest {
+  reserved 4; // more_keys: batch keys (feature key-batch) for evaluation and stress tests; mini backends do not declare it
+  reserved "more_keys";
   string session_id = 1;
   KeyEvent key = 2;
   // Candidate page size. 0 means the default of 5; configurable, allowed range 1 to 9 (digit keys can select only 1 to 9 on the page).
