@@ -525,7 +525,7 @@ jobs:
           .release-kit/bin/release apt-repo --debs debs --out site --key "$GPG_KEY" \
             --pool pinshuo-mini --origin Pinshuo --list-name pinshuo \
             --base-url "https://${owner}.github.io/${GITHUB_REPOSITORY#*/}" \
-            --note 'Debian 13 and Ubuntu 25.04 or later (needs fcitx5 5.1.9 or newer), amd64.' \
+            --note 'Debian 13 and Ubuntu 26.04 or later (needs fcitx5 5.1.9 or newer), amd64.' \
             --install 'sudo apt install pinshuo-mini-fcitx5   # fcitx5' \
             --install '# or: sudo apt install pinshuo-mini-ibus   # IBus' "${pass[@]}"
       - uses: actions/configure-pages@v5

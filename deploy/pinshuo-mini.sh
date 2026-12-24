@@ -518,7 +518,7 @@ install_frontend() {
       return 0
       ;;
     *)
-      warn "Unrecognized distribution ($(os_field ID)); skipping the frontend. The backend is installed. Supported: Fedora 44+, Debian 13+, Ubuntu 25.04+."
+      warn "Unrecognized distribution ($(os_field ID)); skipping the frontend. The backend is installed. Supported: Fedora 44+, Debian 13+, Ubuntu 26.04+."
       return 0
       ;;
   esac
