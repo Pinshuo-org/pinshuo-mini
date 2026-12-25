@@ -44,7 +44,7 @@ Windows 专用的测试(命名管道、桌面端到端、安装器)只在 `windo
 - 提交标题用 Conventional Commits(`feat(scope): …`、`fix(scope): …`)。标题决定版本号和发布说明。不进说明、不升版本的提交,标题里带 `skip-release-notes`。
 - 版本号只取自标签。`Cargo.toml` 和 CMake 里的 `0.1.0` 是占位,为发布去改它们是错的。
 - `Cargo.lock` 随仓库提交。依赖版本集中在根 `Cargo.toml` 的 `[workspace.dependencies]`。
-- 改了 `protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md` 或 `deploy/compose.yaml` 之一,同步更新 `docs/architecture.md`。它的"依据"一节列出了这些来源。
+- 改了 `protocol/`、`gateway/src/frontend/pinyin.rs`、`gateway/src/route.rs`、`frontends/core/README.md` 或 `deploy/compose.yaml` 之一,同步更新 `docs/architecture.md`。它开头的 `Sources:` 行列出了这些来源。
 - `docs/images/` 里的图(AVIF,中英文各一份)是 `epic-infographics` 的剖面图风格画的,README 和 `docs/architecture.md` 引用它们;生成脚本在 `docs/images/src/`,用法见 `docs/images/README.md`。改了 `docs/architecture.md` 的图对应的内容后,重画那张图(Mermaid 源留在文档里的折叠块中),并同步文档站 `Pinshuo.Docs` 的 `src/assets/mini/`。图是 AVIF,PNG 只是中间产物,不提交。
 - 一键脚本 `deploy/pinshuo-mini.sh` 用 `podman run` 或 `docker run`(`--runtime`、`PINSHUO_RUNTIME` 指定,默认有 podman 用 podman),不依赖 `podman.socket` 和 compose。两个运行时的差别(用户映射、日志驱动)只放在 `cmd_up` 里,别处统一用 `"$RT"`,不要写死 `podman`;入口用 `--entrypoint /bin/sh` 加 `-c`,不要用 JSON 数组(docker 不认)。它的容器参数要和 `deploy/compose.yaml` 保持一致(改一边就同步另一边);`DEFAULT_VERSION` 那一行带 `# release-stamp` 标记,发布时由 `release.yml` 的 `deploy-script` 任务替换,不要手动改成版本号,也不要改掉这个标记。脚本不重启 fcitx5 或 IBus,不要加这个动作。提交前跑 `shellcheck deploy/pinshuo-mini.sh`。
 - 万象数据在后端镜像里(`backends/wanxiang/Containerfile` 的 `WANXIANG_VERSION`、`WANXIANG_ZIP_SHA256`、`WANXIANG_GRAM_SHA256`)。升级时三个一起改,校验和取自上游发布的 digest;许可证是 CC-BY-4.0,署名文件在镜像里,不要去掉。
