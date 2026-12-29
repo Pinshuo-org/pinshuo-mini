@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Pinshuo mini is a Chinese pinyin input method for Linux and Windows. It uses Wanxiang Pinyin and shows suggestions in the input method's candidate window. Choose mini if you want to type Chinese with pinyin and don't need voice dictation.
+Pinshuo mini is a Chinese pinyin input method for Linux, Windows and macOS. It uses Wanxiang Pinyin and shows suggestions in the input method's candidate window. Choose mini if you want to type Chinese with pinyin and don't need voice dictation.
 
 ## Install on Linux
 
@@ -25,6 +25,32 @@ If no candidates appear, run `pinshuo-mini doctor`. To start the background serv
 1. Download `pinshuo-mini-<version>-windows-x86_64-setup.exe` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) and run it. The installer is unsigned, so Windows may show a warning.
 2. Start the background typing services separately using the [TCP deployment guide](deploy/README.md#tcp-version-for-the-windows-frontend). The installer alone cannot produce pinyin candidates.
 3. Add Chinese (Simplified, China) to your Windows language list, then add **Pinshuo mini** under that language's keyboards. Switch to it and try typing `nihao`.
+
+## Install on macOS
+
+The macOS download contains the input method only, and it is not signed with an Apple Developer ID or notarized. The background typing services are built on your Mac, so you also need a container runtime (Docker Desktop, OrbStack, Colima or a Podman machine) and Git.
+
+1. Start the services from the release you are installing (replace `X.Y.Z`; the first build downloads a few hundred MB, including the Wanxiang dictionary):
+
+   ```bash
+   git clone --depth 1 --branch vX.Y.Z https://github.com/Pinshuo-org/pinshuo-mini.git
+   pinshuo-mini/deploy/macos/pinshuo-mini.sh up
+   ```
+
+2. Download `pinshuo-mini-X.Y.Z-macos-universal.zip` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) into the current folder, then install and register it:
+
+   ```bash
+   mkdir -p ~/Library/Input\ Methods
+   ditto -x -k pinshuo-mini-X.Y.Z-macos-universal.zip ~/Library/Input\ Methods
+   xattr -dr com.apple.quarantine ~/Library/Input\ Methods/PinshuoMini.app
+   ~/Library/Input\ Methods/PinshuoMini.app/Contents/MacOS/pinshuo-mini-macos --register ~/Library/Input\ Methods/PinshuoMini.app
+   ```
+
+   `xattr` removes the mark that browsers put on downloads. Without that step macOS blocks the unsigned app.
+
+3. Add **Pinshuo mini Pinyin** in System Settings → Keyboard → Input Sources. If it is not listed, log out and back in.
+
+To build the input method yourself instead, install Rust with rustup and run `deploy/macos/pinshuo-mini.sh install`. See [frontends/macos](frontends/macos/README.md) for what has been checked and what has not.
 
 ## More information
 

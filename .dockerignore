@@ -1,0 +1,13 @@
+# The same as .containerignore, for docker (podman reads .containerignore). Keep the two in sync.
+.git
+.hagicode
+target
+**/target
+build
+**/build
+runtime
+**/*.sock
+**/*.log
+.env
+credentials.env
+**/dist

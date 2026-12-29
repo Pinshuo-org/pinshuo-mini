@@ -1,0 +1,25 @@
+[package]
+name = "pinshuo-mini-macos"
+description = "Pinshuo mini input method for macOS (InputMethodKit server)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pinshuo-mini-macos"
+path = "src/main.rs"
+
+[dependencies]
+pinshuo-mini-macos-logic = { path = "../logic" }
+pinshuo-frontend-core = { path = "../../core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSBundle", "NSDictionary", "NSObjCRuntime", "NSRange", "NSString", "NSURL", "NSValue"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
+objc2-input-method-kit = "0.3"
+dispatch2 = "0.3"
+
+[dev-dependencies]
+tempfile = "3"

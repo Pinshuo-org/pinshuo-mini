@@ -55,6 +55,15 @@ What the script does and does not do:
 
 The first start of the image deploys the Wanxiang scheme (compiles the dictionaries), which takes a minute or two; `install` and `up` wait until pinyin is available. Later starts are fast (the deployment output is in the volume).
 
+## macOS (`macos/pinshuo-mini.sh`)
+
+Run [`macos/pinshuo-mini.sh`](macos/pinshuo-mini.sh) from a clone of the repository (`--help` lists the commands). It differs from the Linux script:
+
+- The images are built on the Mac (`:local`), because the published ones are x86_64 only. With `--wanxiang-dir DIR` the Wanxiang data is not baked in; `DIR` is mounted instead.
+- The Gateway listens on loopback TCP, `127.0.0.1:7001` (`--port`), with the same config as [`gateway.tcp.example.toml`](gateway.tcp.example.toml): a Unix socket cannot be shared with the virtual machine that runs the containers. The same security note as [TCP version](#tcp-version-for-the-windows-frontend) applies.
+- The containers restart with the container runtime; the runtime has to be set to start at login.
+- With Colima and no `docker buildx` on the Mac, the build runs through `colima ssh`, so the repository must be under a directory Colima mounts (your home directory by default).
+
 ## compose orchestration (development and smoke tests)
 
 This section covers `compose.yaml`. It is written for podman by default and needs `podman.socket`; for docker see [Running compose with docker](#running-compose-with-docker). It also mounts a Wanxiang data directory you prepare yourself; images built locally do not bundle the Wanxiang data by default (only with `PINSHUO_WANXIANG_BUNDLE=bundled`).

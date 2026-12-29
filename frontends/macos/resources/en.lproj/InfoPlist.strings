@@ -1,0 +1,5 @@
+/* Names shown in System Settings → Keyboard → Input Sources and in the input menu. */
+CFBundleName = "Pinshuo mini";
+CFBundleDisplayName = "Pinshuo mini";
+"com.hagicode.inputmethod.PinshuoMini" = "Pinshuo mini";
+"com.hagicode.inputmethod.PinshuoMini.Pinyin" = "Pinshuo mini Pinyin";

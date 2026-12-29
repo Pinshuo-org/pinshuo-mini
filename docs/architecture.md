@@ -78,6 +78,7 @@ Each framework's adapter only handles the framework side. Event mapping, and the
 | --- | --- | --- | --- | --- | --- |
 | IBus | Linux | `frontends/ibus` | `IBusLookupTable` | Unix socket | Done (end to end in a container; not verified on a real desktop) |
 | fcitx5 | Linux | `frontends/fcitx5` | fcitx5's own candidate window | Unix socket | Done (integration tests pass in a container; not verified on a real desktop) |
+| InputMethodKit | macOS | `frontends/macos` | System `IMKCandidates` panel | Loopback TCP (see `deploy/macos/pinshuo-mini.sh`) | In progress (logic tests pass; basic typing works on an arm64 Mac; not in the diagrams on this page) |
 | TSF | Windows | `frontends/tsf` | GDI candidate window drawn by the DLL | Loopback TCP (through the proxy process) | Done (Linux tests, pipe tests and desktop end-to-end pass on the Windows runner; requires zh-CN in the language list; not verified on a personal Windows desktop) |
 
 The two sockets live in the same host directory (`PINSHUO_RUN_DIR`, by default `$XDG_RUNTIME_DIR/pinshuo-mini`), which is mounted into both containers. The frontend and the command-line client on the host connect to the Gateway through `gateway.sock` in that directory. No port mapping.

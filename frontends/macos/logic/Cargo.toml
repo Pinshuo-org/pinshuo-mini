@@ -1,0 +1,20 @@
+[package]
+name = "pinshuo-mini-macos-logic"
+description = "Platform-independent part of the Pinshuo mini macOS frontend: key routing, marked text and candidate list, the Gateway address, the per-client engine on top of the frontend core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pinshuo-frontend-core = { path = "../../core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+# The fake Gateway and recording host of frontends/core are reused by path (tests/common), so they need the same crates.
+pinshuo-proto = { path = "../../../crates/pinshuo-proto" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = "0.14"
+tempfile = "3"

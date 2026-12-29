@@ -12,11 +12,12 @@
 #            tsf-windows  builds natively on windows-latest and runs all tests, including the named pipe tests that can only run on Windows
 #            tsf-desktop  registers the DLL in the windows-latest desktop session and runs the end-to-end desktop test (see the note below)
 #            tsf-installer silently installs the NSIS package on windows-latest, checks files and the registry, runs end-to-end with the installed DLL, reinstalls over it, silently uninstalls and checks the cleanup
-#   macOS    no frontend, not tested.
+#   macOS    InputMethodKit frontend on macos-latest (arm64): the logic tests against a fake Gateway, clippy and a universal PinshuoMini.app bundle.
+#            The bundle is not installed, and deploy/macos/pinshuo-mini.sh is only syntax-checked and shellchecked (no container runtime on the runner).
 #
 # Gate: ci-pass depends on all jobs, so branch protection only needs to require it.
 # No job is allowed to fail. tsf-desktop depends on the runner's desktop session; if it fails intermittently, document it here and relax the gate temporarily.
-# Not tested: real Wanxiang data (M7), typing with IBus/fcitx5 on a real desktop, and Gateway container networking on Windows (see frontends/tsf/README.md).
+# Not tested: real Wanxiang data (M7), typing with IBus/fcitx5 on a real desktop or in a real macOS application, and Gateway container networking on Windows (see frontends/tsf/README.md).
 # The workflow runs only on GitHub (checked via github.server_url); the relay repository does not run it.
 name: ci
 
@@ -367,6 +368,8 @@ jobs:
         run: |
           bash -n deploy/pinshuo-mini.sh
           shellcheck deploy/pinshuo-mini.sh
+          bash -n deploy/macos/pinshuo-mini.sh
+          shellcheck deploy/macos/pinshuo-mini.sh frontends/macos/scripts/*.sh
       - name: Frontend install commands (dry-run; Fedora, Debian, Arch, unknown distribution)
         run: |
           set -euo pipefail
@@ -430,11 +433,37 @@ jobs:
           deploy/pinshuo-mini.sh down "${args[@]}"
           ! docker container inspect pinshuo-mini-gateway >/dev/null 2>&1
 
+  macos:
+    name: macos (InputMethodKit frontend)
+    if: github.server_url == 'https://github.com'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontends/macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontends/macos
+      - name: Tests
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Universal bundle
+        run: |
+          /bin/bash scripts/bundle.sh
+          /bin/bash -n ../../deploy/macos/pinshuo-mini.sh
+
   # Branch protection requires only this job. Jobs allowed to fail are not listed here.
   ci-pass:
     name: ci-pass
     if: ${{ always() && github.server_url == 'https://github.com' }}
-    needs: [rust, wanxiang-librime, backends-extra, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script]
+    needs: [rust, wanxiang-librime, backends-extra, ibus, fcitx5, tsf-cross, tsf-windows, tsf-desktop, tsf-installer, compose-smoke, deploy-script, macos]
     runs-on: ubuntu-24.04
     steps:
       - name: Check that required jobs passed

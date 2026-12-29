@@ -1,0 +1,19 @@
+# The macOS frontend of Pinshuo mini: one InputMethodKit process in Rust that links the frontend core. Standalone workspace, like frontends/tsf:
+# the app crate only makes sense on macOS, so it is not part of the root workspace. `logic` is platform-independent and also tested on Linux;
+# `app` is the IMK glue (macOS-only dependencies, a stub `main` elsewhere).
+[workspace]
+resolver = "2"
+members = ["logic", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[profile.release]
+# The IMK server is its own process: a panic only takes Pinshuo mini down. Keep unwind so the glue can catch panics at the Objective-C boundary.
+panic = "unwind"
+opt-level = "s"
+lto = true
+strip = true

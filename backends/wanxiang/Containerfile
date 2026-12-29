@@ -61,7 +61,7 @@ RUN dnf -y --setopt=retries=10 --setopt=zchunk=False install unzip \
     && rm -rf /var/cache/dnf /var/cache/libdnf5
 ARG WANXIANG_VERSION=v18.3.0
 ARG WANXIANG_ZIP_SHA256=b27218b5f5a417c5f18324d0a02f94e9b51aa9069564c400f435e07077febf9a
-ARG WANXIANG_GRAM_SHA256=9dee9f9135e46dd953cfd4d233d566d839f2447738503d6047211b2313ef8bf6
+ARG WANXIANG_GRAM_SHA256=f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b
 WORKDIR /dl
 RUN curl -fsSL --retry 5 --retry-delay 3 -o wanxiang.zip \
       "https://github.com/amzxyz/rime_wanxiang/releases/download/${WANXIANG_VERSION}/rime-wanxiang-base.zip" \

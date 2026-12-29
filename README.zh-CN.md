@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-拼说 mini 是一款适用于 Linux 和 Windows 的中文拼音输入法，默认使用万象拼音，在输入法的候选窗里显示候选词。如果你想用拼音打中文，不需要语音听写，可以选 mini。
+拼说 mini 是一款适用于 Linux、Windows 和 macOS 的中文拼音输入法，默认使用万象拼音，在输入法的候选窗里显示候选词。如果你想用拼音打中文，不需要语音听写，可以选 mini。
 
 ## 在 Linux 上安装
 
@@ -25,6 +25,32 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 1. 前往[发布页](https://github.com/Pinshuo-org/pinshuo-mini/releases)下载并运行 `pinshuo-mini-<版本>-windows-x86_64-setup.exe`。安装包未签名，Windows 可能会提示警告。
 2. 按 [TCP 部署指南](deploy/README.md#tcp-version-for-the-windows-frontend)单独启动后台服务。仅运行安装包不会让输入法出候选词。
 3. 在系统语言列表添加「中文（简体，中国）」，再在该语言的键盘设置中添加**拼说mini**。切到该输入法，试着输入 `nihao`。
+
+## 在 macOS 上安装
+
+macOS 下载包里只有输入法本身，没有 Apple Developer ID 签名，也没有公证。后台服务要在你的 Mac 上构建，所以还需要一个容器运行时（Docker Desktop、OrbStack、Colima 或 Podman machine）和 Git。
+
+1. 用你要安装的版本启动后台服务（把 `X.Y.Z` 换成版本号；首次构建要下载几百 MB，含万象词库）：
+
+   ```bash
+   git clone --depth 1 --branch vX.Y.Z https://github.com/Pinshuo-org/pinshuo-mini.git
+   pinshuo-mini/deploy/macos/pinshuo-mini.sh up
+   ```
+
+2. 从[发布页](https://github.com/Pinshuo-org/pinshuo-mini/releases)下载 `pinshuo-mini-X.Y.Z-macos-universal.zip` 到当前目录，然后安装并注册：
+
+   ```bash
+   mkdir -p ~/Library/Input\ Methods
+   ditto -x -k pinshuo-mini-X.Y.Z-macos-universal.zip ~/Library/Input\ Methods
+   xattr -dr com.apple.quarantine ~/Library/Input\ Methods/PinshuoMini.app
+   ~/Library/Input\ Methods/PinshuoMini.app/Contents/MacOS/pinshuo-mini-macos --register ~/Library/Input\ Methods/PinshuoMini.app
+   ```
+
+   `xattr` 用来去掉浏览器给下载文件打的标记。不做这一步，macOS 会拦下这个未签名的应用。
+
+3. 在「系统设置 → 键盘 → 输入法」里添加**拼说 mini 拼音**。列表里没有的话，注销后重新登录。
+
+想自己构建输入法，就用 rustup 装好 Rust，运行 `deploy/macos/pinshuo-mini.sh install`。哪些验证过、哪些还没有，见 [frontends/macos](frontends/macos/README.md)。
 
 ## 更多资料
 
