@@ -124,15 +124,19 @@ public:
         fs::remove(snapshot_);
         start();
     }
-    // Reads the snapshot. The snapshot is rewritten every 20 ms; waits 70 ms to make sure earlier calls have been written.
+    // Reads a snapshot taken after this call started. Waiting a fixed time is not enough: on a busy CI runner the writer can stall.
+    // The write in progress right now (seq + 1) may have read the state before the latest call, so wait for seq + 2.
     Snapshot snap() const {
-        std::this_thread::sleep_for(std::chrono::milliseconds(70));
+        const long long want = seq() + 2;
+        const long long deadline = nowMs() + 5000; // a stopped Gateway writes nothing; its last snapshot is returned
+        while (pid_ > 0 && seq() < want && nowMs() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         Snapshot s;
         std::istringstream in(slurp(snapshot_));
         for (std::string line; std::getline(in, line);) {
             const size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
             const std::string name = line.substr(0, eq), value = line.substr(eq + 1);
+            if (name == "seq") continue;
             if (name == "sessions") s.sessions = std::stoi(value);
             else if (name == "keys") {
                 std::istringstream ks(value);
@@ -143,6 +147,10 @@ public:
     }
 
 private:
+    long long seq() const { // the first line of the snapshot: seq=<number of the write>
+        const std::string text = slurp(snapshot_);
+        return text.rfind("seq=", 0) == 0 ? std::stoll(text.substr(4)) : 0;
+    }
     void start() {
         int out[2];
         if (pipe(out) != 0) return;

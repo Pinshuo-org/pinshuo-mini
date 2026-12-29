@@ -5,7 +5,7 @@
 //! The pinyin table has only `ni` and `hao` (see that file); there is no fault injection. Disconnects and reconnects are done by the test, which kills the process and starts another one.
 //!
 //! The Gateway side as the tests see it: the `--snapshot` file is rewritten atomically every 20 milliseconds, with the contents being
-//! `sessions=<session count>`, the call count of each method (`<method>=<count>`), and `keys=<received virtual keys, hex, space-separated>`.
+//! `seq=<number of this write>`, `sessions=<session count>`, the call count of each method (`<method>=<count>`), and `keys=<received virtual keys, hex, space-separated>`.
 //! These contain only the session count, method names and virtual key codes; no pinyin or candidate text.
 
 #[path = "../../../core/tests/common/mod.rs"]
@@ -23,11 +23,11 @@ fn usage() -> ! {
     std::process::exit(2);
 }
 
-fn snapshot_text(gateway: &common::FakeGateway) -> String {
+fn snapshot_text(gateway: &common::FakeGateway, seq: u64) -> String {
     let state = gateway.state.lock().unwrap();
     let mut calls: Vec<_> = state.calls.iter().collect();
     calls.sort();
-    let mut text = format!("sessions={}\n", state.sessions.len());
+    let mut text = format!("seq={seq}\nsessions={}\n", state.sessions.len());
     for (method, count) in calls {
         text.push_str(&format!("{method}={count}\n"));
     }
@@ -58,8 +58,10 @@ fn main() {
         GatewayAddress::Tcp(addr) => common::FakeGateway::start_tcp(addr.port()),
     };
     let temporary = snapshot.with_extension("tmp");
-    let write_snapshot = || {
-        if std::fs::write(&temporary, snapshot_text(&gateway)).is_ok() {
+    let mut seq = 0;
+    let mut write_snapshot = || {
+        seq += 1;
+        if std::fs::write(&temporary, snapshot_text(&gateway, seq)).is_ok() {
             let _ = std::fs::rename(&temporary, &snapshot);
         }
     };
