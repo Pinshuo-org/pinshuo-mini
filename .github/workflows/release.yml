@@ -12,6 +12,7 @@
 #   pinshuo-mini-ibus_<version>-1_amd64.deb           deb for the IBus frontend, built and checked in the same container as the deb above.
 #   pinshuo-mini-ibus-<version>-1.x86_64.rpm          RPM for the IBus frontend (from the spec in packaging/rpm, built, checked, installed and uninstalled in a Fedora 45 container; the fcitx5 RPM uses the one built by CMake above).
 #   pinshuo-mini.sh                                one-command deploy script (deploy/pinshuo-mini.sh, DEFAULT_VERSION set to the release version)
+#   pinshuo-mini-<version>-macos-universal.zip      PinshuoMini.app (arm64 + x86_64), the macOS input method only. Signed ad hoc, not notarized: see the README for how to install it.
 #   SHA256SUMS                                     checksums of all packages and the script
 # Not on the release, but pushed to GHCR after it: images for the Gateway, Wanxiang backend, Qingjian backend (GPL-3.0-or-later) and libime backend (see the images job below;
 # the Wanxiang backend image includes Wanxiang data; Qingjian and libime are prototypes).
@@ -235,6 +236,43 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # The macOS input method only (the containers are built on the user's Mac). Signed ad hoc: there is no Developer ID certificate yet, so it is not notarized.
+  # Tags from before the macOS frontend have no frontends/macos; every step is then skipped, so re-running them still works.
+  macos:
+    name: macos input method (universal, unsigned)
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        if: hashFiles('frontends/macos/Cargo.toml') != ''
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build and zip PinshuoMini.app
+        if: hashFiles('frontends/macos/Cargo.toml') != ''
+        run: |
+          set -euo pipefail
+          PINSHUO_VERSION="$VERSION" /bin/bash frontends/macos/scripts/bundle.sh --out "$RUNNER_TEMP/dist"
+          mkdir assets
+          # A run without a tag has no version; the bundle then carries the placeholder.
+          ditto -c -k --keepParent "$RUNNER_TEMP/dist/PinshuoMini.app" "assets/pinshuo-mini-${VERSION:-0.0.0}-macos-universal.zip"
+          ls -l assets
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('frontends/macos/Cargo.toml') != ''
+        with:
+          name: release-macos
+          path: assets/*
+          retention-days: 7
+          if-no-files-found: error
+
   deploy-script:
     name: deploy script
     needs: prepare
@@ -275,7 +313,7 @@ jobs:
   # Gathers the output of each build, generates checksums, and attaches them to the release. Without a tag it only gathers; the output stays as workflow artifacts.
   attach:
     name: checksums and attach
-    needs: [prepare, windows-installer, fcitx5-rpm, ibus-rpm, deb, deploy-script]
+    needs: [prepare, windows-installer, fcitx5-rpm, ibus-rpm, deb, deploy-script, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -295,7 +333,12 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Generate checksums
-        run: .release-kit/bin/release checksums --dir release-assets '*.exe' '*.rpm' '*.deb' pinshuo-mini.sh
+        run: |
+          set -euo pipefail
+          patterns=('*.exe' '*.rpm' '*.deb' pinshuo-mini.sh)
+          # No macOS zip when the tag predates the macOS frontend.
+          if compgen -G 'release-assets/*-macos-universal.zip' >/dev/null; then patterns+=('*.zip'); fi
+          .release-kit/bin/release checksums --dir release-assets "${patterns[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: pinshuo-mini-release-assets
@@ -339,9 +382,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         # First check that all asset names are present, then download the packages and the one-command script; checksums must match the files on the release.
         run: |
+          set -euo pipefail
+          downloads=(--download '*setup.exe' --download '*.rpm' --download '*.deb' --download pinshuo-mini.sh --download SHA256SUMS)
+          # A tag from before the macOS frontend has no macOS zip: drop it from the list. Any other API error fails the job.
+          if gh api "repos/${GH_REPO}/contents/frontends/macos/Cargo.toml?ref=${TAG}" >/dev/null 2>api.err; then
+            downloads+=(--download '*-macos-universal.zip')
+          else
+            grep -q 'HTTP 404' api.err || { cat api.err >&2; exit 1; }
+            sed -i '/macos-universal/d' .release/assets.expect
+          fi
           .release-kit/bin/release verify-assets --tag "$TAG" --version "$VERSION" --expect .release/assets.expect \
-            --checksums SHA256SUMS --work dl \
-            --download '*setup.exe' --download '*.rpm' --download '*.deb' --download pinshuo-mini.sh --download SHA256SUMS
+            --checksums SHA256SUMS --work dl "${downloads[@]}"
 
   # ---- Push to package managers (after the release verification passes). When secrets or variables are missing, only one notice is printed and the release does not fail. ----
 

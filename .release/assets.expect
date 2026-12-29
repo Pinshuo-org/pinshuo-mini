@@ -4,6 +4,7 @@
 literal | Windows installer | pinshuo-mini-{version}-windows-x86_64-setup.exe
 literal | one-command script | pinshuo-mini.sh
 literal | checksums | SHA256SUMS
+literal | macOS input method (unsigned) | pinshuo-mini-{version}-macos-universal.zip
 regex   | fcitx5 RPM     | ^pinshuo-mini-fcitx5-{version_re}-[0-9]+[.]x86_64[.]rpm$
 regex   | fcitx5 deb     | ^pinshuo-mini-fcitx5_{version_re}-[0-9]+_amd64[.]deb$
 regex   | IBus deb       | ^pinshuo-mini-ibus_{version_re}-[0-9]+_amd64[.]deb$
