@@ -56,7 +56,8 @@ permissions:
   contents: read
 
 env:
-  RELEASE_KIT_REF: v0.1.0
+  # pinshuo-release-kit v0.2.0, by commit: sync-main does not carry tags to GitHub.
+  RELEASE_KIT_REF: ae7faa7e494f965f3cb1b9ee767f63b8a48faa79
 
 # Runs for the same tag queue up so they do not overwrite each other's assets.
 concurrency:
@@ -486,22 +487,31 @@ jobs:
       packages: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          sparse-checkout: .release
+          sparse-checkout: |
+            .release
+            .github/actions
+          persist-credentials: false
+      - uses: ./.github/actions/podman-setup
+        with:
+          free-disk: "false"
+      - name: Get release tool
+        uses: actions/checkout@v6
+        with:
+          repository: Pinshuo-org/pinshuo-release-kit
+          ref: ${{ env.RELEASE_KIT_REF }}
+          path: .release-kit
           persist-credentials: false
       - name: Create the version and latest tags
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
-          grep -vE '^(#|[[:space:]]*$)' .release/images.conf | cut -d'|' -f1 | tr -d ' ' | while read -r name; do
-            image="$registry/$name"
-            docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
-          done
+          .release-kit/bin/release images join --manifest .release/images.conf --version "$VERSION" --registry "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
+            --arch amd64 --arch arm64 --login-host ghcr.io
 
   copr:
     name: trigger the COPR build
