@@ -28,13 +28,13 @@ If no candidates appear, run `pinshuo-mini doctor`. To start the background serv
 
 ## Install on macOS
 
-The macOS download contains the input method only, and it is not signed with an Apple Developer ID or notarized. The background typing services are built on your Mac, so you also need a container runtime (Docker Desktop, OrbStack, Colima or a Podman machine) and Git.
+The macOS download contains the input method only, and it is not signed with an Apple Developer ID or notarized. The background typing services run in containers on your Mac, so you also need a container runtime (Docker Desktop, OrbStack, Colima or a Podman machine) and Git.
 
-1. Start the services from the release you are installing (replace `X.Y.Z`; the first build downloads a few hundred MB, including the Wanxiang dictionary):
+1. Start the services from the release you are installing (replace `X.Y.Z` with 0.6.0 or later; the first run downloads a few hundred MB, including the Wanxiang dictionary):
 
    ```bash
    git clone --depth 1 --branch vX.Y.Z https://github.com/Pinshuo-org/pinshuo-mini.git
-   pinshuo-mini/deploy/macos/pinshuo-mini.sh up
+   pinshuo-mini/deploy/macos/pinshuo-mini.sh up --version X.Y.Z
    ```
 
 2. Download `pinshuo-mini-X.Y.Z-macos-universal.zip` from [Releases](https://github.com/Pinshuo-org/pinshuo-mini/releases) into the current folder, then install and register it:

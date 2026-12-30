@@ -28,13 +28,13 @@ curl -fsSL https://github.com/Pinshuo-org/pinshuo-mini/releases/latest/download/
 
 ## 在 macOS 上安装
 
-macOS 下载包里只有输入法本身，没有 Apple Developer ID 签名，也没有公证。后台服务要在你的 Mac 上构建，所以还需要一个容器运行时（Docker Desktop、OrbStack、Colima 或 Podman machine）和 Git。
+macOS 下载包里只有输入法本身，没有 Apple Developer ID 签名，也没有公证。后台服务在你 Mac 上的容器里运行，所以还需要一个容器运行时（Docker Desktop、OrbStack、Colima 或 Podman machine）和 Git。
 
-1. 用你要安装的版本启动后台服务（把 `X.Y.Z` 换成版本号；首次构建要下载几百 MB，含万象词库）：
+1. 用你要安装的版本启动后台服务（把 `X.Y.Z` 换成 0.6.0 或更新的版本号；首次运行要下载几百 MB，含万象词库）：
 
    ```bash
    git clone --depth 1 --branch vX.Y.Z https://github.com/Pinshuo-org/pinshuo-mini.git
-   pinshuo-mini/deploy/macos/pinshuo-mini.sh up
+   pinshuo-mini/deploy/macos/pinshuo-mini.sh up --version X.Y.Z
    ```
 
 2. 从[发布页](https://github.com/Pinshuo-org/pinshuo-mini/releases)下载 `pinshuo-mini-X.Y.Z-macos-universal.zip` 到当前目录，然后安装并注册：

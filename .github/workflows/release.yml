@@ -14,7 +14,7 @@
 #   pinshuo-mini.sh                                one-command deploy script (deploy/pinshuo-mini.sh, DEFAULT_VERSION set to the release version)
 #   pinshuo-mini-<version>-macos-universal.zip      PinshuoMini.app (arm64 + x86_64), the macOS input method only. Signed ad hoc, not notarized: see the README for how to install it.
 #   SHA256SUMS                                     checksums of all packages and the script
-# Not on the release, but pushed to GHCR after it: images for the Gateway, Wanxiang backend, Qingjian backend (GPL-3.0-or-later) and libime backend (see the images job below;
+# Not on the release, but pushed to GHCR after it (x86_64 and arm64): images for the Gateway, Wanxiang backend, Qingjian backend (GPL-3.0-or-later) and libime backend (see the images job below;
 # the Wanxiang backend image includes Wanxiang data; Qingjian and libime are prototypes).
 #
 # After the release (once verify passes), push to package managers. Each of the four jobs skips itself when its configuration is missing, so the whole release does not fail:
@@ -396,21 +396,32 @@ jobs:
 
   # ---- Push to package managers (after the release verification passes). When secrets or variables are missing, only one notice is printed and the release does not fail. ----
 
-  # Pushes the Gateway and Wanxiang backend images to GHCR (after the release verification passes). The backend image contains Wanxiang data (CC-BY-4.0; attribution is in the image's
+  # Builds the images natively on x86_64 and arm64, smoke tests them, and pushes them to GHCR as X.Y.Z-<arch> (after the release verification passes);
+  # image-manifests then joins the two under X.Y.Z and latest. A run without a tag builds and tests both architectures and pushes nothing. The backend image contains Wanxiang data (CC-BY-4.0; attribution is in the image's
   # /usr/share/licenses/pinshuo-mini-wanxiang-data/NOTICE). Before pushing, start both images with the released one-command script and check pinyin works,
   # which also runs the real Wanxiang data through CI: no push if it fails.
   # The first push creates private packages: in the organization's Packages settings, make both public and link them to this repository (the images carry a source label, which usually links them automatically).
   images:
-    name: publish container images (ghcr.io)
+    name: container images (${{ matrix.arch }})
     needs: [prepare, verify]
-    if: needs.prepare.outputs.tag != ''
-    runs-on: ubuntu-24.04
+    # !cancelled(): without a tag, verify is skipped and the images are still built. With a tag, verify must have passed.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.prepare.outputs.tag == '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     permissions:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.prepare.outputs.version }}
+      # The per-architecture tag, e.g. 1.2.3-arm64.
+      VERSION: ${{ needs.prepare.outputs.version }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -457,10 +468,40 @@ jobs:
             deploy/smoke-image.sh "$id" "${REGISTRY}/pinshuo-mini-backend-${id}:${VERSION}" "${REGISTRY}/pinshuo-mini-gateway:${VERSION}"
           done
       - name: Log in and push
+        if: needs.prepare.outputs.tag != ''
         env:
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .release-kit/bin/release images push --manifest .release-config/.release/images.conf --version "$VERSION" --registry "$REGISTRY" --login-host ghcr.io
+        run: .release-kit/bin/release images push --manifest .release-config/.release/images.conf --version "$VERSION" --registry "$REGISTRY" --login-host ghcr.io --no-latest
+
+  # Joins the per-architecture images into one multi-architecture tag, so that X.Y.Z and latest pull the right one on either machine.
+  image-manifests:
+    name: publish multi-arch images (ghcr.io)
+    needs: [prepare, images]
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.prepare.outputs.tag != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .release
+          persist-credentials: false
+      - name: Create the version and latest tags
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          grep -vE '^(#|[[:space:]]*$)' .release/images.conf | cut -d'|' -f1 | tr -d ' ' | while read -r name; do
+            image="$registry/$name"
+            docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+          done
 
   copr:
     name: trigger the COPR build

@@ -59,7 +59,7 @@ The first start of the image deploys the Wanxiang scheme (compiles the dictionar
 
 Run [`macos/pinshuo-mini.sh`](macos/pinshuo-mini.sh) from a clone of the repository (`--help` lists the commands). It differs from the Linux script:
 
-- The images are built on the Mac (`:local`), because the published ones are x86_64 only. With `--wanxiang-dir DIR` the Wanxiang data is not baked in; `DIR` is mounted instead.
+- By default the images are built on the Mac (`:local`); `--version X.Y.Z` pulls the published ones instead (x86_64 and arm64 from 0.6.0 on). With `--wanxiang-dir DIR` the Wanxiang data is not baked in; `DIR` is mounted instead.
 - The Gateway listens on loopback TCP, `127.0.0.1:7001` (`--port`), with the same config as [`gateway.tcp.example.toml`](gateway.tcp.example.toml): a Unix socket cannot be shared with the virtual machine that runs the containers. The same security note as [TCP version](#tcp-version-for-the-windows-frontend) applies.
 - The containers restart with the container runtime; the runtime has to be set to start at login.
 - With Colima and no `docker buildx` on the Mac, the build runs through `colima ssh`, so the repository must be under a directory Colima mounts (your home directory by default).

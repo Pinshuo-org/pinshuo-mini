@@ -20,7 +20,7 @@
 #   --wanxiang-dir DIR        Use Wanxiang data from DIR (mounted read-only). build then leaves the data out of the image (saves about 400 MB of download)
 #   --schema ID               Scheme ID (default: wanxiang)
 #   --port N                  Loopback port of the Gateway (default: 7001)
-#   --version X.Y.Z|local     Image tag. Default local (built by this script). A version number pulls the published images, which are built for x86_64 only
+#   --version X.Y.Z|local     Image tag. Default local (built by this script). A version number pulls the published images (arm64 from 0.6.0 on)
 #   --purge                   With uninstall
 #   --no-wait                 After up, do not wait for the Gateway to be ready
 #   --dry-run                 Print the commands that would change the system, run none of them
@@ -201,7 +201,6 @@ ensure_images() {
     cmd_build
   else
     step "Pulling the published images ($VERSION)"
-    [ "$(uname -m)" = x86_64 ] || warn "the published images are x86_64 only; on this Mac they run emulated or not at all. --version local builds native ones."
     act "$RT" pull "$BACKEND_IMAGE"
     act "$RT" pull "$GATEWAY_IMAGE"
   fi
