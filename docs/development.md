@@ -62,7 +62,7 @@ All tests run in GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflo
 | `tsf-windows` | `windows-latest` | All TSF tests, including the named-pipe tests that can only run on Windows (passing) | Yes |
 | `tsf-desktop` | `windows-latest` | Registers the DLL and runs end-to-end tests in a desktop session | Yes (add zh-CN to the language list first) |
 | `tsf-installer` | `windows-latest` | Silently installs the NSIS package, checks files and registry entries, silently uninstalls and confirms clean removal | Yes |
-| `macos` | `macos-latest` | macOS frontend logic tests against a fake Gateway, clippy, universal `PinshuoMini.app` bundle (not installed, no typing) | Yes |
+| `macos` | `macos-15-intel` | macOS frontend logic tests against a fake Gateway, clippy, universal `PinshuoMini.app` bundle (not installed, no typing) | Yes |
 | `compose-smoke` | Linux container | Gateway and Wanxiang backend in two containers; walks one full path with `pinshuo-cli` | Yes |
 | `deploy-script` | Linux container | The one-command script `deploy/pinshuo-mini.sh`: `shellcheck`, `--dry-run` of the frontend install commands (Fedora, Debian, Ubuntu, Arch, unrecognized distributions), building images (without bundled Wanxiang data), starting the two containers with `podman run` (without `podman.socket`), checking pinyin with `pinshuo-cli` inside the container, then `down` | Yes |
 

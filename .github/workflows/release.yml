@@ -241,7 +241,7 @@ jobs:
   macos:
     name: macos input method (universal, unsigned)
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     permissions:
       contents: read

@@ -12,7 +12,7 @@
 #            tsf-windows  builds natively on windows-latest and runs all tests, including the named pipe tests that can only run on Windows
 #            tsf-desktop  registers the DLL in the windows-latest desktop session and runs the end-to-end desktop test (see the note below)
 #            tsf-installer silently installs the NSIS package on windows-latest, checks files and the registry, runs end-to-end with the installed DLL, reinstalls over it, silently uninstalls and checks the cleanup
-#   macOS    InputMethodKit frontend on macos-latest (arm64): the logic tests against a fake Gateway, clippy and a universal PinshuoMini.app bundle.
+#   macOS    InputMethodKit frontend on macos-15-intel (x86_64; arm64 runners were often never assigned): the logic tests against a fake Gateway, clippy and a universal PinshuoMini.app bundle.
 #            The bundle is not installed, and deploy/macos/pinshuo-mini.sh is only syntax-checked and shellchecked (no container runtime on the runner).
 #
 # Gate: ci-pass depends on all jobs, so branch protection only needs to require it.
@@ -436,7 +436,7 @@ jobs:
   macos:
     name: macos (InputMethodKit frontend)
     if: github.server_url == 'https://github.com'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:
