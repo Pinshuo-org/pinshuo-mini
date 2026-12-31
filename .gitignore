@@ -15,3 +15,14 @@ packaging/dist/
 # The release tool checked out by the release workflow (pinshuo-release-kit); not part of the source package
 /.release-kit/
 /.release-config/
+
+# macOS
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+__MACOSX/
